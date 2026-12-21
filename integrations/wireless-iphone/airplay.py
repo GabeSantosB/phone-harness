@@ -139,7 +139,7 @@ def route():
         return sock.getsockname()[0]
 
 
-async def serve(screen, interact):
+async def serve(screen, interact, *, receiver_factory=None):
     logging.getLogger("pylibairplay").setLevel(logging.ERROR)
     ip = route()
     name = "Phone Harness " + socket.gethostname().split(".")[0][:24]
@@ -156,7 +156,8 @@ async def serve(screen, interact):
             started = True
             print("Phone connected. Waiting for video.", flush=True)
 
-        rx = Receiver(name=name, bind=ip, pin=pin, state_path=str(Path(tmp)/"state.json"))
+        factory = receiver_factory or Receiver
+        rx = factory(name=name, bind=ip, pin=pin, state_path=str(Path(tmp)/"state.json"))
         rx.on_video = screen.video
         rx.on_session = on_session
         rx.on_end = screen.close

@@ -28,6 +28,24 @@ out of CLI and agent sessions.
 
 Each session lasts up to ten minutes. Close the window to stop the receiver.
 
+### Check a video that appears frozen
+
+The Windows preview accepts real-time AirPlay audio and discards it without
+playing or recording it. The terminal reports when audio ports open and when
+the first audio packet arrives. The separate CLI receiver is unchanged.
+
+For a local playback check, set `$env:PHONE_HARNESS_PREVIEW_STATS = "1"`
+in PowerShell before starting the preview. Remove it afterwards with
+`Remove-Item Env:PHONE_HARNESS_PREVIEW_STATS`. The terminal reports cumulative
+frames decoded by Windows, frames drawn in Chrome, decoder errors and incoming
+audio packet counts every three seconds while video is active. Identical
+frames and silent audio can still advance these counters.
+
+Check the same clip on the iPhone and in Chrome. If both freeze, stop
+mirroring and check playback on the phone again. If only Chrome freezes,
+note whether each frame counter advances during the stall. Compare a muted
+clip with sound enabled on the same clip when possible.
+
 ## Connect for CLI use
 
 Run `phone-harness doctor ios` in Windows PowerShell. If the iPhone is

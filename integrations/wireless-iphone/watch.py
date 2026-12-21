@@ -1,6 +1,7 @@
 """One loopback-only iPhone preview with optional Bluetooth input. No recording."""
 import asyncio
 import contextlib
+from functools import partial
 import json
 import logging
 import os
@@ -15,21 +16,35 @@ from aiohttp import WSMsgType, web
 import airplay
 from live import Video
 from controls import Controls
+from windows_preview_audio import PreviewReceiver
 
 HERE = Path(__file__).resolve().parent
 
 
 def notice(message):
-    # Only fixed lifecycle events. The public receiver prints a pairing code
+    # Only lifecycle events and opt-in numeric counters. The receiver prints a pairing code
     # to stdout, so keep its output separate from all launcher diagnostics.
     if sys.stderr:
         print(message, file=sys.stderr, flush=True)
 
 
+class PreviewScreen(airplay.Screen):
+    audio_packets = 0
+
+    def count_audio(self):
+        self.audio_packets += 1
+
+
+async def receive_preview(screen, ready):
+    factory = partial(PreviewReceiver, notice=notice, count_packet=screen.count_audio)
+    await airplay.serve(screen, ready, receiver_factory=factory)
+
+
 class Watch:
-    def __init__(self, receive=airplay.serve, make_device=None):
+    def __init__(self, receive=receive_preview, make_device=None):
         self.receive = receive
         self.make_device = make_device
+        self.stats = os.environ.get("PHONE_HARNESS_PREVIEW_STATS") == "1"
         self.ticket = secrets.token_urlsafe(32)
         self.host = ""
         self.viewer = None
@@ -71,7 +86,7 @@ class Watch:
             source.forward = video.forward
             try:
                 await ws.send_json({"state": "ready", "name": name, "pin": pin,
-                                    "pc": socket.gethostname().split(".")[0]})
+                                    "stats": self.stats, "pc": socket.gethostname().split(".")[0]})
                 notice("Screen Mirroring ready.")
                 await video.send(ws)
             finally:
@@ -88,7 +103,7 @@ class Watch:
             screen.close()
 
     async def stream(self, ws):
-        screen = airplay.Screen()
+        screen = PreviewScreen()
         await ws.send_json({"state": "starting"})
         async with Controls(screen, ws, self.make_device, notice) as controls:
             feed = asyncio.create_task(self.preview(ws, screen))
@@ -110,10 +125,19 @@ class Watch:
                         notice("Window fitted.")
                     else:
                         event = json.loads(msg.data)
-                        if not isinstance(event, dict) or event.get("type") not in (
-                                "enable", "release", "touch", "key"):
+                        if not isinstance(event, dict):
                             return None
-                        await controls.handle(event, shown)
+                        if self.stats and event.get("type") == "stats":
+                            drawn, errors = event.get("drawn"), event.get("errors")
+                            if not all(type(n) is int and 0 <= n < 2**31 for n in (drawn, errors)):
+                                return None
+                            notice(f"Preview frames decoded={screen.count} drawn={drawn} "
+                                   f"receiver_errors={screen.errors} browser_errors={errors} "
+                                   f"audio_packets={screen.audio_packets}")
+                        elif event.get("type") in ("enable", "release", "touch", "key"):
+                            await controls.handle(event, shown)
+                        else:
+                            return None
                     reader = asyncio.create_task(ws.receive())
                 return feed.result()
             finally:

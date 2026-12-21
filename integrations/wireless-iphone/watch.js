@@ -9,6 +9,7 @@ if (ticket) sessionStorage.setItem("watch", ticket);
 let socket, decoder, codec, pairingCode, retryTimer, staleTimer;
 let waitingForKey = true;
 let displayed = false;
+let statsTimer, drawn = 0, decodeErrors = 0;
 const dialog = byId("control");
 let link = "starting", grant, enabling = false, finger, inFlight, ackTimer, fitTimer;
 const queue = [];
@@ -182,6 +183,8 @@ byId("codeButton").onclick = () => {
 };
 
 function resetVideo() {
+  clearInterval(statsTimer);
+  drawn = decodeErrors = 0;
   release(false);
   dialog.close();
   clearTimeout(fitTimer);
@@ -222,6 +225,11 @@ function state(data) {
       break;
     case "ready":
       message("Mirror your iPhone");
+      if (data.stats) {
+        statsTimer = setInterval(() => {
+          if (drawn || decodeErrors) send({type:"stats", drawn, errors:decodeErrors});
+        }, 3000);
+      }
       byId("name").textContent = data.name;
       byId("pc").textContent = data.pc;
       pairingCode = data.pin;
@@ -250,6 +258,7 @@ function draw(frame) {
       fit(screenView.width,screenView.height);
     }
     ctx.drawImage(frame, 0, 0);
+    drawn++;
     if (!displayed) {
       displayed = true;
       pairingCode = "";
@@ -286,6 +295,7 @@ function profile(bytes) {
   return codec || "avc1.42e01f";
 }
 function decodeError() {
+  decodeErrors++;
   release();
   decoder = null;
   waitingForKey = true;

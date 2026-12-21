@@ -49,6 +49,7 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         self.rx_count = 0
         self.script = ""
         self.watch = Watch(self.simulate)
+        self.watch.stats = False
         original_page = self.watch.page
         async def page(req):
             response = await original_page(req)
@@ -87,6 +88,19 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(ready(screen, "Test phone", "0000"))
         try:
             self.sent.set()
+            if self.watch.stats and self.direct:
+                # Simulate motion across several GOPs. Exercise the full path
+                # from native H.264 packets through the Chrome canvas.
+                for idx in range(36):
+                    await asyncio.sleep(.04)
+                    frame = av.VideoFrame(270, 540, "yuv420p")
+                    shade = 210 if (idx // 4) % 2 else 40
+                    for n, plane in enumerate(frame.planes):
+                        plane.update(bytes([128 if n else shade]) * plane.buffer_size)
+                    frame.pts = idx + 1
+                    packet, = enc.encode(frame)
+                    screen.video(SimpleNamespace(codec=Codec.H264, keyframe=packet.is_keyframe,
+                                                 data=bytes(packet)))
             await self.stop_stream.wait()
         finally:
             task.cancel()
@@ -241,6 +255,29 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         self.direct = True
         await self.test_chrome_first_frame()
 
+    async def test_chrome_changing_frames_and_diagnostics(self):
+        self.direct = self.watch.stats = True
+        # Only inspect generated grayscale frames in the isolated test browser.
+        self.script = """
+        const originalDraw = ctx.drawImage.bind(ctx);
+        let dark = false, bright = false;
+        ctx.drawImage = (...args) => {
+          originalDraw(...args);
+          const level = ctx.getImageData(2,2,1,1).data[0];
+          dark ||= level < 60;
+          bright ||= level > 180;
+        };
+        const originalSend = send;
+        send = event => {
+          if (event.type !== "stats" || (dark && bright)) originalSend(event);
+        };
+        """
+        await self.test_chrome_first_frame()
+        self.assertEqual(self.stats["decoded"], 37)
+        self.assertEqual(self.stats["audio_packets"], 0)
+        self.assertGreater(self.stats["drawn"], 5)
+        self.assertEqual((self.stats["receiver_errors"], self.stats["browser_errors"]), (0,0))
+
     async def test_chrome_first_frame(self):
         # Acknowledgement is sent only after Chrome decodes and draws a frame.
         try:
@@ -249,7 +286,11 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
             self.skipTest("Chrome is required for the browser tests")
 
         def detect(event):
-            if event == ("Input released." if self.script else "Chrome displayed the first frame."):
+            if self.watch.stats and event.startswith("Preview frames "):
+                self.stats = {key: int(value) for key, value in
+                              (item.split("=") for item in event.split()[2:])}
+                self.seen.set()
+            elif event == ("Input released." if self.script else "Chrome displayed the first frame."):
                 self.seen.set()
 
         with tempfile.TemporaryDirectory(prefix="watch-test-",ignore_cleanup_errors=True) as profile:

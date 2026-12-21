@@ -71,6 +71,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         self.peer = None
         self.kinds = set()
         self.pending = deque()
+        self.sent = {KEYBOARD: 0, TOUCH: 0}
         # Only keep the stages reached during this attempt. No device IDs,
         # key data or request bodies are needed to explain a stalled setup.
         self.accessed = self.map_requested = False
@@ -87,7 +88,9 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
     @objc.python_method
     def input_progress(self):
         if self.ready():
-            return "Keyboard and touch subscribed."
+            return ("Keyboard and touch subscribed.\n"
+                    f"macOS accepted {self.sent[TOUCH]} touch reports and "
+                    f"{self.sent[KEYBOARD]} keyboard reports. iOS does not confirm each action.")
         if self.kinds:
             channels = [name for kind, name in ((KEYBOARD, "Keyboard"), (TOUCH, "Touch"),
                                                  (POINTER, "Pointer")) if kind in self.kinds]
@@ -230,6 +233,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             if not self.manager.updateValue_forCharacteristic_onSubscribedCentrals_(
                     data, self.inputs[kind], [self.peer]):
                 return
+            self.sent[kind] += 1
             self.pending.popleft()
 
     def peripheralManagerIsReadyToUpdateSubscribers_(self, manager):

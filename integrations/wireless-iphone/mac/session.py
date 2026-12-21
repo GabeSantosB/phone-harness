@@ -7,7 +7,7 @@ import time
 from airplay import Screen, serve
 from stream import PreviewReceiver
 from digitizer import EMPTY, TOUCH, coordinates, finger
-from reports import IDLE, KEYBOARD, key_report
+from reports import IDLE, KEYBOARD, key_report, keys
 
 
 class Session:
@@ -97,6 +97,11 @@ class Controls:
             report = key_report(SPECIAL_KEYS.get(code, text))
             self.device.send(KEYBOARD, report)
             self.device.send(KEYBOARD, IDLE)
+
+    def shortcut(self, combo):
+        if self.valid():
+            for packet in keys(combo):
+                self.device.send(KEYBOARD, packet)
 
     def contact(self, phase, point, view):
         if not self.valid():

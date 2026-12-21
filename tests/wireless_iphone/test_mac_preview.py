@@ -1,5 +1,4 @@
 """Synthetic frames and fake Bluetooth subscriptions. Never start a radio or advert."""
-from collections import deque
 from importlib.util import find_spec
 from pathlib import Path
 import sys
@@ -61,11 +60,20 @@ class InputTests(unittest.TestCase):
         self.device.send.assert_called_with(TOUCH, EMPTY)
         self.device.send.reset_mock()
         self.controls.key(0, "a")
+        self.controls.shortcut("option+backspace")
         self.screen.frame = SimpleNamespace(width=498, height=1080)
         self.screen.updated -= 120
         self.controls.key(0, "a")
+        self.controls.shortcut("cmd+shift+left")
         self.controls.contact("down", (200, 350), self.view)
         self.device.send.assert_not_called()
+
+    def test_word_delete_releases_option_after_backspace(self):
+        self.controls.shortcut("option+backspace")
+        held = bytes([4]) + bytes(7)
+        self.assertEqual([call.args for call in self.device.send.call_args_list], [
+            (KEYBOARD, held), (KEYBOARD, bytes([4, 0, 42, 0, 0, 0, 0, 0])),
+            (KEYBOARD, held), (KEYBOARD, IDLE)])
 
     def test_pending_gesture_is_never_resumed(self):
         self.controls.contact("down", (200, 350), self.view)
@@ -105,6 +113,60 @@ class InputTests(unittest.TestCase):
     "macOS preview needs the optional PyObjC frameworks",
 )
 class MacTests(unittest.TestCase):
+    def test_word_delete_requires_focused_canvas_and_enabled_control(self):
+        import preview
+
+        a = preview.A
+        a.NSApplication.sharedApplication()
+        event = a.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(
+            a.NSEventTypeKeyDown, (0, 0), a.NSEventModifierFlagOption, 0, 0, None,
+            "\x7f", "\x7f", False, 51)
+        canvas = MagicMock()
+        window = canvas.window.return_value
+        window.firstResponder.return_value = canvas
+        window.isKeyWindow.return_value = False
+        self.assertFalse(preview.Canvas.handle_edit(canvas, event))
+        window.isKeyWindow.return_value = True
+        window.firstResponder.return_value = None
+        self.assertFalse(preview.Canvas.handle_edit(canvas, event))
+        canvas.owner.controls.shortcut.assert_not_called()
+        window.firstResponder.return_value = canvas
+        self.assertTrue(preview.Canvas.handle_edit(canvas, event))
+        canvas.owner.controls.shortcut.assert_called_once_with("option+Backspace")
+        canvas.owner.controls = None
+        self.assertFalse(preview.Canvas.handle_edit(canvas, event))
+
+    def test_editing_shortcuts_and_local_app_shortcuts(self):
+        import preview
+        from reports import keys
+
+        option = preview.A.NSEventModifierFlagOption
+        cmd = preview.A.NSEventModifierFlagCommand
+        shift = preview.A.NSEventModifierFlagShift
+        ctrl = preview.A.NSEventModifierFlagControl
+        for code, text, flags, expected in [
+                (51, "\x7f", option, (4, 42)), (117, "", option, (4, 76)),
+                (51, "\x7f", cmd, (8, 42)), (123, "", option | shift, (6, 80)),
+                (124, "", cmd, (8, 79)), (125, "", shift, (2, 81)),
+                (126, "", cmd | shift, (10, 82)), (6, "Z", cmd | shift, (10, 29)),
+                (0, "a", cmd, (8, 4)), (8, "c", cmd, (8, 6)), (7, "x", cmd, (8, 27)),
+                (9, "v", cmd, (8, 25)), (6, "z", cmd, (8, 29)),
+                (12, "q", cmd, None), (13, "w", cmd, None), (51, "", ctrl | option, None),
+                (51, "", cmd | option, None), (51, "", cmd | shift, None),
+                (51, "", 0, None), (0, "a", option, None), (8, "c", ctrl, None)]:
+            with self.subTest(code=code, flags=flags):
+                event = MagicMock()
+                event.keyCode.return_value = code
+                event.modifierFlags.return_value = flags
+                event.charactersIgnoringModifiers.return_value = text
+                combo = preview.editing_shortcut(event)
+                if expected is None:
+                    self.assertIsNone(combo)
+                else:
+                    packets = keys(combo)
+                    self.assertEqual((packets[1][0], packets[1][2]), expected)
+                    self.assertEqual(packets[-1], IDLE)
+
     def test_window_requires_explicit_control_and_clears_video(self):
         import preview
 
@@ -281,13 +343,14 @@ class MacTests(unittest.TestCase):
         self.assertEqual(len(advert[CB.CBAdvertisementDataServiceUUIDsKey][0].data()), 2)
 
     def test_backpressure_and_other_subscriber(self):
-        from peripheral import Peripheral, hid_service
+        from peripheral import CB, Peripheral, hid_service
         device = Peripheral.new()
+        with patch.object(CB, "CBPeripheralManager"):
+            device.start()
         device.service, device.values, device.inputs = hid_service()
-        manager = device.manager = MagicMock()
+        manager = device.manager
         update = manager.updateValue_forCharacteristic_onSubscribedCentrals_
         update.side_effect = [False, True, True]
-        device.peer, device.kinds, device.pending = None, set(), deque()
         central = MagicMock()
         for kind in (TOUCH, KEYBOARD):
             device.peripheralManager_central_didSubscribeToCharacteristic_(
@@ -295,9 +358,13 @@ class MacTests(unittest.TestCase):
         device.send(KEYBOARD, key_report("a"))
         device.send(KEYBOARD, IDLE)
         self.assertEqual(len(device.pending), 2)
+        self.assertEqual(device.sent, {TOUCH: 0, KEYBOARD: 0})
         device.peripheralManagerIsReadyToUpdateSubscribers_(manager)
         self.assertFalse(device.pending)
         update.assert_called_with(IDLE, device.inputs[KEYBOARD], [central])
+        update.side_effect = [True]
+        device.send(TOUCH, EMPTY)
+        self.assertEqual(device.sent, {TOUCH: 1, KEYBOARD: 2})
         device.peripheralManager_central_didSubscribeToCharacteristic_(
             manager, MagicMock(), device.inputs[TOUCH])
         self.assertFalse(device.ready())

@@ -9,8 +9,7 @@ import objc
 
 from peripheral import Peripheral, LOCAL_NAME
 from existing import ExistingLink
-from reports import keys, KEYBOARD
-from session import Controls, Session
+from session import Controls, Session, SPECIAL_KEYS
 
 
 def image_for_frame(frame):
@@ -23,6 +22,29 @@ def image_for_frame(frame):
                             Q.CGDataProviderCreateWithCFData(payload), None, False,
                             Q.kCGRenderingIntentDefault)
     return A.NSImage.alloc().initWithCGImage_size_(image, (frame.width, frame.height))
+
+
+def editing_shortcut(event):
+    """Allow text editing in the phone without forwarding general Mac shortcuts."""
+    flags = event.modifierFlags()
+    cmd = bool(flags & A.NSEventModifierFlagCommand)
+    opt = bool(flags & A.NSEventModifierFlagOption)
+    shift = bool(flags & A.NSEventModifierFlagShift)
+    if flags & A.NSEventModifierFlagControl or (cmd and opt):
+        return None
+    key = SPECIAL_KEYS.get(event.keyCode())
+    prefix = "cmd+" if cmd else "option+" if opt else ""
+    if key in ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown") and (prefix or shift):
+        return prefix + ("shift+" if shift else "") + key.removeprefix("Arrow").lower()
+    if not shift and ((opt and key in ("Backspace", "Delete")) or (cmd and key == "Backspace")):
+        return prefix + key
+    if cmd:
+        letter = (event.charactersIgnoringModifiers() or "").lower()
+        if letter in ("a", "c", "v", "x", "z") and not shift:
+            return "cmd+" + letter
+        if letter == "z" and shift:
+            return "cmd+shift+z"
+    return None
 
 
 class Canvas(A.NSImageView):
@@ -48,7 +70,25 @@ class Canvas(A.NSImageView):
     def mouseUp_(self, event):
         self.touch(event, "up")
 
+    @objc.python_method
+    def handle_edit(self, event):
+        window = self.window()
+        if (not self.owner.controls or not window or not window.isKeyWindow()
+                or window.firstResponder() != self):
+            return False
+        combo = editing_shortcut(event)
+        if not combo:
+            return False
+        self.owner.controls.shortcut(combo)
+        return True
+
+    def performKeyEquivalent_(self, event):
+        # AppKit routes Command combinations here before keyDown:.
+        return self.handle_edit(event) or objc.super(Canvas, self).performKeyEquivalent_(event)
+
     def keyDown_(self, event):
+        if self.handle_edit(event):
+            return
         if event.modifierFlags() & (A.NSEventModifierFlagCommand | A.NSEventModifierFlagControl
                                     | A.NSEventModifierFlagOption):
             return
@@ -234,8 +274,7 @@ class Preview(F.NSObject):
 
     def home_(self, sender):
         if self.controls and self.controls.valid():
-            for packet in keys("cmd+h"):
-                self.device.send(KEYBOARD, packet)
+            self.controls.shortcut("cmd+h")
             self.window.makeFirstResponder_(self.canvas)
 
     @objc.python_method
@@ -362,15 +401,15 @@ class Preview(F.NSObject):
         alert.setInformativeText_(
             "Use the same trusted Wi-Fi. Allow Local Network access on the Mac. In iPhone "
             "Control Center, open Screen Mirroring and choose " + self.session.name + ".\n\n"
-            f"Click Pair for Control. On that iPhone, select “{self.mac_name}” or “{LOCAL_NAME}” "
-            "in Settings → Bluetooth. Confirm matching codes on both devices. "
-            "Wait for Enable Control in this window.\n\n"
-            "Turn on Settings → Accessibility → Zoom. Keep the view at 1×, upright and unlocked. "
-            "Double-tap with three fingers to return to 1×. Click Enable Control, then click, "
-            "drag or type in the preview with a US English keyboard.\n\n"
-            "On the same Apple Account, try Use Existing Connection first. Keep the iPhone "
-            "unlocked nearby. A Bluetooth connection alone does not enable control. "
-            "Close the window to stop. Each receiver runs for up to 10 minutes.\n\n"
+            "On the same Apple Account, click Use Existing Connection. If needed, choose "
+            "Connection options → Find Saved Device and select your iPhone.\n\n"
+            f"For a new pairing, click Pair for Control. Select “{self.mac_name}” or “{LOCAL_NAME}” "
+            "on the iPhone in Settings → Bluetooth. Confirm matching codes.\n\n"
+            "For touch, turn on iPhone Settings → Accessibility → Zoom. Leave it on at 1×. "
+            "If magnified, double-tap with three fingers. Keep the iPhone upright and unlocked.\n\n"
+            "Click Enable Control. Click to tap, drag to swipe or type in a text field. "
+            "Option–Delete deletes a word. Use a US English keyboard.\n\n"
+            "Close the window to stop. Sessions last up to 10 minutes.\n\n"
             + self.session.playback_status()
             + (f"\n{self.device.progress()}" if self.device else ""))
         alert.beginSheetModalForWindow_completionHandler_(self.window, None)
@@ -406,7 +445,7 @@ class Preview(F.NSObject):
         if self.device:
             if active:
                 status, title = "Control on", "Stop Control"
-                hint = "Click to tap, drag to swipe, or type in a text field."
+                hint = "For taps and swipes, turn on iPhone Accessibility → Zoom at 1×."
             elif self.device.ready():
                 title = "Enable Control"
                 if live:

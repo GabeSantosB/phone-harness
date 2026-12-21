@@ -45,8 +45,15 @@ Applications and double-click it for later sessions. It needs no terminal.
    **Enable Control**. The app cannot verify that AirPlay and Bluetooth are
    connected to the same physical device.
 4. Click to tap, hold and drag to swipe, or focus a text field and type with a
-   US English keyboard. **Home** sends Command-H to iOS. Mac shortcuts stay local.
-   The app only sends events from the active preview window.
+   US English keyboard. **Home** sends Command-H to iOS. The app only sends
+   events while you have control in the active preview window.
+
+While the picture has keyboard focus, **Option–Delete** (Option–Backspace)
+deletes the previous word in supported iPhone text fields. You can also use
+Option–Forward Delete, Command–Delete, and arrow keys with Shift, Option or
+Command to navigate or select text. Command–A/C/X/V and Command–Z/Shift–Z
+act on the phone. Paste uses the iPhone's clipboard. App and system shortcuts
+such as Command–Q, Command–W and Command–Tab stay on the Mac.
 
 **Stop Control** removes the Bluetooth service and leaves video running.
 Stop Screen Mirroring or close the window to end the session. The receiver
@@ -126,6 +133,12 @@ The preview does not read your iCloud identity, switch accounts or change
 system settings. A missing listing alone cannot identify the cause.
 
 ## Troubleshooting
+
+- If **Control on** appears but the phone ignores clicks, check that
+  **Settings → Accessibility → Zoom** is still on at 1×. Focus a search
+  field on the phone by hand to test typing separately. Click **?** to see
+  how many keyboard and touch reports macOS accepted. A single action can
+  take multiple reports. The counts cannot tell whether iOS acted on them.
 
 - If the receiver is missing, check Local Network permission, Wi-Fi isolation
   and VPN routing. The receiver uses the Mac's default network interface and

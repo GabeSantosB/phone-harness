@@ -7,7 +7,7 @@ import Foundation as F
 import Quartz as Q
 import objc
 
-from peripheral import Peripheral
+from peripheral import Peripheral, LOCAL_NAME
 from reports import keys, KEYBOARD
 from session import Controls, Session
 
@@ -137,10 +137,15 @@ class Preview(F.NSObject):
         self.hint = label(view, 12, color=A.NSColor.secondaryLabelColor())
         self.action = button(view, "Pair for Control", self, "act:")
         self.home = button(view, "Home", self, "home:")
+        self.missing = button(view, "Same Apple Account or Mac missing?   ›", self, "missing:")
+        self.missing.setBordered_(False)
+        self.missing.setContentTintColor_(A.NSColor.systemBlueColor())
         self.help = button(view, "?", self, "help:")
         self.help.setBezelStyle_(A.NSBezelStyleHelpButton)
         self.help.setToolTip_("Connection and control instructions")
         self.device = self.controls = None
+        self.stalled = False
+        self.pairing_since = 0
         self.window.setDelegate_(self)
         self.windowDidResize_(None)
 
@@ -153,6 +158,7 @@ class Preview(F.NSObject):
         self.home.setFrame_(((w - 235, 32), (70, 32)))
         self.help.setFrame_(((w - 34, 35), (24, 25)))
         self.hint.setFrame_(((6, 2), (w - 12, 26)))
+        self.missing.setFrame_(self.hint.frame())
         if self.controls:
             self.controls.release()
 
@@ -188,8 +194,9 @@ class Preview(F.NSObject):
         if self.controls or (self.device and not self.device.ready()):
             self.disconnect()
         elif not self.device:
+            self.pairing_since = time.monotonic()
             self.device = Peripheral.new()
-            self.device.start(F.NSHost.currentHost().localizedName() or "Phone Harness")
+            self.device.start()
         else:
             if not self.last or not self.session.screen.usable():
                 return
@@ -203,18 +210,53 @@ class Preview(F.NSObject):
                 self.device.send(KEYBOARD, packet)
             self.window.makeFirstResponder_(self.canvas)
 
+    def missing_(self, sender):
+        sheet = A.NSAlert.new()
+        sheet.setMessageText_("Can’t find PH Keys?")
+        sheet.setInformativeText_(
+            "If the Mac and iPhone share an Apple Account, the phone may already know this "
+            "Mac through Continuity and hide it from the accessory list.\n\n"
+            "Try Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices "
+            "on your iPhone. Look for PH Keys or this Mac’s name. You can also try pairing "
+            "before starting AirPlay.\n\n"
+            "For same-account control, opening Apple’s iPhone Mirroring ends this AirPlay session. "
+            "Lock your iPhone and keep it nearby. To keep watching here, choose View Only.")
+        sheet.addButtonWithTitle_("Keep Pairing")
+        sheet.addButtonWithTitle_("View Only")
+        sheet.addButtonWithTitle_("Open iPhone Mirroring")
+
+        def choose(result):
+            if result == A.NSAlertSecondButtonReturn:
+                self.disconnect()
+            elif result == A.NSAlertThirdButtonReturn:
+                self.open_mirroring()
+
+        sheet.beginSheetModalForWindow_completionHandler_(self.window, choose)
+
+    @objc.python_method
+    def open_mirroring(self):
+        path = "/System/Applications/iPhone Mirroring.app"
+        if not F.NSFileManager.defaultManager().fileExistsAtPath_(path):
+            self.message("iPhone Mirroring isn’t installed on this Mac.")
+            return
+        self.disconnect()
+        self.session.stop()
+        if not A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(path)):
+            self.message("Couldn’t open iPhone Mirroring.")
+
     def help_(self, sender):
         alert = A.NSAlert.new()
         alert.setMessageText_("Connect your iPhone")
         alert.setInformativeText_(
             "Use the same trusted Wi-Fi. Allow Local Network access on the Mac. In iPhone "
             "Control Center, open Screen Mirroring and choose " + self.session.name + ".\n\n"
-            "To control it, click Pair for Control. Allow Bluetooth and choose this Mac in "
+            "To control it, click Pair for Control. Allow Bluetooth and select PH Keys or this Mac in "
             "Settings → Bluetooth on the same phone. Confirm any pairing prompts.\n\n"
             "Turn on Settings → Accessibility → Zoom. Keep the view at 1×, upright and unlocked. "
             "Double-tap with three fingers to return to 1×. Click Enable Control, then click, "
             "drag or type in the preview with a US English keyboard.\n\n"
-            "Control is experimental. If pairing stalls, check Bluetooth on both devices. "
+            "Same Apple Account? If the Mac is missing from Bluetooth, click the help link "
+            "that appears after 10 seconds of pairing. "
             "Close the window to stop. Each receiver runs for up to 10 minutes.")
         alert.beginSheetModalForWindow_completionHandler_(self.window, None)
 
@@ -259,7 +301,7 @@ class Preview(F.NSObject):
                     hint = "Rotate your iPhone to portrait to enable control."
             else:
                 title = "Cancel Pairing"
-                hint = "On iPhone, go to Settings → Bluetooth and select this Mac."
+                hint = f"iPhone Settings → Bluetooth → {LOCAL_NAME} or this Mac."
                 status = self.device.status
         if ended:
             status, hint = "Offline", "The receiver is off."
@@ -268,6 +310,8 @@ class Preview(F.NSObject):
         self.action.setTitle_(title)
         self.status.setStringValue_(status)
         self.hint.setStringValue_(self.notice or hint)
+        self.missing.setHidden_(not self.stalled)
+        self.hint.setHidden_(self.stalled)
 
     def tick_(self, timer):
         s = self.session
@@ -298,7 +342,9 @@ class Preview(F.NSObject):
         if now > self.until:
             self.notice = ""
         remaining = max(0, int(s.deadline - now)) if s.deadline else None
-        state = (live, ended, remaining, self.last, s.pin, self.notice, bool(self.controls),
+        self.stalled = bool(self.device and not self.device.ready()
+                            and now - self.pairing_since >= 10 and not self.notice)
+        state = (live, ended, remaining, self.last, s.pin, self.notice, bool(self.controls), self.stalled,
                  self.device and (self.device.status, self.device.ready()))
         if self.last_state != state:
             self.update_panel(live, ended, remaining)
@@ -321,8 +367,9 @@ if __name__ == "__main__":
     app = A.NSApplication.sharedApplication()
     if "--self-test" in sys.argv:
         import av
-        from peripheral import hid_service
+        from peripheral import device_info, hid_service
         from zeroconf.asyncio import AsyncZeroconf
+        device_info()
         hid_service()
         av.CodecContext.create("h264", "r")
         image_for_frame(av.VideoFrame(390, 844, "yuv420p"))

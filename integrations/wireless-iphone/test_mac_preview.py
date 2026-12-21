@@ -147,6 +147,47 @@ class MacTests(unittest.TestCase):
         self.assertTrue(all(char.permissions() & SECURE for char in values))
         self.assertEqual(bytes(inputs[TOUCH].descriptors()[0].value()), bytes([TOUCH, 1]))
 
+    def test_missing_mac_offers_a_choice_without_switching_automatically(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        delegate = preview.Preview.new()
+        delegate.make_window()
+        delegate.session = Session()
+        delegate.session.worker = MagicMock()
+        delegate.last = delegate.last_state = delegate.displayed = None
+        delegate.notice, delegate.until = "", 0
+        delegate.device = MagicMock(error=None, status="Discoverable as PH Keys")
+        delegate.device.ready.return_value = False
+        delegate.pairing_since = time.monotonic()
+        delegate.tick_(None)
+        self.assertTrue(delegate.missing.isHidden())
+        delegate.pairing_since -= 11
+        delegate.tick_(None)
+        self.assertFalse(delegate.missing.isHidden())
+        self.assertIn("Apple Account", delegate.missing.title())
+        with patch.object(preview.A, "NSAlert") as alert:
+            delegate.missing_(None)
+            (_, choose) = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            choose(preview.A.NSAlertSecondButtonReturn)
+        self.assertIsNone(delegate.device)
+        delegate.session.worker.join.assert_not_called()
+
+    def test_publish_hid_before_advertising_short_name(self):
+        from peripheral import CB, Peripheral
+        device = Peripheral.new()
+        manager = MagicMock()
+        manager.state.return_value = CB.CBManagerStatePoweredOn
+        device.peripheralManagerDidUpdateState_(manager)
+        manager.addService_.assert_called_once_with(device.info)
+        device.peripheralManager_didAddService_error_(manager, device.info, None)
+        manager.addService_.assert_called_with(device.service)
+        manager.startAdvertising_.assert_not_called()
+        device.peripheralManager_didAddService_error_(manager, device.service, None)
+        advert = manager.startAdvertising_.call_args.args[0]
+        self.assertEqual(advert[CB.CBAdvertisementDataLocalNameKey], "PH Keys")
+        self.assertEqual(len(advert[CB.CBAdvertisementDataServiceUUIDsKey][0].data()), 2)
+
     def test_backpressure_and_other_subscriber(self):
         from peripheral import Peripheral, hid_service
         device = Peripheral.new()

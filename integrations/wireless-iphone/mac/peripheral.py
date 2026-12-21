@@ -9,12 +9,24 @@ import objc
 from digitizer import EMPTY, FEATURE, MAX_CONTACTS, TOUCH, TOUCH_MAP
 from reports import IDLE, INPUT, KEYBOARD, MAP, OUTPUT, POINTER
 
+LOCAL_NAME = "PH Keys"
 uuid = CB.CBUUID.UUIDWithString_
 READ = CB.CBCharacteristicPropertyRead
 WRITE = CB.CBCharacteristicPropertyWriteWithoutResponse
 NOTIFY = CB.CBCharacteristicPropertyNotify | CB.CBCharacteristicPropertyNotifyEncryptionRequired
 SECURE = CB.CBAttributePermissionsReadEncryptionRequired
 WRITABLE = CB.CBAttributePermissionsWriteEncryptionRequired
+
+
+def device_info():
+    service = CB.CBMutableService.alloc().initWithType_primary_(
+        uuid("0000180A-0000-1000-8000-00805F9B34FB"), True)
+    service.setCharacteristics_([
+        CB.CBMutableCharacteristic.alloc().initWithType_properties_value_permissions_(
+            uuid(code), READ, value, CB.CBAttributePermissionsReadable)
+        for code, value in (("2A29", b"Phone Harness"), ("2A24", b"iPhone Preview"),
+                            ("2A50", bytes([2, 255, 255, 1, 0, 0, 1])))])
+    return service
 
 
 def hid_service():
@@ -50,8 +62,7 @@ def hid_service():
 
 class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate")]):
     @objc.python_method
-    def start(self, name):
-        self.name = name
+    def start(self):
         self.error = None
         self.status = "Starting Bluetooth…"
         self.peer = None
@@ -77,7 +88,8 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         if state == CB.CBManagerStatePoweredOn:
             try:
                 self.service, self.values, self.inputs = hid_service()
-                manager.addService_(self.service)
+                self.info = device_info()
+                manager.addService_(self.info)
             except Exception as exc:
                 self.stop(f"Could not publish Bluetooth controls. {exc}")
         elif state == CB.CBManagerStateUnauthorized:
@@ -88,19 +100,25 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             self.stop("Bluetooth peripheral mode is unavailable on this Mac.")
 
     def peripheralManager_didAddService_error_(self, manager, service, error):
+        if service == self.info:
+            # Device information is optional. Only advertise after HID is installed.
+            manager.addService_(self.service)
+            return
         if error:
             self.stop("macOS declined the keyboard and touchscreen. " + error.localizedDescription())
             return
         manager.startAdvertising_({CB.CBAdvertisementDataServiceUUIDsKey: [uuid("1812")],
-                                   CB.CBAdvertisementDataLocalNameKey: self.name})
+                                   CB.CBAdvertisementDataLocalNameKey: LOCAL_NAME})
 
     def peripheralManagerDidStartAdvertising_error_(self, manager, error):
         if error:
             self.stop(error.localizedDescription())
         elif not self.peer:
-            self.status = "Waiting for Bluetooth pairing…"
+            self.status = f"Discoverable as {LOCAL_NAME}"
 
     def peripheralManager_didReceiveReadRequest_(self, manager, request):
+        if not self.peer:
+            self.status = "Pairing…"
         value = self.values.get(request.characteristic())
         result = CB.CBATTErrorReadNotPermitted
         if value is not None:

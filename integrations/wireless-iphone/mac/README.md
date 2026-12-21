@@ -30,8 +30,8 @@ Applications and double-click it for later sessions. It needs no terminal.
 ## Control the iPhone
 
 1. Click **Pair for Control** and allow Bluetooth. On that same iPhone, open
-   **Settings → Bluetooth**, tap this Mac's name and confirm any matching
-   pairing codes.
+   **Settings → Bluetooth**, tap **PH Keys** or this Mac's name and confirm any
+   matching pairing codes. You can also do this before starting AirPlay.
 2. Turn on **Settings → Accessibility → Zoom**. Double-tap with three fingers
    if needed to return to 1×. Keep the phone in portrait orientation.
 3. Check that both connections are to the same phone before clicking
@@ -45,6 +45,23 @@ Applications and double-click it for later sessions. It needs no terminal.
 Stop Screen Mirroring or close the window to end the session. The receiver
 stops after ten minutes. **Start Again** opens a new session. Your devices may
 remember their Bluetooth pairing.
+
+## If the Mac and iPhone share an Apple Account
+
+On some setups the iPhone shows live AirPlay video but never lists the Mac as
+a Bluetooth accessory. An existing Continuity connection may be a factor.
+After ten seconds, click **Same Apple Account or Mac missing?** in the window.
+
+- To try the accessory list, look under **Settings → Accessibility → Touch →
+  AssistiveTouch → Devices → Bluetooth Devices** for **PH Keys** or this Mac.
+- **View Only** leaves AirPlay running and stops Bluetooth pairing.
+- **Open iPhone Mirroring** ends AirPlay and opens Apple's separate app for
+  control. Lock the iPhone and keep it nearby. Both devices need the same
+  Apple Account with two-factor authentication. See
+  [Apple's requirements](https://support.apple.com/en-us/120421).
+
+The preview does not read your iCloud identity, switch accounts or change
+system settings. A missing listing alone cannot identify the cause.
 
 ## Troubleshooting
 

@@ -32,7 +32,7 @@ from tool_access import Access
 
 
 async def session(device, screen, *, state_dir=None):
-    """Publish one local endpoint only while both links are present."""
+    """Let a viewer wait for video. Enable control only with both links."""
     access = Access(Phone(device, screen), state_dir)
     paired = False
     try:
@@ -41,15 +41,25 @@ async def session(device, screen, *, state_dir=None):
                 paired = True
                 print("Bluetooth connected.", flush=True)
             touch_ready = access.phone.touch is None or access.phone.touch.subscribed()
-            if paired and screen.usable() and touch_ready:
+            if paired and touch_ready:
+                announce = not access.ready.is_set()
                 if access.endpoint is None:
-                    await access.enable()
+                    await access.enable(wait_for_video=not screen.usable())
+                if screen.usable() and announce:
+                    access.publish()
                     print("Ready. Keep this process running. Check with 'phone-harness doctor ios'.", flush=True)
+                elif access.ready.is_set() and not screen.usable():
+                    raise RuntimeError("Screen Mirroring stopped updating.")
             elif access.endpoint is not None:
-                if not touch_ready:
-                    raise RuntimeError("Bluetooth touch disconnected.")
-                raise RuntimeError("Screen Mirroring stopped updating.")
-            await asyncio.sleep(.2)
+                raise RuntimeError("Bluetooth touch disconnected.")
+            if screen.first_frame.is_set():
+                await asyncio.sleep(.2)
+            else:
+                # Publish the endpoint as soon as the first picture arrives.
+                try:
+                    await asyncio.wait_for(screen.first_frame.wait(), .2)
+                except TimeoutError:
+                    pass
     finally:
         await access.close()
 

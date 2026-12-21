@@ -53,6 +53,7 @@ packages = ["src/phone_harness"]
 "integrations/wireless-iphone/airplay.py" = "phone_harness/wireless_iphone/airplay.py"
 "integrations/wireless-iphone/digitizer.py" = "phone_harness/wireless_iphone/digitizer.py"
 "integrations/wireless-iphone/gestures.py" = "phone_harness/wireless_iphone/gestures.py"
+"integrations/wireless-iphone/live.py" = "phone_harness/wireless_iphone/live.py"
 "integrations/wireless-iphone/navigation.py" = "phone_harness/wireless_iphone/navigation.py"
 "integrations/wireless-iphone/phone_ops.py" = "phone_harness/wireless_iphone/phone_ops.py"
 "integrations/wireless-iphone/reports.py" = "phone_harness/wireless_iphone/reports.py"
@@ -69,6 +70,7 @@ only-include = [
     "integrations/wireless-iphone/airplay.py",
     "integrations/wireless-iphone/digitizer.py",
     "integrations/wireless-iphone/gestures.py",
+    "integrations/wireless-iphone/live.py",
     "integrations/wireless-iphone/navigation.py",
     "integrations/wireless-iphone/phone_ops.py",
     "integrations/wireless-iphone/reports.py",

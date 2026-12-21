@@ -44,9 +44,42 @@ in your image viewer. Remove the PNG when you finish.
 Use a US English keyboard layout. To make the personal iPhone the default
 for future shells, run `phone-harness config set platform ios`.
 
+## Local viewer protocol
+
+A local client can upgrade `GET /sessions/{id}/live` on the receiver's
+loopback port to a WebSocket. Use the same session bearer header as
+`/op`. Only one viewer can connect. Keep the credential on the host.
+The receiver rejects requests with a browser Origin header.
+
+Connect the viewer before starting Screen Mirroring to catch the first
+keyframe. After Bluetooth connects, look for `wireless-viewer.json` in
+the same directory as `wireless-session.json`. The receiver moves the
+grant to `wireless-session.json` when the screen is available. Check both
+paths when connecting. Wait for `ready` before sending any input.
+
+After the JSON `ready` message, each binary message contains one flag byte
+(1 for a keyframe, 0 for a delta) and one Annex B H.264 access unit. The
+receiver forwards native H.264. A connected viewer gets the initial
+burst in small batches. For a viewer that connects just after video
+starts, the receiver can supply up to 12 packets from the first 250 ms,
+limited to 2 MiB. If the viewer joins later between keyframes or falls
+behind, the receiver encodes the latest picture until the next native
+keyframe.
+Send `{"type":"resync"}` if the decoder needs a fresh keyframe.
+
+For direct touch, send JSON like
+`{"type":"touch","phase":"down","x":120,"y":300,"width":498,"height":1080}`.
+Use the actual portrait frame dimensions. Follow with `move` and `up`.
+Keep one move in flight and send the latest point when its `ack` arrives.
+Send `up` promptly. Use `{"type":"release"}` on blur. A disconnect or
+five seconds of inactivity also releases contact. Keyboard events use
+`{"type":"key","key":"a","modifiers":0}` with a USB HID modifier mask.
+On `rejected`, abandon that gesture. CLI writes pause during live contact.
+
 ## Disconnect
 
 Press Ctrl+C in the receiver terminal or stop Screen Mirroring. The receiver
 also stops after ten minutes. Bluetooth pairing stays in Windows.
 
-The receiver keeps the latest frame in memory. It does not start a cloud session.
+The receiver holds video in memory and discards it on disconnect.
+It does not start a cloud session.

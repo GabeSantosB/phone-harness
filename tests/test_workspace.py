@@ -228,7 +228,7 @@ class PackagedWorkspace(unittest.TestCase):
         with zipfile.ZipFile(self.wheel) as zf:
             files = {name[len(prefix):] for name in zf.namelist() if name.startswith(prefix)}
         self.assertEqual(files, {
-            "airplay.py", "digitizer.py", "gestures.py", "navigation.py", "phone_ops.py",
+            "airplay.py", "digitizer.py", "gestures.py", "live.py", "navigation.py", "phone_ops.py",
             "receiver.py", "reports.py", "tool_access.py", "windows_ble.py",
         })
 

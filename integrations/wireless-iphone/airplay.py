@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import av
-from pylibairplay import Receiver
+from pylibairplay import Codec, Receiver
 
 
 class Screen:
@@ -21,8 +21,12 @@ class Screen:
         self.count = 0
         self.updated = 0.0
         self.errors = 0
+        self.first_frame = asyncio.Event()
         self.ended = asyncio.Event()
         self.forward = None
+        self.keyframe = None
+        self.startup = []
+        self.startup_until = 0.0
 
     def video(self, unit):
         if self.ended.is_set():
@@ -33,20 +37,45 @@ class Screen:
                     return
                 self.decoder = av.CodecContext.create(unit.codec.value, "r")
                 self.decoder.thread_count = 1
-            if self.forward:
-                self.forward(unit)
             for frame in self.decoder.decode(av.Packet(unit.data)):
                 self.frame = frame
                 self.count += 1
                 self.updated = time.monotonic()
                 if self.count == 1:
+                    self.first_frame.set()
+                    self.startup_until = self.updated + .25
                     print("Live:", self.status(), flush=True)
         except av.error.FFmpegError:
             self.decoder = None
             self.frame = None
+            self.keyframe = None
+            self.startup = None
             self.errors += 1
             if self.errors == 1:
                 print("Waiting for a new video keyframe.", flush=True)
+            return
+        self.keyframe = unit.data if unit.keyframe and unit.codec == Codec.H264 else None
+        if self.forward:
+            self.forward(unit)
+        elif self.startup is not None:
+            # The local endpoint is published after we decode the first frame.
+            # Bridge that brief handshake without losing the initial IDR.
+            if self.keyframe:
+                self.startup.clear()
+            if (unit.codec != Codec.H264 or time.monotonic() > self.startup_until
+                    or len(self.startup) >= 12
+                    or sum(map(len, self.startup)) + len(unit.data) > 2 * 1024 * 1024):
+                self.startup = None
+            elif self.startup or self.keyframe:
+                self.startup.append(unit.data)
+
+    def take_startup(self):
+        packets, self.startup = self.startup, None
+        if self.keyframe:
+            return [self.keyframe]
+        if packets and time.monotonic() <= self.startup_until:
+            return packets
+        return []
 
     def usable(self, max_age=75):
         # AirPlay can idle on a static screen until the clock changes.
@@ -62,7 +91,7 @@ class Screen:
 
     def close(self, reason=None):
         self.forward = None
-        self.frame = self.decoder = None
+        self.frame = self.decoder = self.keyframe = self.startup = None
         self.ended.set()
 
     async def text(self):

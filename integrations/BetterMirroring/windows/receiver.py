@@ -22,8 +22,15 @@
 """Opt-in Windows receiver for the local Phone Harness transport."""
 import argparse
 import asyncio
+from pathlib import Path
 import socket
 import sys
+
+# The CLI wheel places the shared modules beside this script. A source checkout
+# keeps them in a sibling directory so neither build imports the other.
+here = Path(__file__).resolve().parent
+if here.name == "windows":
+    sys.path.insert(0, str(here.parent / "shared"))
 
 from airplay import Screen, serve
 from phone_ops import Phone

@@ -1,17 +1,21 @@
-# Better Mirroring by Phone Harness
+# BetterMirroring for macOS
+
+[All builds and availability](../README.md) · [Windows setup](../windows/README.md)
 
 Mirror an unlocked iPhone over AirPlay in a resizable window. For optional
 control, the Mac acts as a Bluetooth keyboard and touch screen. The iPhone
 needs no extra app, Developer Mode or external Bluetooth hardware. The
-standalone app runs independently of the CLI, which still uses Apple's
+macOS build runs independently of the CLI, which still uses Apple's
 iPhone Mirroring for personal iPhone commands on Mac.
 
 ## Open BetterMirroring
 
-With `uv` installed, run these commands from the repository root.
+If BetterMirroring is already in Applications, open it and [set up your
+iPhone](#set-up-your-iphone). To build from a repository checkout, install
+[uv](https://docs.astral.sh/uv/) and run these commands from the repository root.
 
 ```sh
-./integrations/wireless-iphone/mac/build.sh
+./integrations/BetterMirroring/mac/build.sh
 open "dist/BetterMirroring.app"
 ```
 
@@ -110,8 +114,7 @@ such as Command–Q, Command–W and Command–Tab stay on the Mac.
 - **Connect** creates a fresh receiver name and code in the same window.
   Select the new receiver on the iPhone. The devices may remember their
   Bluetooth pairing.
-- Closing the window quits the app. The Mac app has no session countdown.
-  The separate Windows command-line receiver retains its ten-minute limit.
+- Closing the window quits the app. The macOS build has no session countdown.
 
 ## If the Mac and iPhone share an Apple Account
 

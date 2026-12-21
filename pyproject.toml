@@ -48,22 +48,22 @@ packages = ["src/phone_harness"]
 [tool.hatch.build.targets.wheel.force-include]
 "SKILL.md" = "phone_harness/SKILL.md"
 "agent-workspace/agent_helpers.py" = "phone_harness/agent_workspace/agent_helpers.py"
-# Only the standalone receiver and its runtime modules ship with the CLI.
-"integrations/wireless-iphone/receiver.py" = "phone_harness/wireless_iphone/receiver.py"
-"integrations/wireless-iphone/airplay.py" = "phone_harness/wireless_iphone/airplay.py"
-"integrations/wireless-iphone/controls.py" = "phone_harness/wireless_iphone/controls.py"
-"integrations/wireless-iphone/windows_preview_audio.py" = "phone_harness/wireless_iphone/windows_preview_audio.py"
-"integrations/wireless-iphone/index.html" = "phone_harness/wireless_iphone/index.html"
-"integrations/wireless-iphone/watch.js" = "phone_harness/wireless_iphone/watch.js"
-"integrations/wireless-iphone/watch.py" = "phone_harness/wireless_iphone/watch.py"
-"integrations/wireless-iphone/digitizer.py" = "phone_harness/wireless_iphone/digitizer.py"
-"integrations/wireless-iphone/gestures.py" = "phone_harness/wireless_iphone/gestures.py"
-"integrations/wireless-iphone/live.py" = "phone_harness/wireless_iphone/live.py"
-"integrations/wireless-iphone/navigation.py" = "phone_harness/wireless_iphone/navigation.py"
-"integrations/wireless-iphone/phone_ops.py" = "phone_harness/wireless_iphone/phone_ops.py"
-"integrations/wireless-iphone/reports.py" = "phone_harness/wireless_iphone/reports.py"
-"integrations/wireless-iphone/tool_access.py" = "phone_harness/wireless_iphone/tool_access.py"
-"integrations/wireless-iphone/windows_ble.py" = "phone_harness/wireless_iphone/windows_ble.py"
+# Keep the installed Windows receiver layout stable. The macOS app builds separately.
+"integrations/BetterMirroring/windows/receiver.py" = "phone_harness/wireless_iphone/receiver.py"
+"integrations/BetterMirroring/shared/airplay.py" = "phone_harness/wireless_iphone/airplay.py"
+"integrations/BetterMirroring/windows/controls.py" = "phone_harness/wireless_iphone/controls.py"
+"integrations/BetterMirroring/windows/windows_preview_audio.py" = "phone_harness/wireless_iphone/windows_preview_audio.py"
+"integrations/BetterMirroring/windows/index.html" = "phone_harness/wireless_iphone/index.html"
+"integrations/BetterMirroring/windows/watch.js" = "phone_harness/wireless_iphone/watch.js"
+"integrations/BetterMirroring/windows/watch.py" = "phone_harness/wireless_iphone/watch.py"
+"integrations/BetterMirroring/shared/digitizer.py" = "phone_harness/wireless_iphone/digitizer.py"
+"integrations/BetterMirroring/windows/gestures.py" = "phone_harness/wireless_iphone/gestures.py"
+"integrations/BetterMirroring/windows/live.py" = "phone_harness/wireless_iphone/live.py"
+"integrations/BetterMirroring/windows/navigation.py" = "phone_harness/wireless_iphone/navigation.py"
+"integrations/BetterMirroring/windows/phone_ops.py" = "phone_harness/wireless_iphone/phone_ops.py"
+"integrations/BetterMirroring/shared/reports.py" = "phone_harness/wireless_iphone/reports.py"
+"integrations/BetterMirroring/windows/tool_access.py" = "phone_harness/wireless_iphone/tool_access.py"
+"integrations/BetterMirroring/windows/windows_ble.py" = "phone_harness/wireless_iphone/windows_ble.py"
 
 [tool.hatch.build.targets.sdist]
 # Use exact paths. An unanchored README.md also matches unrelated subdirectories.
@@ -72,20 +72,25 @@ only-include = [
     "install.md", "setup", "agent-workspace/agent_helpers.py",
     "integrations/hermes/README.md",
     "integrations/openclaw/README.md",
-    "integrations/wireless-iphone/README.md",
-    "integrations/wireless-iphone/receiver.py",
-    "integrations/wireless-iphone/airplay.py",
-    "integrations/wireless-iphone/controls.py",
-    "integrations/wireless-iphone/windows_preview_audio.py",
-    "integrations/wireless-iphone/index.html",
-    "integrations/wireless-iphone/watch.js",
-    "integrations/wireless-iphone/watch.py",
-    "integrations/wireless-iphone/digitizer.py",
-    "integrations/wireless-iphone/gestures.py",
-    "integrations/wireless-iphone/live.py",
-    "integrations/wireless-iphone/navigation.py",
-    "integrations/wireless-iphone/phone_ops.py",
-    "integrations/wireless-iphone/reports.py",
-    "integrations/wireless-iphone/tool_access.py",
-    "integrations/wireless-iphone/windows_ble.py",
+    "integrations/BetterMirroring/README.md",
+    "integrations/BetterMirroring/mac/README.md",
+    "integrations/BetterMirroring/mac/artwork/mirror.svg",
+    "integrations/BetterMirroring/mac/artwork/bluetooth.svg",
+    "integrations/BetterMirroring/mac/artwork/zoom.svg",
+    "integrations/BetterMirroring/windows/README.md",
+    "integrations/BetterMirroring/windows/receiver.py",
+    "integrations/BetterMirroring/shared/airplay.py",
+    "integrations/BetterMirroring/windows/controls.py",
+    "integrations/BetterMirroring/windows/windows_preview_audio.py",
+    "integrations/BetterMirroring/windows/index.html",
+    "integrations/BetterMirroring/windows/watch.js",
+    "integrations/BetterMirroring/windows/watch.py",
+    "integrations/BetterMirroring/shared/digitizer.py",
+    "integrations/BetterMirroring/windows/gestures.py",
+    "integrations/BetterMirroring/windows/live.py",
+    "integrations/BetterMirroring/windows/navigation.py",
+    "integrations/BetterMirroring/windows/phone_ops.py",
+    "integrations/BetterMirroring/shared/reports.py",
+    "integrations/BetterMirroring/windows/tool_access.py",
+    "integrations/BetterMirroring/windows/windows_ble.py",
 ]

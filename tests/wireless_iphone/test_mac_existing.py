@@ -1,12 +1,13 @@
 """Simulate the system connection list and HID callbacks without touching a radio."""
 from importlib.util import find_spec
-from pathlib import Path
 import sys
 import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "integrations" / "wireless-iphone" / "mac"))
+from . import ROOT
+
+sys.path.insert(0, str(ROOT / "mac"))
 
 
 @unittest.skipUnless(

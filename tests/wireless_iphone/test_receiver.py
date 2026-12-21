@@ -21,6 +21,17 @@ from .test_reports import FakeDevice
 
 
 class ReceiverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_source_receiver_finds_shared_modules_outside_the_checkout(self):
+        from . import ROOT
+
+        # Run the actual script without this test package's sys.path additions.
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-E", str(ROOT / "windows" / "receiver.py"), "--help",
+            cwd=self.home, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await proc.communicate()
+        self.assertEqual(proc.returncode, 0, err.decode(errors="replace"))
+        self.assertIn(b"preview", out)
+
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

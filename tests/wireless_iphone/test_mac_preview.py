@@ -1,6 +1,5 @@
 """Synthetic frames and fake Bluetooth subscriptions. Never start a radio or advert."""
 from importlib.util import find_spec
-from pathlib import Path
 import sys
 import time
 import unittest
@@ -11,8 +10,10 @@ from PIL import Image
 
 from airplay import Screen
 from digitizer import EMPTY, TOUCH, TOUCH_MAP, finger
+from . import ROOT
+
 # The app entry point runs with its directory on the import path.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "integrations" / "wireless-iphone" / "mac"))
+sys.path.insert(0, str(ROOT / "mac"))
 from session import Controls, Session, map_point
 from reports import IDLE, KEYBOARD, MAP, key_report
 from .test_airplay import encode

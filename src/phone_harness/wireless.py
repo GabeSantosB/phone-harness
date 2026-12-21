@@ -26,7 +26,7 @@ def run_receiver(action):
     package = Path(__file__).resolve().parent
     script = package / "wireless_iphone" / "receiver.py"
     if not script.is_file() and package.parent.name == "src":
-        script = package.parent.parent / "integrations" / "wireless-iphone" / "receiver.py"
+        script = package.parent.parent / "integrations" / "BetterMirroring" / "windows" / "receiver.py"
     if not script.is_file():
         print("This installation is missing the Windows iPhone receiver. Reinstall Phone Harness.",
               file=sys.stderr)

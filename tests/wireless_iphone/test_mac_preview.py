@@ -12,10 +12,10 @@ from PIL import Image
 from airplay import Screen
 from digitizer import EMPTY, TOUCH, TOUCH_MAP, finger
 # The app entry point runs with its directory on the import path.
-sys.path.insert(0, str(Path(__file__).parent / "mac"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "integrations" / "wireless-iphone" / "mac"))
 from session import Controls, Session, map_point
 from reports import IDLE, KEYBOARD, MAP, key_report
-from test_airplay import encode
+from .test_airplay import encode
 
 
 class InputTests(unittest.TestCase):

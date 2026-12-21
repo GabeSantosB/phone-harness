@@ -104,7 +104,7 @@ uv run --isolated --no-project --python 3.12 \
   --with 'pylibairplay[net]==0.2.0' --with av==19.1.0 --with pillow==13.0.0 \
   --with aiohttp==3.14.5 --with pyobjc-framework-CoreBluetooth==13.1 \
   --with pyobjc-framework-Quartz==13.1 \
-  python -m unittest discover -s integrations/wireless-iphone
+  python -m unittest discover -s wireless_iphone -t tests
 ```
 
 For a hardware check, mirror a physical iPhone, pair, click in an empty note,

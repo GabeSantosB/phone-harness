@@ -24,8 +24,10 @@ Applications and double-click it for later sessions. It needs no terminal.
 2. In iPhone Control Center, tap **Screen Mirroring** and select the exact
    **Phone Harness** name in the window. Enter the displayed code only if asked.
    The suffix changes for each session.
-3. For viewing alone, you're done. Video stays in memory. This app has no
-   cloud session, recording, audio playback, or agent control endpoint.
+3. For viewing alone, you're done. Video stays in memory. Preview accepts
+   and discards real-time AirPlay audio packets without playing or saving
+   them. The iPhone may route its sound to the silent receiver. This app
+   has no cloud session, recording, or agent control endpoint.
 
 ## Control the iPhone
 
@@ -77,6 +79,14 @@ system settings. A missing listing alone cannot identify the cause.
 - If the receiver is missing, check Local Network permission, Wi-Fi isolation
   and VPN routing. The receiver uses the Mac's default network interface and
   a separate port so Apple's AirPlay Receiver can stay on.
+- If several **Phone Harness** entries appear, match the four characters in
+  the window. Preview withdraws its Bonjour entry when a session ends and
+  advertises a 30-second lifetime in case the withdrawal is missed. Older
+  entries may remain cached longer.
+- If a video freezes, check whether it also stops on the phone. Click **?**
+  to see a snapshot of decoded video frames and received audio packets.
+  Reopen the panel to refresh the counts. **No audio setup** means the phone
+  has not requested a real-time audio stream during this session.
 - Bluetooth support depends on macOS accepting the HID service and the phone
   subscribing to both input reports. If pairing stalls, cancel pairing and
   retry. A rejected service leaves the preview usable for viewing.
@@ -100,3 +110,8 @@ uv run --isolated --no-project --python 3.12 \
 For a hardware check, mirror a physical iPhone, pair, click in an empty note,
 type a short word and drag to scroll a long list. Stop mirroring and verify the
 window clears the picture and no longer sends input. Repeat with a new session.
+
+To check media playback, keep Wi-Fi and VPN settings fixed. In a single
+mirroring session, play one video and swipe to several new videos. Check for
+motion on both screens after each swipe. A clip already playing when you
+start mirroring only tests continuation of playback. Check new clips too.

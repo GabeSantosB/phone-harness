@@ -273,7 +273,8 @@ class Preview(F.NSObject):
             "drag or type in the preview with a US English keyboard.\n\n"
             "Same Apple Account? If the Mac is missing from Bluetooth, click the help link "
             "that appears after 10 seconds of pairing. "
-            "Close the window to stop. Each receiver runs for up to 10 minutes.")
+            "Close the window to stop. Each receiver runs for up to 10 minutes.\n\n"
+            + self.session.playback_status())
         alert.beginSheetModalForWindow_completionHandler_(self.window, None)
 
     @objc.python_method

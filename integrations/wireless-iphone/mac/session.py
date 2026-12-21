@@ -1,11 +1,11 @@
 """One AirPlay session and the input mapping for the Mac preview."""
 import asyncio
 import secrets
-import socket
 import threading
 import time
 
-from airplay import Screen, route, serve
+from airplay import Screen, serve
+from stream import PreviewReceiver
 from digitizer import EMPTY, TOUCH, coordinates, finger
 from reports import IDLE, KEYBOARD, key_report
 
@@ -13,6 +13,7 @@ from reports import IDLE, KEYBOARD, key_report
 class Session:
     def __init__(self):
         self.screen = Screen()
+        self.receiver = None
         self.name = "Phone Harness " + secrets.token_hex(2).upper()
         self.pin = self.error = self.deadline = None
         self.worker = threading.Thread(target=self.run, daemon=True)
@@ -29,12 +30,18 @@ class Session:
         self.loop = asyncio.get_running_loop()
         if self.stopping:
             return
-        # Apple's own AirPlay Receiver normally has port 7000. Pick another
-        # port and let Bonjour tell the phone where to connect.
-        with socket.socket() as sock:
-            sock.bind((route(), 0))
-            port = sock.getsockname()[1]
-        await serve(self.screen, self.listening, name=self.name, port=port)
+        # Bind the control port atomically before publishing its Bonjour record.
+        await serve(self.screen, self.listening, name=self.name, port=0,
+                    receiver_factory=self.make_receiver)
+
+    def make_receiver(self, **kwargs):
+        self.receiver = PreviewReceiver(**kwargs)
+        return self.receiver
+
+    def playback_status(self):
+        audio = self.receiver and self.receiver.audio
+        track = f"{audio.packets:,} audio packets discarded" if audio else "No audio setup"
+        return f"{self.screen.count:,} video frames · {track}"
 
     async def listening(self, screen, name, pin):
         self.pin = pin
@@ -48,7 +55,7 @@ class Session:
                 self.loop.call_soon_threadsafe(self.screen.close)
             except RuntimeError:  # loop exited during shutdown
                 pass
-        self.worker.join(timeout=2)
+        self.worker.join(timeout=3)
 
 
 def map_point(point, view, pixels):

@@ -90,8 +90,7 @@ class InputTests(unittest.TestCase):
                 pass
 
         session = Session()
-        with patch("airplay.Receiver", Receiver), patch("airplay.route", return_value="127.0.0.1"), \
-                patch("session.route", return_value="127.0.0.1"):
+        with patch("session.PreviewReceiver", Receiver), patch("airplay.route", return_value="127.0.0.1"):
             session.worker.start()
             session.worker.join(timeout=3)
         self.assertIsNone(session.error)

@@ -139,7 +139,7 @@ def route():
         return sock.getsockname()[0]
 
 
-async def serve(screen, interact, *, name=None, port=7000):
+async def serve(screen, interact, *, name=None, port=7000, receiver_factory=None):
     logging.getLogger("pylibairplay").setLevel(logging.ERROR)
     ip = route()
     name = name or "Phone Harness " + socket.gethostname().split(".")[0][:24]
@@ -156,14 +156,16 @@ async def serve(screen, interact, *, name=None, port=7000):
             started = True
             print("Phone connected. Waiting for video.", flush=True)
 
-        rx = Receiver(name=name, bind=ip, port=port, pin=pin, state_path=str(Path(tmp)/"state.json"))
+        factory = receiver_factory or Receiver
+        rx = factory(name=name, bind=ip, port=port, pin=pin, state_path=str(Path(tmp)/"state.json"))
         rx.on_video = screen.video
         rx.on_session = on_session
         rx.on_end = screen.close
         server = asyncio.create_task(rx.serve())
         tasks = [server, asyncio.create_task(screen.ended.wait())]
         try:
-            print(f"Starting {name} on {ip}:{rx.port}. Maximum receiver time is 10 minutes.", flush=True)
+            address = f"{ip}:{rx.port}" if rx.port else ip
+            print(f"Starting {name} on {address}. Maximum receiver time is 10 minutes.", flush=True)
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=2)
             if server.done():
                 await server

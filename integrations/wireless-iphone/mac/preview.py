@@ -226,7 +226,8 @@ class Preview(F.NSObject):
         self.canvas.setHidden_(True)
         self.welcome.card.setHidden_(False)
         self.welcome.show(ended=ended, error=error)
-        self.status.setStringValue_("Session unavailable" if error else "No active session")
+        status = "Preview ended" if ended else "No active session"
+        self.status.setStringValue_("Session unavailable" if error else status)
         for item in (self.action, self.home, self.hint, self.missing, self.existing,
                      self.details_button, self.stop_button):
             item.setHidden_(True)

@@ -71,6 +71,28 @@ def button(view, title, target, action):
     return item
 
 
+def button_shape(bounds):
+    """Use the same soft corners at every button height, inset for a one-point stroke."""
+    (x, y), (w, h) = A.NSInsetRect(bounds, .5, .5)
+    right, bottom = x + w, y + h
+    radius = min(w, h) * .4
+    # Longer tangent handles than a circular arc give the corners a squircle profile.
+    inset = radius / 3
+    path = A.NSBezierPath.bezierPath()
+    path.moveToPoint_((x + radius, y))
+    path.lineToPoint_((right - radius, y))
+    path.curveToPoint_controlPoint1_controlPoint2_((right, y + radius), (right - inset, y), (right, y + inset))
+    path.lineToPoint_((right, bottom - radius))
+    path.curveToPoint_controlPoint1_controlPoint2_(
+        (right - radius, bottom), (right, bottom - inset), (right - inset, bottom))
+    path.lineToPoint_((x + radius, bottom))
+    path.curveToPoint_controlPoint1_controlPoint2_((x, bottom - radius), (x + inset, bottom), (x, bottom - inset))
+    path.lineToPoint_((x, y + radius))
+    path.curveToPoint_controlPoint1_controlPoint2_((x + radius, y), (x, y + inset), (x + inset, y))
+    path.closePath()
+    return path
+
+
 class SessionButton(A.NSButton):
     """Keep native button actions and keyboard focus with Phone Cloud's primary and outline styles."""
     tracking = None
@@ -103,11 +125,16 @@ class SessionButton(A.NSButton):
             bg, border = (POSITIVE_SOFT, POSITIVE) if self.hover else (INK, INK)
         else:
             bg, border = (SOFT, INK) if self.hover else (PAPER, LINE)
-        border.setFill()
-        A.NSRectFill(self.bounds())
+        shape = button_shape(self.bounds())
         bg.setFill()
-        A.NSRectFill(A.NSInsetRect(self.bounds(), 1, 1))
+        shape.fill()
+        border.setStroke()
+        shape.stroke()
+        shape.addClip()
         objc.super(SessionButton, self).drawRect_(rect)
+
+    def drawFocusRingMask(self):
+        button_shape(self.bounds()).fill()
 
 
 def session_button(view, title, target, action, primary=False):
@@ -170,12 +197,18 @@ class Welcome(Paper):
         self.mark = illustration(self.card, "phone", ((124, 188), (112, 112)), "Phone Harness")
         self.heading = label(self.card, 32, A.NSFontWeightBold)
         self.heading.setFrame_(((0, 138), (360, 46)))
+        self.heading.setStringValue_(owner.window.title())
+        self.byline = label(self.card, 16, A.NSFontWeightMedium, MUTED)
+        self.byline.setStringValue_("by Phone Harness")
+        self.byline.setFrame_(((0, 116), (360, 24)))
         self.start = session_button(self.card, "Start Session", owner, "startSession:", primary=True)
+        self.start.setFrame_(((104, 50), (152, 42)))
+        self.start.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("arrow.right", None))
         self.start.setImageHugsTitle_(True)
         self.start.setImagePosition_(A.NSImageRight)
         self.detail = label(self.card, 14, color=MUTED)
-        self.detail.setFrame_(((2, 96), (356, 41)))
-        self.fields = ReceiverCard.alloc().initWithFrame_(((22, 18), (316, 96)))
+        self.detail.setFrame_(((2, 0), (356, 41)))
+        self.fields = ReceiverCard.alloc().initWithFrame_(((22, 0), (316, 96)))
         self.card.addSubview_(self.fields)
         rule = A.NSBox.alloc().initWithFrame_(((16, 47), (284, 2)))
         rule.setBoxType_(A.NSBoxSeparator)
@@ -198,20 +231,8 @@ class Welcome(Paper):
     @objc.python_method
     def show(self, session=None, *, ended=False, error=None):
         ready = bool(session and session.pin and not session.stopping)
-        title = "Couldn’t start session" if error else "Preview ended" if ended else "Mirror your iPhone"
-        centered = A.NSMutableParagraphStyle.new()
-        centered.setAlignment_(A.NSTextAlignmentCenter)
-        self.heading.setAttributedStringValue_(F.NSAttributedString.alloc().initWithString_attributes_(
-            title, {A.NSFontAttributeName: A.NSFont.fontWithName_size_("Arial-BoldMT", 32)
-                   or self.heading.font(), A.NSKernAttributeName: -1.4,
-                   A.NSParagraphStyleAttributeName: centered, A.NSForegroundColorAttributeName: INK}))
-        # Even an empty NSTextField intercepts clicks over Start Session.
-        detail = error or ("Mirroring and control are off." if ended else "")
-        self.detail.setStringValue_(detail)
-        self.detail.setHidden_(not detail)
-        self.start.setFrame_(((104, 50 if detail else 81), (152, 42)))
-        self.start.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
-            "arrow.clockwise" if ended else "arrow.right", None))
+        self.detail.setStringValue_(error or "")
+        self.detail.setHidden_(not error)
         self.fields.setHidden_(not ready)
         self.destination.setStringValue_(session.name if ready else "")
         self.code.setStringValue_(session.pin if ready else "")
@@ -221,7 +242,7 @@ class Welcome(Paper):
         if session:
             self.start.setTitle_("Stopping…" if session.stopping else "Starting…")
         else:
-            self.start.setTitle_("Start Again" if ended else "Start Session")
+            self.start.setTitle_("Connect" if ended else "Start Session")
 
 
 class SheetBackground(A.NSView):
@@ -276,8 +297,8 @@ class SetupPage(SheetBackground):
     def build(self, receiver):
         self.y = 24
         self.text("1. Start a session", True)
-        self.text("Connect both devices to the same trusted Wi-Fi. Click Start Session on your Mac. "
-                  "Allow local network access if prompted. Keep your iPhone unlocked.")
+        self.text("Use the same trusted Wi-Fi on both devices. Click Start Session on your Mac, or Connect "
+                  "after a session ends. Allow local network access if prompted. Keep your iPhone unlocked.")
         self.y += 14
         self.text("2. Mirror your screen", True)
         self.text("On iPhone, open Control Center and tap Screen Mirroring. Choose the BetterMirroring "
@@ -310,7 +331,8 @@ class SettingsTab(A.NSButton):
         width, height = self.bounds().size
         thickness = 2 if self.selected else 1
         (INK if self.selected else LINE).setFill()
-        A.NSRectFill(((0, height - thickness), (width, thickness)))
+        A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            ((0, height - thickness), (width, thickness)), thickness / 2, thickness / 2).fill()
 
 
 class SettingsSheet(A.NSPanel):
@@ -353,12 +375,22 @@ class SettingsSheet(A.NSPanel):
         width, height = view.bounds().size
         margin = 24
         inner = width - 2 * margin
-        illustration(view, "phone", ((margin - 5, 18), (46, 46)), "Phone Harness")
-        sheet_text(view, "Settings", 72, 15, 200, 22, A.NSFontWeightSemibold, INK)
-        sheet_text(view, "Better Mirroring by Phone Harness", 72, 44, 211, 12, color=MUTED)
+        mark = illustration(view, "phone", ((margin - 5, 18), (46, 46)), "Phone Harness")
+        center = A.NSMidY(mark.frame())
+        heading = F.NSMutableAttributedString.alloc().initWithString_attributes_(
+            "Settings\n", {A.NSFontAttributeName: A.NSFont.systemFontOfSize_weight_(22, A.NSFontWeightSemibold),
+                           A.NSForegroundColorAttributeName: INK})
+        heading.appendAttributedString_(F.NSAttributedString.alloc().initWithString_attributes_(
+            "Better Mirroring by Phone Harness", {A.NSFontAttributeName: A.NSFont.systemFontOfSize_(12),
+                                                  A.NSForegroundColorAttributeName: MUTED}))
+        title = A.NSTextField.labelWithAttributedString_(heading)
+        title.sizeToFit()
+        # Account for the extra leading above the larger first line.
+        title.setFrameOrigin_((72, round(center - title.frame().size.height / 2 - 1.5)))
+        view.addSubview_(title)
         done = session_button(view, "Done", self, "closeSettings:")
         done.setFont_(A.NSFont.systemFontOfSize_weight_(13, A.NSFontWeightMedium))
-        done.setFrame_(((width - margin - 66, 24), (66, 32)))
+        done.setFrame_(((width - margin - 66, center - 16), (66, 32)))
         done.setKeyEquivalent_("\r")
 
         self.tabs = []

@@ -40,7 +40,7 @@ and Bluetooth controls. No extra software is required.
   video-only mirroring. The phone chooses the output. Try a few videos and
   keep mirroring for over a minute. [Some iOS versions stop video-only
   mirroring after about one minute](https://github.com/FDH2/UxPlay/issues/303).
-  If this happens, choose **Mute** and click **Start Again**.
+  If this happens, choose **Mute** and click **Connect**.
 
 ## Set up your iPhone
 
@@ -106,8 +106,8 @@ such as Command–Q, Command–W and Command–Tab stay on the Mac.
 - **Stop Control** releases Bluetooth input while leaving video running.
 - **Stop Session** ends video and control, clears the picture and code,
   and withdraws the AirPlay receiver. Stopping Screen Mirroring on the phone
-  also ends the session. The window stays open on **Preview ended**.
-- **Start Again** creates a fresh receiver name and code in the same window.
+  also ends the session. The window stays open and the footer shows **Preview ended**.
+- **Connect** creates a fresh receiver name and code in the same window.
   Select the new receiver on the iPhone. The devices may remember their
   Bluetooth pairing.
 - Closing the window quits the app. The Mac app has no session countdown.

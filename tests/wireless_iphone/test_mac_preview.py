@@ -189,6 +189,11 @@ class MacTests(unittest.TestCase):
                                        beginSheet_completionHandler_=MagicMock())
         gear.performClick_(None)
         panel = owner.setup
+        header = panel.contentView().subviews()
+        logo = next(v for v in header if isinstance(v, a.NSImageView))
+        title = next(v for v in header if isinstance(v, a.NSTextField))
+        self.assertEqual(title.stringValue(), "Settings\nBetter Mirroring by Phone Harness")
+        self.assertAlmostEqual(a.NSMidY(title.frame()), a.NSMidY(logo.frame()), delta=2)
         self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Setup"])
         self.assertFalse(panel.preferences.isHidden())
         self.assertTrue(panel.guide.isHidden())
@@ -245,17 +250,30 @@ class MacTests(unittest.TestCase):
                 self.assertTrue(panel.outputs[index].primary)
                 self.assertEqual(sum(b.primary for b in panel.outputs), 1)
 
-    def test_whole_start_button_receives_mouse_clicks(self):
+    def test_rounded_buttons_keep_their_full_click_targets(self):
         import preview
+        from preview_ui import button_shape
 
         preview.A.NSApplication.sharedApplication()
         app = preview.Preview.new()
         app.make_window()
+        app.window.setContentSize_(app.window.contentMinSize())
+        app.layout()
         root = app.window.contentView()
         button = app.welcome.start
+        for item in (button, app.stop_button, app.action, app.home, app.existing):
+            shape = button_shape(item.bounds())
+            w, h = item.bounds().size
+            self.assertTrue(shape.containsPoint_((w / 2, h / 2)))
+            for corner in ((1, 1), (1, h - 1), (w - 1, 1), (w - 1, h - 1)):
+                self.assertFalse(shape.containsPoint_(corner))
         for ended, error in ((False, None), (True, None), (True, "Unable to connect.")):
             app.welcome.show(ended=ended, error=error)
             with self.subTest(ended=ended, error=error):
+                self.assertEqual(app.welcome.heading.stringValue(), "BetterMirroring")
+                self.assertEqual(app.welcome.byline.stringValue(), "by Phone Harness")
+                self.assertEqual(app.welcome.detail.stringValue(), error or "")
+                self.assertEqual(button.title(), "Connect" if ended else "Start Session")
                 self.assert_button_clickable(root, button)
 
     def test_manual_start_stop_and_restart_without_a_radio(self):
@@ -268,6 +286,7 @@ class MacTests(unittest.TestCase):
             self.assertEqual(app.window.title(), "BetterMirroring")
             self.assertIsNotNone(app.welcome.mark.image())
             self.assertEqual(app.welcome.start.title(), "Start Session")
+            self.assertEqual(app.status.stringValue(), "No active session")
             self.assertIsNone(app.timer)
             app.act_(None)
             app.existing_(None)
@@ -278,7 +297,7 @@ class MacTests(unittest.TestCase):
             second.name, second.pin = "BetterMirroring B222", "5678"
             first.worker, second.worker = MagicMock(), MagicMock()
             factory.side_effect = [first, second]
-            app.startSession_(None)
+            app.welcome.start.performClick_(None)
             self.addCleanup(app.idle)
             app.startSession_(None)
             factory.assert_called_once()
@@ -289,6 +308,8 @@ class MacTests(unittest.TestCase):
             self.assert_button_clickable(app.window.contentView(), app.settings_button)
             self.assert_button_clickable(app.window.contentView(), app.stop_button)
             self.assert_button_clickable(app.window.contentView(), app.details_button)
+            self.assert_button_clickable(app.window.contentView(), app.action)
+            self.assert_button_clickable(app.window.contentView(), app.existing)
             first.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
             app.tick_(None)
             self.assertFalse(app.welcome.isHidden())
@@ -298,7 +319,9 @@ class MacTests(unittest.TestCase):
             device = app.device = MagicMock(error=None)
             app.act_(None)
             self.assertTrue(app.controls.valid())
-            app.stopSession_(None)
+            self.assert_button_clickable(app.window.contentView(), app.home)
+            self.assert_button_clickable(app.window.contentView(), app.action)
+            app.stop_button.performClick_(None)
             device.stop.assert_called_once()
             self.assertIsNone(app.controls)
             self.assertIsNone(app.canvas.image())
@@ -312,18 +335,21 @@ class MacTests(unittest.TestCase):
             self.assertIsNone(app.session)
             self.assertEqual(app.welcome.code.stringValue(), "")
             self.assertEqual(app.welcome.destination.stringValue(), "")
-            self.assertEqual(app.welcome.heading.stringValue(), "Preview ended")
-            self.assertEqual(app.welcome.start.title(), "Start Again")
+            self.assertEqual(app.welcome.heading.stringValue(), "BetterMirroring")
+            self.assertEqual(app.welcome.byline.stringValue(), "by Phone Harness")
+            self.assertEqual(app.status.stringValue(), "Preview ended")
+            self.assertEqual(app.welcome.start.title(), "Connect")
             self.assertTrue(app.welcome.start.isEnabled())
             self.assertTrue(app.stop_button.isHidden())
-            app.startSession_(None)
+            app.welcome.start.performClick_(None)
             self.assertEqual(app.welcome.destination.stringValue(), second.name)
             self.assertEqual(app.welcome.code.stringValue(), second.pin)
             self.assertEqual(app.window.title(), "BetterMirroring")
             second.worker.is_alive.return_value = False
             app.tick_(None)
             self.assertIsNone(app.session)
-            self.assertEqual(app.welcome.start.title(), "Start Again")
+            self.assertEqual(app.welcome.start.title(), "Connect")
+            self.assertEqual(app.status.stringValue(), "Preview ended")
 
     def test_settings_contains_the_setup_graphics_without_starting_a_session(self):
         import preview

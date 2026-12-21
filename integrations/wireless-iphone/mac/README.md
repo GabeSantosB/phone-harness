@@ -1,8 +1,9 @@
 # iPhone Preview for macOS
 
 This experimental Mac app shows one live iPhone screen in a resizable window.
-It receives video through AirPlay. For optional control, the Mac advertises a
-Bluetooth keyboard and touch screen. There is no iOS app, Developer Mode step,
+It receives video through AirPlay. For optional control, the Mac can reuse
+a saved Bluetooth pairing or advertise a keyboard and touch screen.
+There is no iOS app, Developer Mode step,
 or external Bluetooth board. The regular Phone Harness CLI still uses Apple's
 iPhone Mirroring for personal iPhone commands.
 
@@ -56,6 +57,9 @@ remember their Bluetooth pairing.
 
 You can try the following without signing out or forgetting either device.
 This is experimental. A saved pairing can exist without an active connection.
+On a Mac and iPhone where confirming a new pairing repeatedly led to a
+disconnect, the saved-device search below opened a connection and the phone
+subscribed to both keyboard and touch. We started Bluetooth before mirroring.
 
 1. Keep the iPhone unlocked nearby. Click **Use Existing Connection** in
    Preview. Leave the Mac unselected in the iPhone's Bluetooth settings.
@@ -68,13 +72,16 @@ This is experimental. A saved pairing can exist without an active connection.
 3. If there is no usable link, **Connection options → Find Saved Device** is
    a separate, optional reconnect test. Preview scans for eight seconds and
    lists nearby devices whose Bluetooth names match a unique name saved on
-   the Mac. Select **Choose your iPhone** and then **Connect** only if you
-   recognize the device. A name match is a hint, not proof of identity.
+   the Mac. Click **Choose your iPhone**, select the phone you recognize
+   and click **Connect** within 20 seconds of the scan finishing. Click
+   **Find Saved Device** again if the selection expires. Several devices
+   can appear and a matching name alone cannot verify a device's identity.
    If asked to pair again, cancel that prompt for this test.
 4. **Linked · No input** means the Bluetooth link opened but iOS has not
    subscribed to both reports. **?** shows the last observed step. Look for
-   **Enable Control** and verify the mirrored phone before using it.
-   **Stop Waiting** releases Preview's local connection request and removes
+   **Enable Control**. If it is dimmed, start Screen Mirroring from that
+   iPhone and hold it upright. Check the live picture before enabling input.
+   While connecting, **Stop Waiting** releases Preview's request and removes
    its services without forgetting the device. AirPlay stays on.
 
 Device names and peer references are kept in memory only. Preview does not

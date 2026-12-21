@@ -145,7 +145,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         if state == CB.CBManagerStatePoweredOn:
             self.check(time.monotonic())
         elif state != CB.CBManagerStateUnknown:
-            self.failure = "Bluetooth is unavailable. Check Bluetooth access for Phone Harness."
+            self.failure = "Bluetooth is unavailable. Check Bluetooth access for BetterMirroring."
 
     def centralManager_didConnectPeripheral_(self, manager, peer):
         if manager == self.manager and peer == self.target and not self.failure:
@@ -154,7 +154,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
 
     def centralManager_didFailToConnectPeripheral_error_(self, manager, peer, error):
         if manager == self.manager and peer == self.target:
-            self.failure = "Phone Harness could not use the selected Bluetooth connection."
+            self.failure = "BetterMirroring could not use the selected Bluetooth connection."
 
     def centralManager_didDisconnectPeripheral_error_(self, manager, peer, error):
         if manager == self.manager and peer == self.target:

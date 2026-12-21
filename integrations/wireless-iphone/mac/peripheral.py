@@ -25,7 +25,7 @@ def device_info():
     service.setCharacteristics_([
         CB.CBMutableCharacteristic.alloc().initWithType_properties_value_permissions_(
             uuid(code), READ, value, CB.CBAttributePermissionsReadable)
-        for code, value in (("2A29", b"Phone Harness"), ("2A24", b"Phone Harness"),
+        for code, value in (("2A29", b"Phone Harness"), ("2A24", b"BetterMirroring"),
                             ("2A50", bytes([2, 255, 255, 1, 0, 0, 1])))])
     return service
 
@@ -99,7 +99,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             return "Input layout requested. No input subscriptions yet."
         if self.accessed:
             return "Bluetooth request received. No input subscriptions yet."
-        return "No keyboard or touch requests have reached Phone Harness."
+        return "No keyboard or touch requests have reached BetterMirroring."
 
     @objc.python_method
     def stop(self, error=None):

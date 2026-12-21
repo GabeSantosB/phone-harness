@@ -5,14 +5,16 @@ import threading
 
 from airplay import Screen, serve
 from stream import PreviewReceiver
+from mac_audio import play_on_mac
 from digitizer import EMPTY, TOUCH, coordinates, finger
 from reports import IDLE, KEYBOARD, key_report, keys
 
-APP_NAME = "Phone Harness"
+APP_NAME = "BetterMirroring"
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, audio_output="Mute"):
+        self.audio_output = audio_output
         self.screen = Screen()
         self.receiver = None
         self.name = APP_NAME + " " + secrets.token_hex(2).upper()
@@ -31,17 +33,23 @@ class Session:
         self.loop = asyncio.get_running_loop()
         if self.stopping:
             return
+        if self.audio_output == "Mac":
+            await play_on_mac(self.screen, self.name, self.listening)
+            return
         # Bind the control port atomically before publishing its Bonjour record.
         await serve(self.screen, self.listening, name=self.name, port=0,
                     receiver_factory=self.make_receiver, session_timeout=None)
 
     def make_receiver(self, **kwargs):
-        self.receiver = PreviewReceiver(**kwargs)
+        self.receiver = PreviewReceiver(**kwargs, phone_audio=self.audio_output == "iPhone")
         return self.receiver
 
     def playback_status(self):
         audio = self.receiver and self.receiver.audio
-        track = f"{audio.packets:,} audio packets discarded" if audio else "No audio setup"
+        track = {"Mac": "Mac output via UxPlay", "iPhone": "Requested iPhone audio",
+                 "Mute": "Audio muted"}[self.audio_output]
+        if audio and audio.packets:
+            track += f" · {audio.packets:,} audio packets discarded"
         return f"{self.screen.count:,} video frames · {track}"
 
     async def listening(self, screen, name, pin):

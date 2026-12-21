@@ -3,7 +3,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 root = Path(SPECPATH)
-name = "Phone Harness"
+name = "BetterMirroring"
 a = Analysis([str(root / "preview.py")], pathex=[str(root.parent)],
              datas=[(str(root / "artwork"), "artwork")],
              hiddenimports=collect_submodules("zeroconf"), excludes=["tkinter"])

@@ -70,16 +70,16 @@ The agent installs the CLI, asks which phone to use, and walks you through the s
 
 `phone-harness doctor` checks the setup. Full details: [install.md](install.md) and [setup/](setup/).
 
-Want a standalone window for an unlocked iPhone? [Phone Harness for macOS](integrations/wireless-iphone/mac/README.md)
-receives AirPlay video and offers optional Bluetooth control. It runs independently of the CLI.
+Want a standalone window for an unlocked iPhone? [Better Mirroring by Phone Harness](integrations/wireless-iphone/mac/README.md)
+receives AirPlay video on macOS and offers optional Bluetooth control. It runs independently of the CLI.
 
 <details>
 <summary>Set up iPhone mirroring and control in the Mac app</summary>
 
-1. Open **Phone Harness** and click **Start Session**. Connect both devices to the same trusted Wi-Fi.
-2. On the iPhone, open **Control Center → Screen Mirroring**. Choose **Phone Harness** with the four characters shown on your Mac. Enter the AirPlay code if asked. Stop here for video only.
+1. Open **BetterMirroring** and click **Start Session**. Connect both devices to the same trusted Wi-Fi.
+2. On the iPhone, open **Control Center → Screen Mirroring**. Choose **BetterMirroring** with the four characters shown on your Mac. Enter the AirPlay code if asked. Stop here for video only.
 
-   <img src="integrations/wireless-iphone/mac/artwork/mirror.svg" width="340" alt="Screen Mirroring in Control Center and the matching Phone Harness receiver">
+   <img src="integrations/wireless-iphone/mac/artwork/mirror.svg" width="340" alt="Screen Mirroring in Control Center and the matching BetterMirroring receiver">
 
 3. For control, allow Bluetooth on the Mac. Try **Use Existing Connection** if the devices share an Apple Account. For a new pairing, click **Pair for Control** and select your Mac or **PH Keys** under **Settings → Bluetooth** on the iPhone. Confirm matching codes.
 4. Turn on **Settings → Accessibility → Zoom** on the iPhone. Leave it enabled at **1×**. If the screen enlarges, double-tap with three fingers.
@@ -89,7 +89,9 @@ receives AirPlay video and offers optional Bluetooth control. It runs independen
 5. Keep the iPhone unlocked and upright. Verify the same phone is connected over AirPlay and Bluetooth, then click **Enable Control**. Click to tap, drag to swipe, or type in a text field.
 
 **Stop Session** turns off the receiver and control. The Mac window stays open without a countdown.
-Click **Start Again** to reconnect. Open **Settings** (⌘,) for the illustrated guide.
+Click **Start Again** for a new receiver. **Settings** (⌘,) has the illustrated guide,
+System, Light and Dark appearances, and [audio options](integrations/wireless-iphone/mac/README.md#appearance-and-audio).
+Audio starts muted. Mac playback requires a separate UxPlay installation.
 
 </details>
 

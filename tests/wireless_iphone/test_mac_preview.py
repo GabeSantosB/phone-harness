@@ -19,6 +19,16 @@ from .test_airplay import encode
 
 
 class InputTests(unittest.TestCase):
+    def test_mac_sound_uses_one_helper_instead_of_two_receivers(self):
+        import asyncio
+
+        session = Session(audio_output="Mac")
+        with patch("session.play_on_mac") as play, patch("session.serve") as serve:
+            asyncio.run(session.receive())
+            play.assert_awaited_once_with(session.screen, session.name, session.listening)
+            serve.assert_not_called()
+        self.assertRegex(session.name, r"^BetterMirroring [0-9A-F]{4}$")
+
     def test_session_has_no_limit_and_can_stop_during_startup(self):
         import asyncio
 
@@ -124,6 +134,34 @@ class InputTests(unittest.TestCase):
     "macOS preview needs the optional PyObjC frameworks",
 )
 class MacTests(unittest.TestCase):
+    def test_appearance_and_sound_choices_are_remembered(self):
+        import preview_ui as ui
+
+        a = ui.A
+        app = a.NSApplication.sharedApplication()
+        self.addCleanup(app.setAppearance_, app.appearance())
+        stored = {}
+        with patch.object(ui.F, "NSUserDefaults") as defaults:
+            values = defaults.standardUserDefaults.return_value
+            values.stringForKey_.side_effect = stored.get
+            values.setObject_forKey_.side_effect = lambda value, key: stored.update({key: value})
+            panel = ui.SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
+                ((0, 0), (380, 600)), a.NSWindowStyleMaskTitled, a.NSBackingStoreBuffered, False)
+            panel.build(None)
+            self.assertEqual(ui.appearance_index(), 0)
+            self.assertEqual(ui.audio_output(), "Mute")
+            for index in (1, 2, 0):
+                panel.themes[index].performClick_(None)
+                self.assertEqual(ui.appearance_index(), index)
+                if index:
+                    self.assertEqual(ui.dark(panel.effectiveAppearance()), index == 2)
+                else:
+                    self.assertIsNone(app.appearance())
+                panel.outputs[index].performClick_(None)
+                self.assertEqual(ui.audio_output(), ui.AUDIO_CHOICES[index])
+                self.assertTrue(panel.outputs[index].primary)
+                self.assertEqual(sum(b.primary for b in panel.outputs), 1)
+
     def test_manual_start_stop_and_restart_without_a_radio(self):
         import preview
 
@@ -131,7 +169,7 @@ class MacTests(unittest.TestCase):
         app = preview.Preview.new()
         with patch("preview.Session") as factory:
             app.make_window()
-            self.assertEqual(app.window.title(), "Phone Harness")
+            self.assertEqual(app.window.title(), "BetterMirroring")
             self.assertIsNotNone(app.welcome.mark.image())
             self.assertEqual(app.welcome.start.title(), "Start Session")
             self.assertIsNone(app.timer)
@@ -140,8 +178,8 @@ class MacTests(unittest.TestCase):
             factory.assert_not_called()
             self.assertIsNone(app.device)
             first, second = Session(), Session()
-            first.name, first.pin = "Phone Harness A111", "1234"
-            second.name, second.pin = "Phone Harness B222", "5678"
+            first.name, first.pin = "BetterMirroring A111", "1234"
+            second.name, second.pin = "BetterMirroring B222", "5678"
             first.worker, second.worker = MagicMock(), MagicMock()
             factory.side_effect = [first, second]
             app.startSession_(None)
@@ -154,6 +192,10 @@ class MacTests(unittest.TestCase):
             self.assertFalse(app.stop_button.isHidden())
             first.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
             app.tick_(None)
+            self.assertFalse(app.welcome.isHidden())
+            self.assertTrue(app.welcome.card.isHidden())
+            self.assertFalse(app.canvas.isHidden())
+            self.assertEqual(app.canvas.frame(), app.welcome.frame())
             device = app.device = MagicMock(error=None)
             app.act_(None)
             self.assertTrue(app.controls.valid())
@@ -178,7 +220,7 @@ class MacTests(unittest.TestCase):
             app.startSession_(None)
             self.assertEqual(app.welcome.destination.stringValue(), second.name)
             self.assertEqual(app.welcome.code.stringValue(), second.pin)
-            self.assertEqual(app.window.title(), "Phone Harness")
+            self.assertEqual(app.window.title(), "BetterMirroring")
             second.worker.is_alive.return_value = False
             app.tick_(None)
             self.assertIsNone(app.session)
@@ -191,7 +233,7 @@ class MacTests(unittest.TestCase):
         a = preview.A
         a.NSApplication.sharedApplication()
         page = SetupPage.alloc().initWithFrame_(((0, 0), (340, 1)))
-        page.build("Phone Harness ABCD")
+        page.build("BetterMirroring ABCD")
         text = " ".join(v.stringValue() for v in page.subviews() if isinstance(v, a.NSTextField))
         for item in ("Start Session", "Screen Mirroring", "Use Existing Connection",
                      "Settings → Bluetooth", "Accessibility → Zoom", "1×", "Stop Session"):

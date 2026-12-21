@@ -10,7 +10,8 @@ import objc
 from peripheral import Peripheral, LOCAL_NAME
 from existing import ExistingLink
 from session import APP_NAME, Controls, Session, SPECIAL_KEYS
-from preview_ui import INK, MUTED, PAPER, SettingsSheet, Welcome, artwork, button, label, session_button
+from preview_ui import (INK, MUTED, PAPER, SettingsSheet, Welcome, appearance_index, apply_appearance,
+                        artwork, audio_output, button, label, session_button)
 
 
 def image_for_frame(frame):
@@ -121,6 +122,7 @@ def menu(owner):
 
 class Preview(F.NSObject):
     def applicationDidFinishLaunching_(self, note):
+        apply_appearance(appearance_index())
         self.make_window()
         menu(self)
         self.window.makeKeyAndOrderFront_(None)
@@ -137,18 +139,18 @@ class Preview(F.NSObject):
         self.window.setBackgroundColor_(PAPER)
         self.window.setReleasedWhenClosed_(False)
         self.window.setContentMinSize_((382, 480))
-        self.window.setAppearance_(A.NSAppearance.appearanceNamed_(A.NSAppearanceNameAqua))
         self.window.center()
         view = self.window.contentView()
+        # Keep the branded grid behind the entire aspect-fit video. The canvas
+        # retains its original bounds for the touch coordinate transform.
+        self.welcome = Welcome.alloc().initWithFrame_(view.bounds())
+        self.welcome.build(self)
+        view.addSubview_(self.welcome)
         self.canvas = Canvas.alloc().initWithFrame_(view.bounds())
         self.canvas.owner = self
         self.canvas.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
         self.canvas.setWantsLayer_(True)
-        self.canvas.layer().setBackgroundColor_(A.NSColor.blackColor().CGColor())
         view.addSubview_(self.canvas)
-        self.welcome = Welcome.alloc().initWithFrame_(view.bounds())
-        self.welcome.build(self)
-        view.addSubview_(self.welcome)
         self.divider = A.NSBox.new()
         self.divider.setBoxType_(A.NSBoxSeparator)
         view.addSubview_(self.divider)
@@ -219,7 +221,7 @@ class Preview(F.NSObject):
         self.notice, self.until = "", 0
         self.canvas.setImage_(None)
         self.canvas.setHidden_(True)
-        self.welcome.setHidden_(False)
+        self.welcome.card.setHidden_(False)
         self.welcome.show(ended=ended, error=error)
         self.status.setStringValue_("Session unavailable" if error else "No active session")
         for item in (self.action, self.home, self.hint, self.missing, self.existing,
@@ -232,7 +234,7 @@ class Preview(F.NSObject):
     def startSession_(self, sender):
         if self.session:
             return
-        self.session = Session()
+        self.session = Session(audio_output=audio_output())
         self.session.worker.start()
         self.timer = F.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
             1 / 60, self, "tick:", None, True)
@@ -253,7 +255,6 @@ class Preview(F.NSObject):
         height = min(660, self.window.contentView().bounds().size.height - 18)
         self.setup = SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (380, height)), A.NSWindowStyleMaskTitled, A.NSBackingStoreBuffered, False)
-        self.setup.setAppearance_(self.window.appearance())
         self.setup.build(self.session.name if self.session and self.session.pin else None)
 
         def closed(result):
@@ -275,7 +276,7 @@ class Preview(F.NSObject):
         if not self.last:
             return
         if not self.device:
-            reason = "Click Pair for Control first."
+            reason = "Use Existing Connection or Pair for Control."
         elif not self.device.ready():
             reason = "Waiting for Bluetooth input."
         elif self.last[0] >= self.last[1]:
@@ -352,7 +353,7 @@ class Preview(F.NSObject):
             sheet.setInformativeText_(
                 "These nearby devices match saved names. Names alone cannot confirm identity. "
                 "Choose only your own iPhone. Cancel if macOS asks to pair again." if nearby else
-                "Choose only your iPhone. Other devices can appear here. Phone Harness uses an active "
+                "Choose only your iPhone. Other devices can appear here. BetterMirroring uses an active "
                 "Bluetooth link and waits for iOS to subscribe to both input services.")
             sheet.addButtonWithTitle_("Connect" if nearby else "Use Connection")
             sheet.addButtonWithTitle_("Cancel")
@@ -361,7 +362,7 @@ class Preview(F.NSObject):
             if can_search:
                 text += ("\n\nKeep your iPhone unlocked nearby. Find Saved Device checks nearby "
                          "Bluetooth names against saved devices for eight seconds. You choose "
-                         "whether to connect. Phone Harness does not save names.")
+                         "whether to connect. BetterMirroring does not save names.")
             sheet.setInformativeText_(text)
             sheet.addButtonWithTitle_("OK")
         if can_search:
@@ -398,7 +399,7 @@ class Preview(F.NSObject):
             "If the Mac disappears after Connect, try the accessory picker on iPhone. "
             "Open Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices. "
             f"Look for “{self.mac_name}” or “{LOCAL_NAME}”.\n\n"
-            "Wait for Enable Control in Phone Harness. Restart Pairing keeps video on.\n\n"
+            "Wait for Enable Control in BetterMirroring. Restart Pairing keeps video on.\n\n"
             "Apple’s iPhone Mirroring ends AirPlay and needs a locked, nearby iPhone "
             "on the same Apple Account.")
         sheet.addButtonWithTitle_("Keep Waiting")
@@ -446,7 +447,7 @@ class Preview(F.NSObject):
         active = bool(self.controls)
         link = self.device.link if self.device and isinstance(self.device.link, ExistingLink) else None
         self.canvas.setHidden_(not live)
-        self.welcome.setHidden_(live)
+        self.welcome.card.setHidden_(live)
         self.welcome.show(session)
         self.stop_button.setHidden_(False)
         self.stop_button.setEnabled_(not session.stopping)

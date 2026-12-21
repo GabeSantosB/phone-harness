@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="296" viewBox="0 0 340 148" font-family="Arial, sans-serif">
-  <title>Tap Screen Mirroring in Control Center and select the matching Phone Harness receiver</title>
+  <title>Tap Screen Mirroring in Control Center and select the matching BetterMirroring receiver</title>
   <defs>
     <linearGradient id="glass" x2="0.7" y2="1">
       <stop stop-color="#353a35"/><stop offset="1" stop-color="#181b18"/>
@@ -34,5 +34,5 @@
   <text x="238" y="54" text-anchor="middle" font-size="13" fill="white" font-weight="700">Screen Mirroring</text>
   <rect x="158" y="66" width="160" height="42" rx="11" fill="#363a35" stroke="#ff5348" stroke-width="1.8"/>
   <path d="M168 87l4 4 7-8" stroke="#ff655a" stroke-width="2" stroke-linecap="round" fill="none"/>
-  <text x="186" y="91" font-size="11.8" fill="white">Phone Harness XXXX</text>
+  <text x="186" y="91" font-size="11.1" fill="white">BetterMirroring XXXX</text>
 </svg>

@@ -35,6 +35,17 @@ class PersonalPhone(unittest.TestCase):
                     load.assert_called_once_with(module, "phone_harness")
                     self.assertIs(phone, getattr(load.return_value, cls).return_value)
 
+    def test_wireless_override_cannot_load_windows_receiver_on_other_hosts(self):
+        for host in ("darwin", "linux"):
+            with self.subTest(host=host), patch.object(sys, "platform", host), \
+                    patch.object(transport.importlib, "import_module") as load:
+                with self.assertRaisesRegex(ValueError, "unknown platform"):
+                    transport.connect("wireless")
+                with patch.dict(os.environ, PHONE_HARNESS_PLATFORM="wireless"), \
+                        self.assertRaisesRegex(ValueError, "unknown platform"):
+                    transport.connect()
+                load.assert_not_called()
+
     @patch.object(sys, "platform", "win32")
     def test_active_cloud_keeps_precedence_unless_personal_is_explicit(self):
         config.set("platform", "ios")

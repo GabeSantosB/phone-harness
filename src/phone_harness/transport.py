@@ -196,7 +196,7 @@ def connect(platform=None, **kw):
                         cloud.report_ended(lost)
                     raise cloud.CloudPhoneError(cloud.ended_message(lost))
     platform = local_platform(platform)
-    if platform == "wireless":
+    if sys.platform == "win32" and platform == "wireless":
         return importlib.import_module(".wireless", __package__).Wireless(**kw)
     if platform in ("ios", "iphone", "ipad"):
         if sys.platform != "darwin":

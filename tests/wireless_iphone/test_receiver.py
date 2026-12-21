@@ -86,6 +86,7 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("ready 298", out)
         self.assertEqual(self.device.events.count((TOUCH, EMPTY)), 1)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows receiver CLI")
     async def test_cli_waits_for_video_and_stops_with_mirror(self):
         await self.start()
         self.assertFalse(self.file.exists())
@@ -106,6 +107,7 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("phone-harness iphone start", out + err)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows receiver CLI")
     async def test_cli_touch_requires_subscription_and_drives_real_helper_calls(self):
         self.device.touch = True
         self.feed()

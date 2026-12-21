@@ -33,6 +33,7 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
         await self.service.enable()
         self.addAsyncCleanup(self.service.close)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows receiver CLI")
     async def test_cli(self):
         source = Path(__file__).resolve().parents[2]/"src"
         env = dict(os.environ, LOCALAPPDATA=self.tmp.name, PH_AGENT_WORKSPACE=self.tmp.name,

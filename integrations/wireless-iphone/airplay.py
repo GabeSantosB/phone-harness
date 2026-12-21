@@ -133,16 +133,16 @@ async def recognize(image):
 
 
 def route():
-    # Ask Windows which interface it would use. UDP connect sends no packets.
+    # Find the default interface. UDP connect sends no packets.
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect(("8.8.8.8", 80))
         return sock.getsockname()[0]
 
 
-async def serve(screen, interact):
+async def serve(screen, interact, *, name=None, port=7000):
     logging.getLogger("pylibairplay").setLevel(logging.ERROR)
     ip = route()
-    name = "Phone Harness " + socket.gethostname().split(".")[0][:24]
+    name = name or "Phone Harness " + socket.gethostname().split(".")[0][:24]
     pin = str(secrets.randbelow(9000) + 1000)
     with tempfile.TemporaryDirectory(prefix="phone-harness-") as tmp:
         started = False
@@ -156,7 +156,7 @@ async def serve(screen, interact):
             started = True
             print("Phone connected. Waiting for video.", flush=True)
 
-        rx = Receiver(name=name, bind=ip, pin=pin, state_path=str(Path(tmp)/"state.json"))
+        rx = Receiver(name=name, bind=ip, port=port, pin=pin, state_path=str(Path(tmp)/"state.json"))
         rx.on_video = screen.video
         rx.on_session = on_session
         rx.on_end = screen.close

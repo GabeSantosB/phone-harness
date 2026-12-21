@@ -1,0 +1,76 @@
+# iPhone Preview for macOS
+
+This experimental Mac app shows one live iPhone screen in a resizable window.
+It receives video through AirPlay. For optional control, the Mac advertises a
+Bluetooth keyboard and touch screen. There is no iOS app, Developer Mode step,
+or external Bluetooth board. The regular Phone Harness CLI still uses Apple's
+iPhone Mirroring for personal iPhone commands.
+
+## Open the preview
+
+From a checkout on macOS with `uv` installed, run these commands at the repo root.
+
+```sh
+./integrations/wireless-iphone/mac/build.sh
+open "dist/iPhone Preview.app"
+```
+
+The first build downloads the app's dependencies. The build produces a
+standalone, ad hoc signed app for the current Mac. You can drag it to
+Applications and double-click it for later sessions. It needs no terminal.
+
+1. Use the same trusted Wi-Fi for both devices. Allow Local Network access on
+   the Mac if prompted. Keep the iPhone unlocked.
+2. In iPhone Control Center, tap **Screen Mirroring** and select the exact
+   **Phone Harness** name in the window. Enter the displayed code only if asked.
+   The suffix changes for each session.
+3. For viewing alone, you're done. Video stays in memory. This app has no
+   cloud session, recording, audio playback, or agent control endpoint.
+
+## Control the iPhone
+
+1. Click **Pair for Control** and allow Bluetooth. On that same iPhone, open
+   **Settings → Bluetooth**, tap this Mac's name and confirm any matching
+   pairing codes.
+2. Turn on **Settings → Accessibility → Zoom**. Double-tap with three fingers
+   if needed to return to 1×. Keep the phone in portrait orientation.
+3. Check that both connections are to the same phone before clicking
+   **Enable Control**. The app cannot verify that AirPlay and Bluetooth are
+   connected to the same physical device.
+4. Click to tap, hold and drag to swipe, or focus a text field and type with a
+   US English keyboard. **Home** sends Command-H to iOS. Mac shortcuts stay local.
+   The app only sends events from the active preview window.
+
+**Stop Control** removes the Bluetooth service and leaves video running.
+Stop Screen Mirroring or close the window to end the session. The receiver
+stops after ten minutes. **Start Again** opens a new session. Your devices may
+remember their Bluetooth pairing.
+
+## Troubleshooting
+
+- If the receiver is missing, check Local Network permission, Wi-Fi isolation
+  and VPN routing. The receiver uses the Mac's default network interface and
+  a separate port so Apple's AirPlay Receiver can stay on.
+- Bluetooth support depends on macOS accepting the HID service and the phone
+  subscribing to both input reports. If pairing stalls, cancel pairing and
+  retry. A rejected service leaves the preview usable for viewing.
+- Control pauses when the stream goes stale or rotates. Return to portrait and
+  pair again if necessary. A different Bluetooth subscriber ends control.
+
+## Verification
+
+The build runs a bundled `--self-test` that constructs the native window, the
+Bluetooth service and a sample frame without advertising a device. From the
+repo root, run the offline tests on macOS with
+
+```sh
+uv run --isolated --no-project --python 3.12 \
+  --with 'pylibairplay[net]==0.2.0' --with av==19.1.0 --with pillow==13.0.0 \
+  --with aiohttp==3.14.5 --with pyobjc-framework-CoreBluetooth==13.1 \
+  --with pyobjc-framework-Quartz==13.1 \
+  python -m unittest discover -s integrations/wireless-iphone
+```
+
+For a hardware check, mirror a physical iPhone, pair, click in an empty note,
+type a short word and drag to scroll a long list. Stop mirroring and verify the
+window clears the picture and no longer sends input. Repeat with a new session.

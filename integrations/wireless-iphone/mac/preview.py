@@ -1,0 +1,334 @@
+"""Native AirPlay preview. Only explicit events in this window can send input."""
+import sys
+import time
+
+import AppKit as A
+import Foundation as F
+import Quartz as Q
+import objc
+
+from peripheral import Peripheral
+from reports import keys, KEYBOARD
+from session import Controls, Session
+
+
+def image_for_frame(frame):
+    """Keep the latest frame in memory. PyAV buffers can have padded rows."""
+    plane = frame.reformat(format="bgra").planes[0]
+    payload = F.NSData.dataWithBytes_length_(plane, plane.buffer_size)
+    image = Q.CGImageCreate(frame.width, frame.height, 8, 32, plane.line_size,
+                            Q.CGColorSpaceCreateDeviceRGB(),
+                            Q.kCGBitmapByteOrder32Little | Q.kCGImageAlphaNoneSkipFirst,
+                            Q.CGDataProviderCreateWithCFData(payload), None, False,
+                            Q.kCGRenderingIntentDefault)
+    return A.NSImage.alloc().initWithCGImage_size_(image, (frame.width, frame.height))
+
+
+class Canvas(A.NSImageView):
+    def acceptsFirstResponder(self):
+        return True
+
+    @objc.python_method
+    def touch(self, event, phase):
+        if self.owner.controls and self.window().isKeyWindow():
+            point = self.convertPoint_fromView_(event.locationInWindow(), None)
+            self.owner.controls.contact(phase, point, self.bounds().size)
+
+    def mouseDown_(self, event):
+        self.window().makeFirstResponder_(self)
+        self.touch(event, "down")
+
+    def mouseDragged_(self, event):
+        self.touch(event, "move")
+
+    def mouseUp_(self, event):
+        self.touch(event, "up")
+
+    def keyDown_(self, event):
+        if event.modifierFlags() & (A.NSEventModifierFlagCommand | A.NSEventModifierFlagControl
+                                    | A.NSEventModifierFlagOption):
+            return
+        if self.owner.controls and self.window().isKeyWindow():
+            try:
+                self.owner.controls.key(event.keyCode(), event.characters() or "")
+            except ValueError:
+                self.owner.message("Use US English keyboard characters.")
+
+
+def label(view, size, weight=A.NSFontWeightRegular, color=None):
+    item = A.NSTextField.labelWithString_("")
+    item.setFont_(A.NSFont.systemFontOfSize_weight_(size, weight))
+    item.setTextColor_(color or A.NSColor.labelColor())
+    item.setAlignment_(A.NSTextAlignmentCenter)
+    item.setLineBreakMode_(A.NSLineBreakByWordWrapping)
+    view.addSubview_(item)
+    return item
+
+
+def button(view, title, target, action):
+    item = A.NSButton.buttonWithTitle_target_action_(title, target, action)
+    view.addSubview_(item)
+    return item
+
+
+def menu():
+    bar = A.NSMenu.new()
+    app_menu = A.NSMenu.new()
+    bar.addItemWithTitle_action_keyEquivalent_("", None, "").setSubmenu_(app_menu)
+    app_menu.addItemWithTitle_action_keyEquivalent_("Hide iPhone Preview", "hide:", "h")
+    app_menu.addItem_(A.NSMenuItem.separatorItem())
+    app_menu.addItemWithTitle_action_keyEquivalent_("Quit iPhone Preview", "terminate:", "q")
+    window = A.NSMenu.alloc().initWithTitle_("Window")
+    bar.addItemWithTitle_action_keyEquivalent_("Window", None, "").setSubmenu_(window)
+    window.addItemWithTitle_action_keyEquivalent_("Minimize", "performMiniaturize:", "m")
+    window.addItemWithTitle_action_keyEquivalent_("Close", "performClose:", "w")
+    A.NSApp.setMainMenu_(bar)
+
+
+class Preview(F.NSObject):
+    def applicationDidFinishLaunching_(self, note):
+        menu()
+        self.make_window()
+        self.begin()
+        self.timer = F.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
+            1 / 60, self, "tick:", None, True)
+        F.NSRunLoop.mainRunLoop().addTimer_forMode_(self.timer, F.NSRunLoopCommonModes)
+        self.window.makeKeyAndOrderFront_(None)
+        A.NSApp.activateIgnoringOtherApps_(True)
+
+    @objc.python_method
+    def make_window(self):
+        height = min(842, A.NSScreen.mainScreen().visibleFrame().size.height - 90)
+        style = (A.NSWindowStyleMaskTitled | A.NSWindowStyleMaskResizable |
+                 A.NSWindowStyleMaskMiniaturizable | A.NSWindowStyleMaskClosable)
+        self.window = A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            ((0, 0), (414, height)), style, A.NSBackingStoreBuffered, False)
+        self.window.setTitle_("iPhone Preview")
+        self.window.setReleasedWhenClosed_(False)
+        self.window.setContentMinSize_((382, 480))
+        self.window.setAppearance_(A.NSAppearance.appearanceNamed_(A.NSAppearanceNameDarkAqua))
+        self.window.center()
+        view = self.window.contentView()
+        self.canvas = Canvas.alloc().initWithFrame_(view.bounds())
+        self.canvas.owner = self
+        self.canvas.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
+        self.canvas.setWantsLayer_(True)
+        self.canvas.layer().setBackgroundColor_(A.NSColor.blackColor().CGColor())
+        view.addSubview_(self.canvas)
+        self.card = A.NSView.alloc().initWithFrame_(((0, 0), (380, 370)))
+        view.addSubview_(self.card)
+        self.symbol = A.NSImageView.alloc().initWithFrame_(((153, 294), (74, 66)))
+        self.symbol.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
+        self.symbol.setContentTintColor_(A.NSColor.colorWithSRGBRed_green_blue_alpha_(1,.32,.28,1))
+        self.card.addSubview_(self.symbol)
+        self.heading = label(self.card, 25, A.NSFontWeightBold)
+        self.heading.setFrame_(((0, 235), (380, 36)))
+        self.detail = label(self.card, 15, color=A.NSColor.secondaryLabelColor())
+        self.detail.setFrame_(((12, 136), (356, 94)))
+        self.destination = label(self.card, 21, A.NSFontWeightSemibold)
+        self.destination.setFrame_(((0, 105), (380, 31)))
+        self.code = label(self.card, 14, color=A.NSColor.secondaryLabelColor())
+        self.code.setFrame_(((10, 43), (360, 57)))
+        self.retry = button(self.card, "Start Again", self, "restart:")
+        self.retry.setFrame_(((104, 84), (172, 36)))
+        self.status = label(view, 12, A.NSFontWeightMedium)
+        self.status.setAlignment_(A.NSTextAlignmentLeft)
+        self.status.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
+        self.hint = label(view, 12, color=A.NSColor.secondaryLabelColor())
+        self.action = button(view, "Pair for Control", self, "act:")
+        self.home = button(view, "Home", self, "home:")
+        self.help = button(view, "?", self, "help:")
+        self.help.setBezelStyle_(A.NSBezelStyleHelpButton)
+        self.help.setToolTip_("Connection and control instructions")
+        self.device = self.controls = None
+        self.window.setDelegate_(self)
+        self.windowDidResize_(None)
+
+    def windowDidResize_(self, note):
+        w, h = self.window.contentView().bounds().size
+        self.canvas.setFrame_(((0, 72), (w, h - 72)))
+        self.card.setFrameOrigin_(((w - 380) / 2, (h - 72 - 370) / 2 + 72))
+        self.status.setFrame_(((16, 39), (w - 184, 18)))
+        self.action.setFrame_(((w - 167, 32), (131, 32)))
+        self.home.setFrame_(((w - 235, 32), (70, 32)))
+        self.help.setFrame_(((w - 34, 35), (24, 25)))
+        self.hint.setFrame_(((6, 2), (w - 12, 26)))
+        if self.controls:
+            self.controls.release()
+
+    @objc.python_method
+    def begin(self):
+        self.last = self.last_state = self.displayed = None
+        self.notice = ""
+        self.until = 0
+        self.session = Session()
+        self.session.worker.start()
+        self.tick_(None)
+
+    def restart_(self, sender):
+        self.disconnect()
+        self.session.stop()
+        self.begin()
+
+    @objc.python_method
+    def message(self, text):
+        self.notice = text
+        self.until = time.monotonic() + 4
+
+    @objc.python_method
+    def disconnect(self):
+        if self.controls:
+            self.controls.release()
+            self.controls = None
+        if self.device:
+            self.device.stop()
+            self.device = None
+
+    def act_(self, sender):
+        if self.controls or (self.device and not self.device.ready()):
+            self.disconnect()
+        elif not self.device:
+            self.device = Peripheral.new()
+            self.device.start(F.NSHost.currentHost().localizedName() or "Phone Harness")
+        else:
+            if not self.last or not self.session.screen.usable():
+                return
+            self.controls = Controls(self.device, self.session.screen, self.last)
+            self.window.makeFirstResponder_(self.canvas)
+        self.tick_(None)
+
+    def home_(self, sender):
+        if self.controls and self.controls.valid():
+            for packet in keys("cmd+h"):
+                self.device.send(KEYBOARD, packet)
+            self.window.makeFirstResponder_(self.canvas)
+
+    def help_(self, sender):
+        alert = A.NSAlert.new()
+        alert.setMessageText_("Connect your iPhone")
+        alert.setInformativeText_(
+            "Use the same trusted Wi-Fi. Allow Local Network access on the Mac. In iPhone "
+            "Control Center, open Screen Mirroring and choose " + self.session.name + ".\n\n"
+            "To control it, click Pair for Control. Allow Bluetooth and choose this Mac in "
+            "Settings → Bluetooth on the same phone. Confirm any pairing prompts.\n\n"
+            "Turn on Settings → Accessibility → Zoom. Keep the view at 1×, upright and unlocked. "
+            "Double-tap with three fingers to return to 1×. Click Enable Control, then click, "
+            "drag or type in the preview with a US English keyboard.\n\n"
+            "Control is experimental. If pairing stalls, check Bluetooth on both devices. "
+            "Close the window to stop. Each receiver runs for up to 10 minutes.")
+        alert.beginSheetModalForWindow_completionHandler_(self.window, None)
+
+    @objc.python_method
+    def update_panel(self, live, ended, remaining):
+        session = self.session
+        active = bool(self.controls)
+        self.canvas.setHidden_(not live)
+        self.card.setHidden_(live)
+        self.retry.setHidden_(not ended)
+        self.home.setHidden_(not active)
+        self.action.setHidden_(ended)
+        self.action.setEnabled_(True)
+        self.destination.setStringValue_("")
+        self.code.setStringValue_("")
+        if ended:
+            icon = "wifi.exclamationmark" if session.error else "rectangle.on.rectangle"
+            self.heading.setStringValue_("Couldn’t start preview" if session.error else "Preview ended")
+            self.detail.setStringValue_(session.error or "Start a new session to mirror your iPhone again.")
+        else:
+            icon = "rectangle.on.rectangle"
+            self.heading.setStringValue_("Mirror your iPhone" if session.pin else "Starting preview…")
+            self.detail.setStringValue_("Connect both devices to the same Wi-Fi.\n\nOn your iPhone, open Control Center,\ntap Screen Mirroring and choose")
+            self.destination.setStringValue_(session.name if session.pin else "")
+            self.code.setStringValue_(f"If asked, enter  {session.pin}" if session.pin else "")
+        self.symbol.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(icon, None))
+
+        status = "Live" if live else ("Waiting for iPhone" if session.pin else "Starting…")
+        hint = "Click Pair for Control to use your mouse and keyboard."
+        title = "Pair for Control"
+        if self.device:
+            if active:
+                status, title = "Control on", "Stop Control"
+                hint = "Click to tap, drag to swipe, or type in a text field."
+            elif self.device.ready():
+                title = "Enable Control"
+                self.action.setEnabled_(bool(live and self.last[0] < self.last[1]))
+                hint = "Check both links use this iPhone. Turn on Zoom at 1×."
+                if not live:
+                    hint = "Bluetooth paired. Start Screen Mirroring on the same iPhone."
+                elif self.last[0] >= self.last[1]:
+                    hint = "Rotate your iPhone to portrait to enable control."
+            else:
+                title = "Cancel Pairing"
+                hint = "On iPhone, go to Settings → Bluetooth and select this Mac."
+                status = self.device.status
+        if ended:
+            status, hint = "Offline", "The receiver is off."
+        elif remaining is not None:
+            status += f"  ·  {remaining // 60}:{remaining % 60:02d}"
+        self.action.setTitle_(title)
+        self.status.setStringValue_(status)
+        self.hint.setStringValue_(self.notice or hint)
+
+    def tick_(self, timer):
+        s = self.session
+        now = time.monotonic()
+        ended = not s.worker.is_alive()
+        frame = s.screen.frame
+        live = not ended and frame is not None and s.screen.usable()
+        if not live:
+            if self.last:
+                self.canvas.setImage_(None)
+                self.last = None
+                self.disconnect()
+            self.displayed = None
+        elif self.displayed is not frame:
+            self.canvas.setImage_(image_for_frame(frame))
+            self.displayed = frame
+            self.last = (frame.width, frame.height)
+        if ended:
+            self.disconnect()
+        if self.device and self.device.error:
+            alert = A.NSAlert.new()
+            alert.setMessageText_("Control unavailable")
+            alert.setInformativeText_(self.device.error)
+            self.disconnect()
+            alert.beginSheetModalForWindow_completionHandler_(self.window, None)
+        if self.controls and not self.controls.valid():
+            self.disconnect()
+        if now > self.until:
+            self.notice = ""
+        remaining = max(0, int(s.deadline - now)) if s.deadline else None
+        state = (live, ended, remaining, self.last, s.pin, self.notice, bool(self.controls),
+                 self.device and (self.device.status, self.device.ready()))
+        if self.last_state != state:
+            self.update_panel(live, ended, remaining)
+            self.last_state = state
+
+    def windowDidResignKey_(self, note):
+        if self.controls:
+            self.controls.release()
+
+    def windowWillClose_(self, note):
+        A.NSApp.terminate_(None)
+
+    def applicationWillTerminate_(self, note):
+        self.timer.invalidate()
+        self.disconnect()
+        self.session.stop()
+
+
+if __name__ == "__main__":
+    app = A.NSApplication.sharedApplication()
+    if "--self-test" in sys.argv:
+        import av
+        from peripheral import hid_service
+        from zeroconf.asyncio import AsyncZeroconf
+        hid_service()
+        av.CodecContext.create("h264", "r")
+        image_for_frame(av.VideoFrame(390, 844, "yuv420p"))
+        Preview.new().make_window()
+        sys.exit(0)
+    app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular)
+    delegate = Preview.new()
+    app.setDelegate_(delegate)
+    app.run()

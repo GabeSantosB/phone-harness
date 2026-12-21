@@ -1,0 +1,116 @@
+"""One AirPlay session and the input mapping for the Mac preview."""
+import asyncio
+import secrets
+import socket
+import threading
+import time
+
+from airplay import Screen, route, serve
+from digitizer import EMPTY, TOUCH, coordinates, finger
+from reports import IDLE, KEYBOARD, key_report
+
+
+class Session:
+    def __init__(self):
+        self.screen = Screen()
+        self.name = "Phone Harness " + secrets.token_hex(2).upper()
+        self.pin = self.error = self.deadline = None
+        self.worker = threading.Thread(target=self.run, daemon=True)
+        self.loop = None
+        self.stopping = False
+
+    def run(self):
+        try:
+            asyncio.run(self.receive())
+        except Exception as exc:
+            self.error = str(exc) or "The receiver stopped."
+
+    async def receive(self):
+        self.loop = asyncio.get_running_loop()
+        if self.stopping:
+            return
+        # Apple's own AirPlay Receiver normally has port 7000. Pick another
+        # port and let Bonjour tell the phone where to connect.
+        with socket.socket() as sock:
+            sock.bind((route(), 0))
+            port = sock.getsockname()[1]
+        await serve(self.screen, self.listening, name=self.name, port=port)
+
+    async def listening(self, screen, name, pin):
+        self.pin = pin
+        self.deadline = time.monotonic() + 600
+        await screen.ended.wait()
+
+    def stop(self):
+        self.stopping = True
+        if self.loop and self.worker.is_alive():
+            try:
+                self.loop.call_soon_threadsafe(self.screen.close)
+            except RuntimeError:  # loop exited during shutdown
+                pass
+        self.worker.join(timeout=2)
+
+
+def map_point(point, view, pixels):
+    """AppKit bottom-left points to upper-left frame pixels, excluding letterboxing."""
+    x, y = point
+    w, h = view
+    width, height = pixels
+    if w <= 0 or h <= 0 or width >= height:
+        return None
+    scale = min(w / width, h / height)
+    x = (x - (w - width * scale) / 2) / scale
+    y = (h - y - (h - height * scale) / 2) / scale
+    if 0 <= x < width and 0 <= y < height:
+        return coordinates(x, y, width, height)
+    return None
+
+
+SPECIAL_KEYS = {
+    36: "Enter", 76: "Enter", 48: "Tab", 51: "Backspace", 53: "Escape",
+    117: "Delete", 123: "ArrowLeft", 124: "ArrowRight", 125: "ArrowDown", 126: "ArrowUp",
+}
+
+
+class Controls:
+    """The window arms a single pair of connections. No input replay after a drop."""
+    def __init__(self, device, screen, size):
+        self.device = device
+        self.screen = screen
+        self.size = size
+        self.point = None
+
+    def valid(self):
+        frame = self.screen.frame
+        return (self.device.ready() and self.screen.usable() and frame is not None
+                and self.size == (frame.width, frame.height) and frame.width < frame.height)
+
+    def key(self, code, text):
+        if self.valid():
+            report = key_report(SPECIAL_KEYS.get(code, text))
+            self.device.send(KEYBOARD, report)
+            self.device.send(KEYBOARD, IDLE)
+
+    def contact(self, phase, point, view):
+        if not self.valid():
+            self.release()
+            return
+        if phase == "down":
+            self.release()
+        elif self.point is None:
+            return
+        mapped = map_point(point, view, self.size)
+        if mapped is None:
+            self.release()
+            return
+        if self.point != mapped:
+            self.device.send(TOUCH, finger(mapped))
+            self.point = mapped
+        if phase == "up":
+            self.release()
+
+    def release(self):
+        if self.point is not None:
+            self.device.send(TOUCH, finger(self.point, down=False))
+            self.device.send(TOUCH, EMPTY)
+            self.point = None

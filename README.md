@@ -70,6 +70,8 @@ The agent installs the CLI, asks which phone to use, and walks you through the s
 
 `phone-harness doctor` checks the setup. Full details: [install.md](install.md) and [setup/](setup/).
 
+Want a standalone window for an unlocked iPhone? [iPhone Preview for macOS](integrations/wireless-iphone/mac/README.md) receives AirPlay video and offers experimental Bluetooth control. The app runs independently of the CLI.
+
 **MCP:** add `https://mcp.phone-harness.com/mcp` to any MCP client ([setup](https://github.com/phone-harness/mcp)). Cloud Android and iPhone only for now.
 
 **Hermes Agent:** `hermes plugins install phone-harness/phone-harness/integrations/hermes`. See [integrations/hermes](integrations/hermes/README.md).

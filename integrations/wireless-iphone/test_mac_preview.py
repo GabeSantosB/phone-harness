@@ -1,0 +1,171 @@
+"""Synthetic frames and fake Bluetooth subscriptions. Never start a radio or advert."""
+from collections import deque
+from pathlib import Path
+import sys
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from PIL import Image
+
+from airplay import Screen
+from digitizer import EMPTY, TOUCH, TOUCH_MAP, finger
+# The app entry point runs with its directory on the import path.
+sys.path.insert(0, str(Path(__file__).parent / "mac"))
+from session import Controls, Session, map_point
+from reports import IDLE, KEYBOARD, MAP, key_report
+from test_airplay import encode
+
+
+class InputTests(unittest.TestCase):
+    def setUp(self):
+        self.screen = Screen()
+        self.screen.frame = SimpleNamespace(width=498, height=1080)
+        self.screen.updated = time.monotonic()
+        self.device = MagicMock()
+        self.device.ready.return_value = True
+        self.controls = Controls(self.device, self.screen, (498, 1080))
+        self.view = (400, 700)
+
+    def test_mapping_and_bars(self):
+        self.assertEqual(map_point((200, 350), self.view, (498, 1080)), (5000, 5000))
+        self.assertEqual(map_point((200, 525), self.view, (498, 1080)), (5000, 2500))
+        self.assertIsNone(map_point((10, 350), self.view, (498, 1080)))
+        self.assertIsNone(map_point((200, 699), self.view, (400, 500)))
+        self.assertIsNone(map_point((200, 350), self.view, (1080, 498)))
+
+    def test_click_swipe_and_keys(self):
+        c = self.controls
+        sent = []
+        self.device.send.side_effect = lambda *args: sent.append(args)
+        c.contact("down", (200, 350), self.view)
+        c.contact("up", (200, 350), self.view)
+        c.contact("down", (200, 350), self.view)
+        c.contact("move", (200, 525), self.view)
+        c.contact("up", (200, 525), self.view)
+        c.key(0, "A")
+        c.key(36, "\r")
+        self.assertEqual(sent, [
+            (TOUCH, finger((5000, 5000))), (TOUCH, finger((5000, 5000), down=False)),
+            (TOUCH, EMPTY), (TOUCH, finger((5000, 5000))), (TOUCH, finger((5000, 2500))),
+            (TOUCH, finger((5000, 2500), down=False)), (TOUCH, EMPTY),
+            (KEYBOARD, key_report("A")), (KEYBOARD, IDLE),
+            (KEYBOARD, key_report("Enter")), (KEYBOARD, IDLE)])
+
+    def test_rotation_or_stale_video_lifts_and_blocks_keys(self):
+        self.controls.contact("down", (200, 350), self.view)
+        self.screen.frame = SimpleNamespace(width=1080, height=498)
+        self.controls.contact("move", (201, 370), self.view)
+        self.device.send.assert_called_with(TOUCH, EMPTY)
+        self.device.send.reset_mock()
+        self.controls.key(0, "a")
+        self.screen.frame = SimpleNamespace(width=498, height=1080)
+        self.screen.updated -= 120
+        self.controls.key(0, "a")
+        self.controls.contact("down", (200, 350), self.view)
+        self.device.send.assert_not_called()
+
+    def test_pending_gesture_is_never_resumed(self):
+        self.controls.contact("down", (200, 350), self.view)
+        self.controls.release()
+        self.device.send.reset_mock()
+        self.controls.contact("move", (200, 360), self.view)
+        self.controls.contact("up", (200, 360), self.view)
+        self.device.ready.return_value = False
+        self.controls.key(0, "a")
+        self.device.send.assert_not_called()
+
+    def test_background_receiver_closes_and_forgets_frame(self):
+        class Receiver:
+            def __init__(self, **kwargs):
+                self.port = kwargs["port"]
+
+            async def serve(self):
+                self.on_session(None)
+                self.on_video(next(encode([Image.new("RGB", (240, 360), "red")])))
+                self.on_end()
+
+            async def close(self):
+                pass
+
+        session = Session()
+        with patch("airplay.Receiver", Receiver), patch("airplay.route", return_value="127.0.0.1"), \
+                patch("session.route", return_value="127.0.0.1"):
+            session.worker.start()
+            session.worker.join(timeout=3)
+        self.assertIsNone(session.error)
+        self.assertFalse(session.worker.is_alive())
+        self.assertEqual(session.screen.count, 1)
+        self.assertIsNone(session.screen.frame)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "Mac frameworks")
+class MacTests(unittest.TestCase):
+    def test_window_requires_explicit_control_and_clears_video(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        delegate = preview.Preview.new()
+        delegate.make_window()
+        delegate.session = Session()
+        delegate.session.worker = MagicMock()
+        delegate.last = delegate.last_state = delegate.displayed = None
+        delegate.notice = ""
+        delegate.until = 0
+        delegate.tick_(None)
+        self.assertIsNone(delegate.device)
+        self.assertIsNone(delegate.canvas.image())
+
+        screen = delegate.session.screen
+        screen.video(next(encode([Image.new("RGB", (498, 1080), "red")])))
+        delegate.tick_(None)
+        self.assertEqual(tuple(delegate.canvas.image().size()), (498, 1080))
+        self.assertIsNone(delegate.controls)
+        device = delegate.device = MagicMock(error=None)
+        device.ready.return_value = True
+        delegate.tick_(None)
+        self.assertEqual(delegate.action.title(), "Enable Control")
+        self.assertIsNone(delegate.controls)
+        device.send.assert_not_called()
+        delegate.act_(None)
+        self.assertTrue(delegate.controls.valid())
+        delegate.controls.contact("down", (200, 350), (400, 700))
+        delegate.windowDidResignKey_(None)
+        device.send.assert_called_with(TOUCH, EMPTY)
+        screen.close()
+        delegate.tick_(None)
+        self.assertIsNone(delegate.canvas.image())
+        self.assertIsNone(delegate.controls)
+        device.stop.assert_called_once()
+
+    def test_service_and_encrypted_read(self):
+        from peripheral import hid_service, SECURE
+        service, values, inputs = hid_service()
+        self.assertEqual(len(service.UUID().data()), 16)
+        self.assertIn(MAP + TOUCH_MAP, values.values())
+        self.assertTrue(all(char.permissions() & SECURE for char in values))
+        self.assertEqual(bytes(inputs[TOUCH].descriptors()[0].value()), bytes([TOUCH, 1]))
+
+    def test_backpressure_and_other_subscriber(self):
+        from peripheral import Peripheral, hid_service
+        device = Peripheral.new()
+        device.service, device.values, device.inputs = hid_service()
+        manager = device.manager = MagicMock()
+        update = manager.updateValue_forCharacteristic_onSubscribedCentrals_
+        update.side_effect = [False, True, True]
+        device.peer, device.kinds, device.pending = None, set(), deque()
+        central = MagicMock()
+        for kind in (TOUCH, KEYBOARD):
+            device.peripheralManager_central_didSubscribeToCharacteristic_(
+                manager, central, device.inputs[kind])
+        device.send(KEYBOARD, key_report("a"))
+        device.send(KEYBOARD, IDLE)
+        self.assertEqual(len(device.pending), 2)
+        device.peripheralManagerIsReadyToUpdateSubscribers_(manager)
+        self.assertFalse(device.pending)
+        update.assert_called_with(IDLE, device.inputs[KEYBOARD], [central])
+        device.peripheralManager_central_didSubscribeToCharacteristic_(
+            manager, MagicMock(), device.inputs[TOUCH])
+        self.assertFalse(device.ready())
+        self.assertIn("Multiple", device.error)

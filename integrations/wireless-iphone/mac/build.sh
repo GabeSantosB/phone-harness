@@ -8,5 +8,5 @@ uv run --isolated --no-project --python 3.12 --with 'pyinstaller==6.22.3' \
     --with 'pylibairplay[net]==0.2.0' --with 'av==19.1.0' --with 'pillow==13.0.0' \
     --with 'pyobjc-framework-CoreBluetooth==13.1' --with 'pyobjc-framework-Quartz==13.1' \
     python -m PyInstaller --noconfirm --workpath dist/build integrations/wireless-iphone/mac/preview.spec
-codesign --verify --deep --strict "dist/iPhone Preview.app"
-"dist/iPhone Preview.app/Contents/MacOS/iPhone Preview" --self-test
+codesign --verify --deep --strict "dist/Phone Harness.app"
+"dist/Phone Harness.app/Contents/MacOS/Phone Harness" --self-test

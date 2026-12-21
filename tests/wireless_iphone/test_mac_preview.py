@@ -19,6 +19,17 @@ from .test_airplay import encode
 
 
 class InputTests(unittest.TestCase):
+    def test_session_has_no_limit_and_can_stop_during_startup(self):
+        import asyncio
+
+        session = Session()
+        with patch("session.serve") as serve:
+            asyncio.run(session.receive())
+            self.assertIsNone(serve.await_args.kwargs["session_timeout"])
+            session.request_stop()
+            asyncio.run(session.receive())
+            serve.assert_awaited_once()
+
     def setUp(self):
         self.screen = Screen()
         self.screen.frame = SimpleNamespace(width=498, height=1080)
@@ -113,6 +124,82 @@ class InputTests(unittest.TestCase):
     "macOS preview needs the optional PyObjC frameworks",
 )
 class MacTests(unittest.TestCase):
+    def test_manual_start_stop_and_restart_without_a_radio(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        app = preview.Preview.new()
+        with patch("preview.Session") as factory:
+            app.make_window()
+            self.assertEqual(app.window.title(), "Phone Harness")
+            self.assertIsNotNone(app.welcome.mark.image())
+            self.assertEqual(app.welcome.start.title(), "Start Session")
+            self.assertIsNone(app.timer)
+            app.act_(None)
+            app.existing_(None)
+            factory.assert_not_called()
+            self.assertIsNone(app.device)
+            first, second = Session(), Session()
+            first.name, first.pin = "Phone Harness A111", "1234"
+            second.name, second.pin = "Phone Harness B222", "5678"
+            first.worker, second.worker = MagicMock(), MagicMock()
+            factory.side_effect = [first, second]
+            app.startSession_(None)
+            self.addCleanup(app.idle)
+            app.startSession_(None)
+            factory.assert_called_once()
+            self.assertEqual(app.welcome.destination.stringValue(), first.name)
+            self.assertEqual(app.welcome.code.stringValue(), first.pin)
+            self.assertEqual(app.status.stringValue(), "Waiting for iPhone")
+            self.assertFalse(app.stop_button.isHidden())
+            first.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
+            app.tick_(None)
+            device = app.device = MagicMock(error=None)
+            app.act_(None)
+            self.assertTrue(app.controls.valid())
+            app.stopSession_(None)
+            device.stop.assert_called_once()
+            self.assertIsNone(app.controls)
+            self.assertIsNone(app.canvas.image())
+            self.assertTrue(first.stopping)
+            self.assertFalse(app.welcome.start.isEnabled())
+            app.startSession_(None)
+            factory.assert_called_once()
+            first.worker.is_alive.return_value = False
+            app.tick_(None)
+            self.assertIsNone(app.timer)
+            self.assertIsNone(app.session)
+            self.assertEqual(app.welcome.code.stringValue(), "")
+            self.assertEqual(app.welcome.destination.stringValue(), "")
+            self.assertEqual(app.welcome.heading.stringValue(), "Preview ended")
+            self.assertEqual(app.welcome.start.title(), "Start Again")
+            self.assertTrue(app.welcome.start.isEnabled())
+            self.assertTrue(app.stop_button.isHidden())
+            app.startSession_(None)
+            self.assertEqual(app.welcome.destination.stringValue(), second.name)
+            self.assertEqual(app.welcome.code.stringValue(), second.pin)
+            self.assertEqual(app.window.title(), "Phone Harness")
+            second.worker.is_alive.return_value = False
+            app.tick_(None)
+            self.assertIsNone(app.session)
+            self.assertEqual(app.welcome.start.title(), "Start Again")
+
+    def test_settings_contains_the_setup_graphics_without_starting_a_session(self):
+        import preview
+        from preview_ui import SetupPage
+
+        a = preview.A
+        a.NSApplication.sharedApplication()
+        page = SetupPage.alloc().initWithFrame_(((0, 0), (340, 1)))
+        page.build("Phone Harness ABCD")
+        text = " ".join(v.stringValue() for v in page.subviews() if isinstance(v, a.NSTextField))
+        for item in ("Start Session", "Screen Mirroring", "Use Existing Connection",
+                     "Settings → Bluetooth", "Accessibility → Zoom", "1×", "Stop Session"):
+            self.assertIn(item, text)
+        images = [v.image() for v in page.subviews() if isinstance(v, a.NSImageView)]
+        self.assertEqual(len(images), 3)
+        self.assertTrue(all(image.isValid() for image in images))
+
     def test_word_delete_requires_focused_canvas_and_enabled_control(self):
         import preview
 

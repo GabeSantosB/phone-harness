@@ -145,7 +145,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         if state == CB.CBManagerStatePoweredOn:
             self.check(time.monotonic())
         elif state != CB.CBManagerStateUnknown:
-            self.failure = "Bluetooth is unavailable. Check Bluetooth access for Preview."
+            self.failure = "Bluetooth is unavailable. Check Bluetooth access for Phone Harness."
 
     def centralManager_didConnectPeripheral_(self, manager, peer):
         if manager == self.manager and peer == self.target and not self.failure:
@@ -154,7 +154,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
 
     def centralManager_didFailToConnectPeripheral_error_(self, manager, peer, error):
         if manager == self.manager and peer == self.target:
-            self.failure = "Preview could not use the selected Bluetooth connection."
+            self.failure = "Phone Harness could not use the selected Bluetooth connection."
 
     def centralManager_didDisconnectPeripheral_error_(self, manager, peer, error):
         if manager == self.manager and peer == self.target:
@@ -169,7 +169,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
             if self.scanning:
                 manager.stopScan()
             if self.target is not None and manager.state() == CB.CBManagerStatePoweredOn:
-                # Release Preview's local request only. Do not forget the peer.
+                # Release the app's local request only. Do not forget the peer.
                 manager.cancelPeripheralConnection_(self.target)
         self.target = None
         self.candidates = []

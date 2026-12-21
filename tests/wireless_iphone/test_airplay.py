@@ -1,4 +1,5 @@
 """Offline receiver tests. No phone, microphone, network listener or recording."""
+import asyncio
 import unittest
 from fractions import Fraction
 from unittest.mock import patch
@@ -7,7 +8,41 @@ import av
 from PIL import Image, ImageDraw, ImageFont
 from pylibairplay import Codec, VideoAccessUnit
 
-from airplay import Screen
+from airplay import Screen, serve
+
+
+class ReceiverLifetime(unittest.IsolatedAsyncioTestCase):
+    async def test_desktop_waits_for_disconnect_while_cli_keeps_its_limit(self):
+        class Receiver:
+            def __init__(self, **options):
+                self.port = options["port"]
+
+            async def serve(self):
+                await asyncio.Event().wait()
+
+            async def close(self):
+                self.closed = True
+
+        async def end(screen, name, pin):
+            screen.close()
+
+        wait = asyncio.wait
+
+        async def skip_startup(tasks, **options):
+            if options.get("timeout") == 2:
+                return set(), set(tasks)
+            return await wait(tasks, **options)
+
+        for kwargs, expected in (({}, 600), ({"session_timeout": None}, None)):
+            screen = Screen()
+            receiver = Receiver(port=0)
+            with (self.subTest(timeout=expected), patch("airplay.route", return_value="127.0.0.1"),
+                  patch("airplay.asyncio.wait", side_effect=skip_startup) as observed,
+                  patch("builtins.print")):
+                await serve(screen, end, receiver_factory=lambda **opts: receiver, **kwargs)
+                self.assertEqual(observed.await_args_list[1].kwargs["timeout"], expected)
+                self.assertTrue(receiver.closed)
+                self.assertTrue(screen.ended.is_set())
 
 
 def encode(images):

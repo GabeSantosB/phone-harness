@@ -2,20 +2,21 @@
 import asyncio
 import secrets
 import threading
-import time
 
 from airplay import Screen, serve
 from stream import PreviewReceiver
 from digitizer import EMPTY, TOUCH, coordinates, finger
 from reports import IDLE, KEYBOARD, key_report, keys
 
+APP_NAME = "Phone Harness"
+
 
 class Session:
     def __init__(self):
         self.screen = Screen()
         self.receiver = None
-        self.name = "Phone Harness " + secrets.token_hex(2).upper()
-        self.pin = self.error = self.deadline = None
+        self.name = APP_NAME + " " + secrets.token_hex(2).upper()
+        self.pin = self.error = None
         self.worker = threading.Thread(target=self.run, daemon=True)
         self.loop = None
         self.stopping = False
@@ -32,7 +33,7 @@ class Session:
             return
         # Bind the control port atomically before publishing its Bonjour record.
         await serve(self.screen, self.listening, name=self.name, port=0,
-                    receiver_factory=self.make_receiver)
+                    receiver_factory=self.make_receiver, session_timeout=None)
 
     def make_receiver(self, **kwargs):
         self.receiver = PreviewReceiver(**kwargs)
@@ -45,16 +46,19 @@ class Session:
 
     async def listening(self, screen, name, pin):
         self.pin = pin
-        self.deadline = time.monotonic() + 600
         await screen.ended.wait()
 
-    def stop(self):
+    def request_stop(self):
+        """Let the receiver finish its Bonjour withdrawal off the UI thread."""
         self.stopping = True
         if self.loop and self.worker.is_alive():
             try:
                 self.loop.call_soon_threadsafe(self.screen.close)
             except RuntimeError:  # loop exited during shutdown
                 pass
+
+    def stop(self):
+        self.request_stop()
         self.worker.join(timeout=3)
 
 

@@ -139,7 +139,8 @@ def route():
         return sock.getsockname()[0]
 
 
-async def serve(screen, interact, *, name=None, port=7000, receiver_factory=None):
+async def serve(screen, interact, *, name=None, port=7000, receiver_factory=None, session_timeout=600):
+    """Run until disconnect or cancellation. The Windows CLI also limits the local control session."""
     logging.getLogger("pylibairplay").setLevel(logging.ERROR)
     ip = route()
     name = name or "Phone Harness " + socket.gethostname().split(".")[0][:24]
@@ -165,7 +166,8 @@ async def serve(screen, interact, *, name=None, port=7000, receiver_factory=None
         tasks = [server, asyncio.create_task(screen.ended.wait())]
         try:
             address = f"{ip}:{rx.port}" if rx.port else ip
-            print(f"Starting {name} on {address}. Maximum receiver time is 10 minutes.", flush=True)
+            limit = f" Maximum receiver time is {session_timeout / 60:g} minutes." if session_timeout is not None else ""
+            print(f"Starting {name} on {address}.{limit}", flush=True)
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=2)
             if server.done():
                 await server
@@ -175,7 +177,7 @@ async def serve(screen, interact, *, name=None, port=7000, receiver_factory=None
             print(f"Control Center > Screen Mirroring > {name}. If prompted, enter {pin} on the phone.",
                   flush=True)
             tasks.append(asyncio.create_task(interact(screen, name, pin)))
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=600)
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=session_timeout)
             for task in done:
                 await task
         finally:

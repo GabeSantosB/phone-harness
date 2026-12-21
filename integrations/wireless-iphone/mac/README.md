@@ -1,52 +1,78 @@
-# iPhone Preview for macOS
+# Phone Harness for macOS
 
-This experimental Mac app shows one live iPhone screen in a resizable window.
-It receives video through AirPlay. For optional control, the Mac can reuse
-a saved Bluetooth pairing or advertise a keyboard and touch screen.
-There is no iOS app, Developer Mode step,
-or external Bluetooth board. The regular Phone Harness CLI still uses Apple's
-iPhone Mirroring for personal iPhone commands.
+Mirror an unlocked iPhone over AirPlay in a resizable window. For optional
+control, the Mac acts as a Bluetooth keyboard and touch screen. The iPhone
+needs no extra app, Developer Mode or external Bluetooth hardware. The
+standalone app runs independently of the CLI, which still uses Apple's
+iPhone Mirroring for personal iPhone commands on Mac.
 
-## Open the preview
+## Open Phone Harness
 
-From a checkout on macOS with `uv` installed, run these commands at the repo root.
+With `uv` installed, run these commands from the repository root.
 
 ```sh
 ./integrations/wireless-iphone/mac/build.sh
-open "dist/iPhone Preview.app"
+open "dist/Phone Harness.app"
 ```
 
-The first build downloads the app's dependencies. The build produces a
-standalone, ad hoc signed app for the current Mac. You can drag it to
-Applications and double-click it for later sessions. It needs no terminal.
+The first build downloads dependencies and produces a standalone, ad hoc
+signed app for this Mac. Drag **Phone Harness.app** to Applications to open
+it later without a terminal. The app opens idle. **Settings** (⌘,) contains
+the illustrated setup guide, available before and during a session.
 
-1. Use the same trusted Wi-Fi for both devices. Allow Local Network access on
-   the Mac if prompted. Keep the iPhone unlocked.
-2. In iPhone Control Center, tap **Screen Mirroring** and select the exact
-   **Phone Harness** name in the window. Enter the displayed code only if asked.
-   The suffix changes for each session.
-3. For viewing alone, you're done. Video stays in memory. Preview accepts
-   and discards real-time AirPlay audio packets without playing or saving
-   them. The iPhone may route its sound to the silent receiver. This app
-   has no cloud session, recording, or agent control endpoint.
+## Set up your iPhone
 
-## Control the iPhone
+### 1. Start a session
 
-1. If the devices already know each other, try **Use Existing Connection**
-   first. See the [shared account instructions](#if-the-mac-and-iphone-share-an-apple-account).
-   To pair a new accessory, click **Pair for Control** and allow Bluetooth.
-   On that same iPhone, open
-   **Settings → Bluetooth**, tap **PH Keys** or this Mac's name and confirm any
-   matching pairing codes promptly on both screens. You can also do this
-   before starting AirPlay.
-2. Turn on **Settings → Accessibility → Zoom**. Double-tap with three fingers
-   if needed to return to 1×. Keep the phone in portrait orientation.
-3. Check that both connections are to the same phone before clicking
-   **Enable Control**. The app cannot verify that AirPlay and Bluetooth are
-   connected to the same physical device.
-4. Click to tap, hold and drag to swipe, or focus a text field and type with a
-   US English keyboard. **Home** sends Command-H to iOS. The app only sends
-   events while you have control in the active preview window.
+Use the same trusted Wi-Fi on both devices. Keep the iPhone unlocked.
+Click **Start Session** on the Mac and allow Local Network access if asked.
+The window title stays **Phone Harness**. The receiver name has a four-character
+suffix so you can pick the right entry if older names are still visible.
+
+### 2. Mirror your screen
+
+On iPhone, open Control Center and tap **Screen Mirroring** (two overlapping
+rectangles). Choose the name shown beside **Receiver** on your Mac. In the
+illustration, `XXXX` stands for your session’s four characters. Enter the separate
+**AirPlay code** only if prompted.
+
+<img src="artwork/mirror.svg" width="340" alt="Tap Screen Mirroring, then choose Phone Harness with the matching four characters">
+
+**For viewing only, you're done.** Video stays in memory. The receiver accepts
+and discards real-time AirPlay audio without playing or saving it. The iPhone
+may route its sound to the silent receiver. The app has no recording, cloud
+session or agent control endpoint.
+
+### 3. Connect Bluetooth for control
+
+Allow Bluetooth access on your Mac. You can do this before or after starting
+Screen Mirroring.
+
+- **Same Apple Account or saved pairing** — click **Use Existing Connection**.
+  If needed, open **Connection options → Find Saved Device** and choose your
+  iPhone. See the [shared account guide](#if-the-mac-and-iphone-share-an-apple-account).
+- **New pairing** — click **Pair for Control**. On the same iPhone, open
+  **Settings → Bluetooth**, tap **PH Keys** or your Mac's name and confirm
+  the matching codes promptly on both devices.
+
+<img src="artwork/bluetooth.svg" width="340" alt="Example of PH Keys in iPhone Bluetooth settings for a new pairing">
+
+### 4. Turn on Zoom for touch
+
+On the iPhone, open **Settings → Accessibility → Zoom** and switch **Zoom** on.
+Leave the setting on at **1×**. If the screen enlarges, double-tap with
+three fingers to return to normal size. Clicks and swipes can be ignored
+when Zoom is off even if typing works.
+
+<img src="artwork/zoom.svg" width="340" alt="Zoom enabled and the three-finger double-tap gesture for 1×">
+
+### 5. Enable control
+
+Keep the phone upright and unlocked. Verify that Bluetooth and AirPlay use
+the same iPhone before clicking **Enable Control**. The app cannot verify
+that they are the same physical device. Click to tap, drag to swipe, or
+focus a text field and type with a US English keyboard. **Home** sends
+Command-H to iOS. Only the active window can send input.
 
 While the picture has keyboard focus, **Option–Delete** (Option–Backspace)
 deletes the previous word in supported iPhone text fields. You can also use
@@ -55,10 +81,17 @@ Command to navigate or select text. Command–A/C/X/V and Command–Z/Shift–Z
 act on the phone. Paste uses the iPhone's clipboard. App and system shortcuts
 such as Command–Q, Command–W and Command–Tab stay on the Mac.
 
-**Stop Control** removes the Bluetooth service and leaves video running.
-Stop Screen Mirroring or close the window to end the session. The receiver
-stops after ten minutes. **Start Again** opens a new session. Your devices may
-remember their Bluetooth pairing.
+## Stop or restart a session
+
+- **Stop Control** releases Bluetooth input while leaving video running.
+- **Stop Session** ends video and control, clears the picture and code,
+  and withdraws the AirPlay receiver. Stopping Screen Mirroring on the phone
+  also ends the session. The window stays open on **Preview ended**.
+- **Start Again** creates a fresh receiver name and code in the same window.
+  Select the new receiver on the iPhone. The devices may remember their
+  Bluetooth pairing.
+- Closing the window quits the app. The Mac app has no session countdown.
+  The separate Windows command-line receiver retains its ten-minute limit.
 
 ## If the Mac and iPhone share an Apple Account
 
@@ -69,15 +102,15 @@ disconnect, the saved-device search below opened a connection and the phone
 subscribed to both keyboard and touch. We started Bluetooth before mirroring.
 
 1. Keep the iPhone unlocked nearby. Click **Use Existing Connection** in
-   Preview. Leave the Mac unselected in the iPhone's Bluetooth settings.
-   Preview publishes its input services without advertising a new accessory.
+   Phone Harness. Leave the Mac unselected in the iPhone's Bluetooth settings.
+   Phone Harness publishes its input services without advertising a new accessory.
    It can accept input subscriptions arriving on an existing link.
 2. If **Choose your iPhone** appears, pick the phone you recognize and click
-   **Use Connection**. Preview checks that the selected connection still
+   **Use Connection**. Phone Harness checks that the selected connection still
    exists. The picker can include other devices because it looks for common
    Bluetooth services such as Battery, Current Time and Device Information.
 3. If there is no usable link, **Connection options → Find Saved Device** is
-   a separate, optional reconnect test. Preview scans for eight seconds and
+   a separate, optional reconnect test. Phone Harness scans for eight seconds and
    lists nearby devices whose Bluetooth names match a unique name saved on
    the Mac. Click **Choose your iPhone**, select the phone you recognize
    and click **Connect** within 20 seconds of the scan finishing. Click
@@ -85,13 +118,13 @@ subscribed to both keyboard and touch. We started Bluetooth before mirroring.
    can appear and a matching name alone cannot verify a device's identity.
    If asked to pair again, cancel that prompt for this test.
 4. **Linked · No input** means the Bluetooth link opened but iOS has not
-   subscribed to both reports. **?** shows the last observed step. Look for
+   subscribed to both reports. **ⓘ Connection details** shows the last observed step. Look for
    **Enable Control**. If it is dimmed, start Screen Mirroring from that
    iPhone and hold it upright. Check the live picture before enabling input.
-   While connecting, **Stop Waiting** releases Preview's request and removes
+   While connecting, **Stop Waiting** releases the app's request and removes
    its services without forgetting the device. AirPlay stays on.
 
-Device names and peer references are kept in memory only. Preview does not
+Device names and peer references are kept in memory only. Phone Harness does not
 read the Apple Account or access clipboard contents. The optional reconnect
 test relies on iOS exposing a name and accepting input on a Mac-initiated
 link. Either step can fail even when other Continuity features work.
@@ -104,12 +137,12 @@ confirms the phone has subscribed to both keyboard and touch. The OS handles
 pairing and can fail before notifying the preview.
 
 **Live · View only** means that video is working and input is off.
-If you tap or type before enabling control, Preview explains what is
+If you tap or type before enabling control, Phone Harness explains what is
 missing. It discards that input immediately. Nothing is replayed later.
 
 After ten seconds, click **Pairing stalled or Mac missing?** in the window.
-The first line shows how far the current attempt got. **?** also shows a
-snapshot. Reopen it to refresh. If no requests reached Preview, the app
+The first line shows how far the current attempt got. **ⓘ Connection details** also shows a
+snapshot. Reopen it to refresh. If no requests reached the app, the app
 cannot tell which step of system pairing failed. A request for the input
 layout means the phone reached the Bluetooth service. Only subscriptions
 to both keyboard and touch make control available.
@@ -136,7 +169,7 @@ system settings. A missing listing alone cannot identify the cause.
 
 - If **Control on** appears but the phone ignores clicks, check that
   **Settings → Accessibility → Zoom** is still on at 1×. Focus a search
-  field on the phone by hand to test typing separately. Click **?** to see
+  field on the phone by hand to test typing separately. Click **ⓘ Connection details** to see
   how many keyboard and touch reports macOS accepted. A single action can
   take multiple reports. The counts cannot tell whether iOS acted on them.
 
@@ -144,10 +177,10 @@ system settings. A missing listing alone cannot identify the cause.
   and VPN routing. The receiver uses the Mac's default network interface and
   a separate port so Apple's AirPlay Receiver can stay on.
 - If several **Phone Harness** entries appear, match the four characters in
-  the window. Preview withdraws its Bonjour entry when a session ends and
+  the window. Phone Harness withdraws its Bonjour entry when a session ends and
   advertises a 30-second lifetime in case the withdrawal is missed. Older
   entries may remain cached longer.
-- If a video freezes, check whether it also stops on the phone. Click **?**
+- If a video freezes, check whether it also stops on the phone. Click **ⓘ Connection details**
   to see a snapshot of decoded video frames and received audio packets.
   Reopen the panel to refresh the counts. **No audio setup** means the phone
   has not requested a real-time audio stream during this session.
@@ -171,7 +204,8 @@ uv run --isolated --no-project --python 3.12 \
   python -m unittest discover -s wireless_iphone -t tests
 ```
 
-For a hardware check, mirror a physical iPhone, pair, click in an empty note,
+For a hardware check, click **Start Session**, mirror a physical iPhone,
+connect Bluetooth, enable control, click in an empty note,
 type a short word and drag to scroll a long list. Stop mirroring and verify the
 window clears the picture and no longer sends input. Repeat with a new session.
 

@@ -9,7 +9,8 @@ import objc
 
 from peripheral import Peripheral, LOCAL_NAME
 from existing import ExistingLink
-from session import Controls, Session, SPECIAL_KEYS
+from session import APP_NAME, Controls, Session, SPECIAL_KEYS
+from preview_ui import INK, MUTED, PAPER, SettingsSheet, Welcome, artwork, button, label, session_button
 
 
 def image_for_frame(frame):
@@ -102,29 +103,15 @@ class Canvas(A.NSImageView):
                 self.owner.message("Use US English keyboard characters.")
 
 
-def label(view, size, weight=A.NSFontWeightRegular, color=None):
-    item = A.NSTextField.labelWithString_("")
-    item.setFont_(A.NSFont.systemFontOfSize_weight_(size, weight))
-    item.setTextColor_(color or A.NSColor.labelColor())
-    item.setAlignment_(A.NSTextAlignmentCenter)
-    item.setLineBreakMode_(A.NSLineBreakByWordWrapping)
-    view.addSubview_(item)
-    return item
-
-
-def button(view, title, target, action):
-    item = A.NSButton.buttonWithTitle_target_action_(title, target, action)
-    view.addSubview_(item)
-    return item
-
-
-def menu():
+def menu(owner):
     bar = A.NSMenu.new()
     app_menu = A.NSMenu.new()
     bar.addItemWithTitle_action_keyEquivalent_("", None, "").setSubmenu_(app_menu)
-    app_menu.addItemWithTitle_action_keyEquivalent_("Hide iPhone Preview", "hide:", "h")
+    app_menu.addItemWithTitle_action_keyEquivalent_("Settings…", "settings:", ",").setTarget_(owner)
     app_menu.addItem_(A.NSMenuItem.separatorItem())
-    app_menu.addItemWithTitle_action_keyEquivalent_("Quit iPhone Preview", "terminate:", "q")
+    app_menu.addItemWithTitle_action_keyEquivalent_("Hide " + APP_NAME, "hide:", "h")
+    app_menu.addItem_(A.NSMenuItem.separatorItem())
+    app_menu.addItemWithTitle_action_keyEquivalent_("Quit " + APP_NAME, "terminate:", "q")
     window = A.NSMenu.alloc().initWithTitle_("Window")
     bar.addItemWithTitle_action_keyEquivalent_("Window", None, "").setSubmenu_(window)
     window.addItemWithTitle_action_keyEquivalent_("Minimize", "performMiniaturize:", "m")
@@ -134,12 +121,8 @@ def menu():
 
 class Preview(F.NSObject):
     def applicationDidFinishLaunching_(self, note):
-        menu()
         self.make_window()
-        self.begin()
-        self.timer = F.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
-            1 / 60, self, "tick:", None, True)
-        F.NSRunLoop.mainRunLoop().addTimer_forMode_(self.timer, F.NSRunLoopCommonModes)
+        menu(self)
         self.window.makeKeyAndOrderFront_(None)
         A.NSApp.activateIgnoringOtherApps_(True)
 
@@ -150,10 +133,11 @@ class Preview(F.NSObject):
                  A.NSWindowStyleMaskMiniaturizable | A.NSWindowStyleMaskClosable)
         self.window = A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (414, height)), style, A.NSBackingStoreBuffered, False)
-        self.window.setTitle_("iPhone Preview")
+        self.window.setTitle_(APP_NAME)
+        self.window.setBackgroundColor_(PAPER)
         self.window.setReleasedWhenClosed_(False)
         self.window.setContentMinSize_((382, 480))
-        self.window.setAppearance_(A.NSAppearance.appearanceNamed_(A.NSAppearanceNameDarkAqua))
+        self.window.setAppearance_(A.NSAppearance.appearanceNamed_(A.NSAppearanceNameAqua))
         self.window.center()
         view = self.window.contentView()
         self.canvas = Canvas.alloc().initWithFrame_(view.bounds())
@@ -162,72 +146,122 @@ class Preview(F.NSObject):
         self.canvas.setWantsLayer_(True)
         self.canvas.layer().setBackgroundColor_(A.NSColor.blackColor().CGColor())
         view.addSubview_(self.canvas)
-        self.card = A.NSView.alloc().initWithFrame_(((0, 0), (380, 370)))
-        view.addSubview_(self.card)
-        self.symbol = A.NSImageView.alloc().initWithFrame_(((153, 294), (74, 66)))
-        self.symbol.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
-        self.symbol.setContentTintColor_(A.NSColor.colorWithSRGBRed_green_blue_alpha_(1,.32,.28,1))
-        self.card.addSubview_(self.symbol)
-        self.heading = label(self.card, 25, A.NSFontWeightBold)
-        self.heading.setFrame_(((0, 235), (380, 36)))
-        self.detail = label(self.card, 15, color=A.NSColor.secondaryLabelColor())
-        self.detail.setFrame_(((12, 136), (356, 94)))
-        self.destination = label(self.card, 21, A.NSFontWeightSemibold)
-        self.destination.setFrame_(((0, 105), (380, 31)))
-        self.code = label(self.card, 14, color=A.NSColor.secondaryLabelColor())
-        self.code.setFrame_(((10, 43), (360, 57)))
-        self.retry = button(self.card, "Start Again", self, "restart:")
-        self.retry.setFrame_(((104, 84), (172, 36)))
-        self.status = label(view, 12, A.NSFontWeightMedium)
+        self.welcome = Welcome.alloc().initWithFrame_(view.bounds())
+        self.welcome.build(self)
+        view.addSubview_(self.welcome)
+        self.divider = A.NSBox.new()
+        self.divider.setBoxType_(A.NSBoxSeparator)
+        view.addSubview_(self.divider)
+        self.status = label(view, 12, A.NSFontWeightMedium, MUTED)
         self.status.setAlignment_(A.NSTextAlignmentLeft)
         self.status.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
-        self.hint = label(view, 12, color=A.NSColor.secondaryLabelColor())
-        self.action = button(view, "Pair for Control", self, "act:")
-        self.home = button(view, "Home", self, "home:")
+        self.hint = label(view, 12, color=MUTED)
+        self.hint.setAlignment_(A.NSTextAlignmentLeft)
+        self.action = session_button(view, "Pair for Control", self, "act:")
+        self.home = session_button(view, "Home", self, "home:")
         self.mac_name = F.NSHost.currentHost().localizedName() or "this Mac"
         self.missing = button(view, "Pairing stalled or Mac missing?   ›", self, "missing:")
         self.missing.setBordered_(False)
         self.missing.setContentTintColor_(A.NSColor.systemBlueColor())
-        self.existing = button(view, "Use Existing Connection   ›", self, "existing:")
-        self.existing.setBordered_(False)
-        self.existing.setContentTintColor_(A.NSColor.systemBlueColor())
-        self.existing.setToolTip_("Use a live Bluetooth connection without advertising a new keyboard")
-        self.help = button(view, "?", self, "help:")
-        self.help.setBezelStyle_(A.NSBezelStyleHelpButton)
-        self.help.setToolTip_("Connection and control instructions")
+        self.existing = session_button(view, "Use Existing Connection", self, "existing:")
+        self.existing.setToolTip_("Connect without advertising a new keyboard")
+        self.stop_button = session_button(view, "Stop Session", self, "stopSession:")
+        self.settings_button = button(view, "Settings", self, "settings:")
+        self.details_button = button(view, "", self, "details:")
+        for item, symbol, text in ((self.settings_button, "gearshape", "Settings"),
+                                   (self.details_button, "info.circle", "Connection details")):
+            item.setBordered_(False)
+            item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+            item.setImagePosition_(A.NSImageLeft if item.title() else A.NSImageOnly)
+            item.setContentTintColor_(INK)
+            item.setAccessibilityLabel_(text)
+            item.setToolTip_(text)
+        self.session = self.timer = self.setup = None
         self.device = self.controls = None
         self.stalled = False
         self.pairing_since = 0
         self.window.setDelegate_(self)
-        self.windowDidResize_(None)
+        self.idle()
 
     def windowDidResize_(self, note):
-        w, h = self.window.contentView().bounds().size
-        self.canvas.setFrame_(((0, 72), (w, h - 72)))
-        self.card.setFrameOrigin_(((w - 380) / 2, (h - 72 - 370) / 2 + 72))
-        self.status.setFrame_(((16, 39), (w - 184, 18)))
-        self.action.setFrame_(((w - 167, 32), (131, 32)))
-        self.home.setFrame_(((w - 235, 32), (70, 32)))
-        self.help.setFrame_(((w - 34, 35), (24, 25)))
-        self.hint.setFrame_(((6, 2), (w - 12, 26)))
-        self.missing.setFrame_(self.hint.frame())
-        self.existing.setFrame_(self.hint.frame())
+        self.layout()
         if self.controls:
             self.controls.release()
 
     @objc.python_method
-    def begin(self):
-        self.last = self.last_state = self.displayed = None
-        self.notice = ""
-        self.until = 0
+    def layout(self):
+        w, h = self.window.contentView().bounds().size
+        footer = 88 if self.session else 50
+        body = ((0, footer), (w, h - footer))
+        self.canvas.setFrame_(body)
+        self.welcome.setFrame_(body)
+        self.welcome.card.setFrameOrigin_((round((w - 360) / 2), round((h - footer - 300) / 2)))
+        self.divider.setFrame_(((0, footer - 1), (w, 2)))
+        y = footer - 40
+        self.status.setFrame_(((16, y + 7), (w - 254 if self.session else w - 134, 18)))
+        self.details_button.setFrame_(((min(18 + self.status.intrinsicContentSize().width, w - 234), y + 1),
+                                       (26, 30)))
+        self.stop_button.setFrame_(((w - 211, y), (105, 31)))
+        self.settings_button.setFrame_(((w - 98, y + 1), (87, 30)))
+        self.action.setFrame_(((w - 153, 10), (137, 32)))
+        self.home.setFrame_(((16, 10), (82, 32)))
+        self.hint.setFrame_(((16, 6), (w - 174, 35)))
+        self.missing.setFrame_(((10, 8), (w - 164, 32)))
+        self.existing.setFrame_(((16, 10), (w - 178, 32)))
+
+    @objc.python_method
+    def idle(self, error=None):
+        if self.timer:
+            self.timer.invalidate()
+            self.timer = None
+        ended = self.session is not None
+        self.session = self.last = self.last_state = self.displayed = None
+        self.notice, self.until = "", 0
+        self.canvas.setImage_(None)
+        self.canvas.setHidden_(True)
+        self.welcome.setHidden_(False)
+        self.welcome.show(ended=ended, error=error)
+        self.status.setStringValue_("Session unavailable" if error else "No active session")
+        for item in (self.action, self.home, self.hint, self.missing, self.existing,
+                     self.details_button, self.stop_button):
+            item.setHidden_(True)
+        if self.setup:
+            self.setup.page.mirror.setImage_(artwork("mirror"))
+        self.layout()
+
+    def startSession_(self, sender):
+        if self.session:
+            return
         self.session = Session()
         self.session.worker.start()
+        self.timer = F.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
+            1 / 60, self, "tick:", None, True)
+        F.NSRunLoop.mainRunLoop().addTimer_forMode_(self.timer, F.NSRunLoopCommonModes)
         self.tick_(None)
 
-    def restart_(self, sender):
-        self.disconnect()
-        self.session.stop()
-        self.begin()
+    def stopSession_(self, sender):
+        if self.session and not self.session.stopping:
+            self.disconnect()
+            self.session.request_stop()
+            self.tick_(None)
+
+    def settings_(self, sender):
+        if self.window.attachedSheet():
+            return
+        if self.controls:
+            self.controls.release()
+        height = min(660, self.window.contentView().bounds().size.height - 18)
+        self.setup = SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
+            ((0, 0), (380, height)), A.NSWindowStyleMaskTitled, A.NSBackingStoreBuffered, False)
+        self.setup.setAppearance_(self.window.appearance())
+        self.setup.build(self.session.name if self.session and self.session.pin else None)
+
+        def closed(result):
+            self.setup = None
+            if self.controls:
+                self.window.makeFirstResponder_(self.canvas)
+
+        self.window.beginSheet_completionHandler_(self.setup, closed)
 
     @objc.python_method
     def message(self, text):
@@ -243,7 +277,7 @@ class Preview(F.NSObject):
         if not self.device:
             reason = "Click Pair for Control first."
         elif not self.device.ready():
-            reason = "Waiting for Bluetooth input. Click ? for details."
+            reason = "Waiting for Bluetooth input."
         elif self.last[0] >= self.last[1]:
             reason = "Rotate the iPhone to portrait."
         else:
@@ -260,6 +294,8 @@ class Preview(F.NSObject):
             self.device = None
 
     def act_(self, sender):
+        if not self.session or self.session.stopping or not self.session.worker.is_alive():
+            return
         self.notice = ""
         if self.controls or (self.device and not self.device.ready()):
             self.disconnect()
@@ -284,7 +320,7 @@ class Preview(F.NSObject):
         self.device.start()
 
     def existing_(self, sender):
-        if self.controls or not self.session.worker.is_alive():
+        if self.controls or not self.session or self.session.stopping or not self.session.worker.is_alive():
             return
         device = self.device
         if not device:
@@ -316,7 +352,7 @@ class Preview(F.NSObject):
             sheet.setInformativeText_(
                 "These nearby devices match saved names. Names alone cannot confirm identity. "
                 "Choose only your own iPhone. Cancel if macOS asks to pair again." if nearby else
-                "Choose only your iPhone. Other devices can appear here. Preview uses an active "
+                "Choose only your iPhone. Other devices can appear here. Phone Harness uses an active "
                 "Bluetooth link and waits for iOS to subscribe to both input services.")
             sheet.addButtonWithTitle_("Connect" if nearby else "Use Connection")
             sheet.addButtonWithTitle_("Cancel")
@@ -325,7 +361,7 @@ class Preview(F.NSObject):
             if can_search:
                 text += ("\n\nKeep your iPhone unlocked nearby. Find Saved Device checks nearby "
                          "Bluetooth names against saved devices for eight seconds. You choose "
-                         "whether to connect. No names are saved by Preview.")
+                         "whether to connect. Phone Harness does not save names.")
             sheet.setInformativeText_(text)
             sheet.addButtonWithTitle_("OK")
         if can_search:
@@ -362,7 +398,7 @@ class Preview(F.NSObject):
             "If the Mac disappears after Connect, try the accessory picker on iPhone. "
             "Open Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices. "
             f"Look for “{self.mac_name}” or “{LOCAL_NAME}”.\n\n"
-            "Wait for Enable Control in Preview. Restart Pairing keeps video on.\n\n"
+            "Wait for Enable Control in Phone Harness. Restart Pairing keeps video on.\n\n"
             "Apple’s iPhone Mirroring ends AirPlay and needs a locked, nearby iPhone "
             "on the same Apple Account.")
         sheet.addButtonWithTitle_("Keep Waiting")
@@ -395,65 +431,43 @@ class Preview(F.NSObject):
         if not A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.fileURLWithPath_(path)):
             self.message("Couldn’t open iPhone Mirroring.")
 
-    def help_(self, sender):
+    def details_(self, sender):
+        if not self.session:
+            return
         alert = A.NSAlert.new()
-        alert.setMessageText_("Connect your iPhone")
-        alert.setInformativeText_(
-            "Use the same trusted Wi-Fi. Allow Local Network access on the Mac. In iPhone "
-            "Control Center, open Screen Mirroring and choose " + self.session.name + ".\n\n"
-            "On the same Apple Account, click Use Existing Connection. If needed, choose "
-            "Connection options → Find Saved Device and select your iPhone.\n\n"
-            f"For a new pairing, click Pair for Control. Select “{self.mac_name}” or “{LOCAL_NAME}” "
-            "on the iPhone in Settings → Bluetooth. Confirm matching codes.\n\n"
-            "For touch, turn on iPhone Settings → Accessibility → Zoom. Leave it on at 1×. "
-            "If magnified, double-tap with three fingers. Keep the iPhone upright and unlocked.\n\n"
-            "Click Enable Control. Click to tap, drag to swipe or type in a text field. "
-            "Option–Delete deletes a word. Use a US English keyboard.\n\n"
-            "Close the window to stop. Sessions last up to 10 minutes.\n\n"
-            + self.session.playback_status()
-            + (f"\n{self.device.progress()}" if self.device else ""))
+        alert.setMessageText_("Connection details")
+        alert.setInformativeText_(self.session.playback_status() +
+                                  ("\n\n" + self.device.progress() if self.device else ""))
         alert.beginSheetModalForWindow_completionHandler_(self.window, None)
 
     @objc.python_method
-    def update_panel(self, live, ended, remaining):
+    def update_panel(self, live):
         session = self.session
         active = bool(self.controls)
         link = self.device.link if self.device and isinstance(self.device.link, ExistingLink) else None
         self.canvas.setHidden_(not live)
-        self.card.setHidden_(live)
-        self.retry.setHidden_(not ended)
-        self.home.setHidden_(not active)
-        self.action.setHidden_(ended)
+        self.welcome.setHidden_(live)
+        self.welcome.show(session)
+        self.stop_button.setHidden_(False)
+        self.stop_button.setEnabled_(not session.stopping)
+        self.details_button.setHidden_(False)
+        self.home.setHidden_(not active or bool(self.notice))
+        self.action.setHidden_(session.stopping)
         self.action.setEnabled_(True)
-        self.destination.setStringValue_("")
-        self.code.setStringValue_("")
-        if ended:
-            icon = "wifi.exclamationmark" if session.error else "rectangle.on.rectangle"
-            self.heading.setStringValue_("Couldn’t start preview" if session.error else "Preview ended")
-            self.detail.setStringValue_(session.error or "Start a new session to mirror your iPhone again.")
-        else:
-            icon = "rectangle.on.rectangle"
-            self.heading.setStringValue_("Mirror your iPhone" if session.pin else "Starting preview…")
-            self.detail.setStringValue_("Connect both devices to the same Wi-Fi.\n\nOn your iPhone, open Control Center,\ntap Screen Mirroring and choose")
-            self.destination.setStringValue_(session.name if session.pin else "")
-            self.code.setStringValue_(f"If asked, enter  {session.pin}" if session.pin else "")
-        self.symbol.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(icon, None))
-
         status = "Live · View only" if live else ("Waiting for iPhone" if session.pin else "Starting…")
-        hint = "Click Pair for Control to use your mouse and keyboard."
+        hint = ""
         title = "Pair for Control"
         if self.device:
             if active:
                 status, title = "Control on", "Stop Control"
-                hint = "For taps and swipes, turn on iPhone Accessibility → Zoom at 1×."
             elif self.device.ready():
                 title = "Enable Control"
                 if live:
                     status = "Live · Input ready"
                 self.action.setEnabled_(bool(live and self.last[0] < self.last[1]))
-                hint = "Check both links use this iPhone. Turn on Zoom at 1×."
+                hint = "Check both links use this iPhone."
                 if not live:
-                    hint = "Bluetooth paired. Start Screen Mirroring on the same iPhone."
+                    hint = "Bluetooth paired"
                 elif self.last[0] >= self.last[1]:
                     hint = "Rotate your iPhone to portrait to enable control."
             elif link:
@@ -478,27 +492,32 @@ class Preview(F.NSObject):
                 status = self.device.status
                 if self.stalled and not self.device.kinds:
                     status = "Live · No Bluetooth input" if live else "No Bluetooth input"
-        if ended:
-            status, hint = "Offline", "The receiver is off."
-        elif remaining is not None:
-            status += f"  ·  {remaining // 60}:{remaining % 60:02d}"
+        if session.stopping:
+            status = "Stopping…"
         self.action.setTitle_(title)
         self.status.setStringValue_(status)
         self.hint.setStringValue_(self.notice or hint)
-        offer = not ended and not self.notice and (not self.device or (link and not self.device.ready()))
-        self.existing.setTitle_("Use Existing Connection   ›" if not link else
-                                "Choose your iPhone   ›" if link.candidates and not self.device.peer
-                                else "Connection options   ›")
+        offer = (not session.stopping and not self.notice and
+                 (not self.device or (link and not self.device.ready())))
+        self.existing.setTitle_("Use Existing Connection" if not link else
+                                "Choose your iPhone" if link.candidates and not self.device.peer
+                                else "Connection options")
         self.existing.setHidden_(not offer)
         self.missing.setHidden_(not self.stalled)
-        self.hint.setHidden_(bool(self.stalled or offer))
+        self.hint.setHidden_(bool(self.stalled or offer or (active and not self.notice)))
+        self.layout()
 
     def tick_(self, timer):
         s = self.session
+        if not s:
+            return
+        if not s.worker.is_alive():
+            self.disconnect()
+            self.idle(None if s.stopping else s.error)
+            return
         now = time.monotonic()
-        ended = not s.worker.is_alive()
         frame = s.screen.frame
-        live = not ended and frame is not None and s.screen.usable()
+        live = not s.stopping and frame is not None and s.screen.usable()
         if not live:
             if self.last:
                 self.canvas.setImage_(None)
@@ -509,8 +528,6 @@ class Preview(F.NSObject):
             self.canvas.setImage_(image_for_frame(frame))
             self.displayed = frame
             self.last = (frame.width, frame.height)
-        if ended:
-            self.disconnect()
         link = self.device.link if self.device and isinstance(self.device.link, ExistingLink) else None
         if link and (link.scanning or not self.device.ready()):
             link.check(now)
@@ -526,13 +543,12 @@ class Preview(F.NSObject):
             self.disconnect()
         if now > self.until:
             self.notice = ""
-        remaining = max(0, int(s.deadline - now)) if s.deadline else None
         self.stalled = bool(self.device and not link and not self.device.ready()
                             and now - self.pairing_since >= 10 and not self.notice)
-        state = (live, ended, remaining, self.last, s.pin, self.notice, bool(self.controls), self.stalled,
+        state = (live, s.stopping, self.last, s.pin, self.notice, bool(self.controls), self.stalled,
                  self.device and (self.device.status, self.device.ready()), link and link.note)
         if self.last_state != state:
-            self.update_panel(live, ended, remaining)
+            self.update_panel(live)
             self.last_state = state
 
     def windowDidResignKey_(self, note):
@@ -543,9 +559,11 @@ class Preview(F.NSObject):
         A.NSApp.terminate_(None)
 
     def applicationWillTerminate_(self, note):
-        self.timer.invalidate()
+        if self.timer:
+            self.timer.invalidate()
         self.disconnect()
-        self.session.stop()
+        if self.session:
+            self.session.stop()
 
 
 if __name__ == "__main__":
@@ -558,7 +576,12 @@ if __name__ == "__main__":
         hid_service()
         av.CodecContext.create("h264", "r")
         image_for_frame(av.VideoFrame(390, 844, "yuv420p"))
-        Preview.new().make_window()
+        preview = Preview.new()
+        preview.make_window()
+        if preview.window.title() != APP_NAME or preview.session is not None:
+            raise RuntimeError("Invalid startup state")
+        for asset in ("mirror", "zoom", "bluetooth"):
+            artwork(asset)
         sys.exit(0)
     app.setActivationPolicy_(A.NSApplicationActivationPolicyRegular)
     delegate = Preview.new()

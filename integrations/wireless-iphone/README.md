@@ -86,4 +86,4 @@ It does not start a cloud session.
 
 ## Mac preview
 
-See [iPhone Preview for macOS](mac/README.md) for a standalone AirPlay window with experimental Bluetooth control.
+See [Phone Harness for macOS](mac/README.md) for a standalone AirPlay window with experimental Bluetooth control.

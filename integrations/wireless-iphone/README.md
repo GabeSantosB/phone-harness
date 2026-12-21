@@ -123,3 +123,7 @@ also stops after ten minutes. Bluetooth pairing stays in Windows.
 
 The receiver holds video in memory and discards it on disconnect.
 It does not start a cloud session.
+
+## Better Mirroring for macOS
+
+See [Better Mirroring by Phone Harness](mac/README.md) for a standalone AirPlay window with experimental Bluetooth control.

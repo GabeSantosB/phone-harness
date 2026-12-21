@@ -26,6 +26,11 @@ _PACKET = struct.Struct("<BBHH6xB")
 EMPTY = bytes(_PACKET.size)
 
 
+def finger(point, *, down=True):
+    """A single contact at normalized digitizer coordinates."""
+    return _PACKET.pack(int(down), 1, *point, 1)
+
+
 def coordinates(x, y, width, height):
     if (type(width) is not int or type(height) is not int or not 1 < width < height
             or type(x) not in (int, float) or type(y) not in (int, float)
@@ -63,7 +68,7 @@ class Touch:
                 if self.point != point:
                     self.size = width, height
                     self.point = point
-                    await self.device.send(TOUCH, _PACKET.pack(1, 1, *point, 1))
+                    await self.device.send(TOUCH, finger(point))
             except BaseException:
                 await self._lift()
                 raise
@@ -80,7 +85,7 @@ class Touch:
         # Keep the contact at its last position until the tip is up, even
         # when screen mirroring stops or the browser loses focus.
         try:
-            await self.device.send(TOUCH, _PACKET.pack(0, 1, *self.point, 1))
+            await self.device.send(TOUCH, finger(self.point, down=False))
         finally:
             self.point = self.size = None
             await self.device.send(TOUCH, EMPTY)

@@ -133,16 +133,17 @@ async def recognize(image):
 
 
 def route():
-    # Ask Windows which interface it would use. UDP connect sends no packets.
+    # Find the default interface. UDP connect sends no packets.
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect(("8.8.8.8", 80))
         return sock.getsockname()[0]
 
 
-async def serve(screen, interact, *, receiver_factory=None):
+async def serve(screen, interact, *, name=None, port=7000, receiver_factory=None, session_timeout=600):
+    """Run until disconnect or cancellation. The Windows CLI also limits the local control session."""
     logging.getLogger("pylibairplay").setLevel(logging.ERROR)
     ip = route()
-    name = "Phone Harness " + socket.gethostname().split(".")[0][:24]
+    name = name or "Phone Harness " + socket.gethostname().split(".")[0][:24]
     pin = str(secrets.randbelow(9000) + 1000)
     with tempfile.TemporaryDirectory(prefix="phone-harness-") as tmp:
         started = False
@@ -157,14 +158,16 @@ async def serve(screen, interact, *, receiver_factory=None):
             print("Phone connected. Waiting for video.", flush=True)
 
         factory = receiver_factory or Receiver
-        rx = factory(name=name, bind=ip, pin=pin, state_path=str(Path(tmp)/"state.json"))
+        rx = factory(name=name, bind=ip, port=port, pin=pin, state_path=str(Path(tmp)/"state.json"))
         rx.on_video = screen.video
         rx.on_session = on_session
         rx.on_end = screen.close
         server = asyncio.create_task(rx.serve())
         tasks = [server, asyncio.create_task(screen.ended.wait())]
         try:
-            print(f"Starting {name} on {ip}:{rx.port}. Maximum receiver time is 10 minutes.", flush=True)
+            address = f"{ip}:{rx.port}" if rx.port else ip
+            limit = f" Maximum receiver time is {session_timeout / 60:g} minutes." if session_timeout is not None else ""
+            print(f"Starting {name} on {address}.{limit}", flush=True)
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=2)
             if server.done():
                 await server
@@ -174,7 +177,7 @@ async def serve(screen, interact, *, receiver_factory=None):
             print(f"Control Center > Screen Mirroring > {name}. If prompted, enter {pin} on the phone.",
                   flush=True)
             tasks.append(asyncio.create_task(interact(screen, name, pin)))
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=600)
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=session_timeout)
             for task in done:
                 await task
         finally:

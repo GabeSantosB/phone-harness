@@ -1,0 +1,599 @@
+"""Synthetic frames and fake Bluetooth subscriptions. Never start a radio or advert."""
+from importlib.util import find_spec
+from pathlib import Path
+import sys
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from PIL import Image
+
+from airplay import Screen
+from digitizer import EMPTY, TOUCH, TOUCH_MAP, finger
+# The app entry point runs with its directory on the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "integrations" / "wireless-iphone" / "mac"))
+from session import Controls, Session, map_point
+from reports import IDLE, KEYBOARD, MAP, key_report
+from .test_airplay import encode
+
+
+class InputTests(unittest.TestCase):
+    def test_every_sound_choice_keeps_the_original_receiver_and_code(self):
+        import asyncio
+
+        for choice in ("iPhone", "Mute", "Mac"):  # Includes a previously saved Mac preference.
+            session = Session(audio_output=choice)
+            with self.subTest(choice=choice), patch("session.serve") as serve, patch("session.PreviewReceiver") as rx:
+                asyncio.run(session.receive())
+                serve.assert_awaited_once_with(session.screen, session.listening, name=session.name,
+                                               port=0, receiver_factory=session.make_receiver, session_timeout=None)
+                session.make_receiver(name=session.name, pin="1234")
+                rx.assert_called_once_with(name=session.name, pin="1234", phone_audio=choice == "iPhone")
+                self.assertRegex(session.name, r"^BetterMirroring [0-9A-F]{4}$")
+
+    def test_session_has_no_limit_and_can_stop_during_startup(self):
+        import asyncio
+
+        session = Session()
+        with patch("session.serve") as serve:
+            asyncio.run(session.receive())
+            self.assertIsNone(serve.await_args.kwargs["session_timeout"])
+            session.request_stop()
+            asyncio.run(session.receive())
+            serve.assert_awaited_once()
+
+    def setUp(self):
+        self.screen = Screen()
+        self.screen.frame = SimpleNamespace(width=498, height=1080)
+        self.screen.updated = time.monotonic()
+        self.device = MagicMock()
+        self.device.ready.return_value = True
+        self.controls = Controls(self.device, self.screen, (498, 1080))
+        self.view = (400, 700)
+
+    def test_mapping_and_bars(self):
+        self.assertEqual(map_point((200, 350), self.view, (498, 1080)), (5000, 5000))
+        self.assertEqual(map_point((200, 525), self.view, (498, 1080)), (5000, 2500))
+        self.assertIsNone(map_point((10, 350), self.view, (498, 1080)))
+        self.assertIsNone(map_point((200, 699), self.view, (400, 500)))
+        self.assertIsNone(map_point((200, 350), self.view, (1080, 498)))
+
+    def test_click_swipe_and_keys(self):
+        c = self.controls
+        sent = []
+        self.device.send.side_effect = lambda *args: sent.append(args)
+        c.contact("down", (200, 350), self.view)
+        c.contact("up", (200, 350), self.view)
+        c.contact("down", (200, 350), self.view)
+        c.contact("move", (200, 525), self.view)
+        c.contact("up", (200, 525), self.view)
+        c.key(0, "A")
+        c.key(36, "\r")
+        self.assertEqual(sent, [
+            (TOUCH, finger((5000, 5000))), (TOUCH, finger((5000, 5000), down=False)),
+            (TOUCH, EMPTY), (TOUCH, finger((5000, 5000))), (TOUCH, finger((5000, 2500))),
+            (TOUCH, finger((5000, 2500), down=False)), (TOUCH, EMPTY),
+            (KEYBOARD, key_report("A")), (KEYBOARD, IDLE),
+            (KEYBOARD, key_report("Enter")), (KEYBOARD, IDLE)])
+
+    def test_rotation_or_stale_video_lifts_and_blocks_keys(self):
+        self.controls.contact("down", (200, 350), self.view)
+        self.screen.frame = SimpleNamespace(width=1080, height=498)
+        self.controls.contact("move", (201, 370), self.view)
+        self.device.send.assert_called_with(TOUCH, EMPTY)
+        self.device.send.reset_mock()
+        self.controls.key(0, "a")
+        self.controls.shortcut("option+backspace")
+        self.screen.frame = SimpleNamespace(width=498, height=1080)
+        self.screen.updated -= 120
+        self.controls.key(0, "a")
+        self.controls.shortcut("cmd+shift+left")
+        self.controls.contact("down", (200, 350), self.view)
+        self.device.send.assert_not_called()
+
+    def test_word_delete_releases_option_after_backspace(self):
+        self.controls.shortcut("option+backspace")
+        held = bytes([4]) + bytes(7)
+        self.assertEqual([call.args for call in self.device.send.call_args_list], [
+            (KEYBOARD, held), (KEYBOARD, bytes([4, 0, 42, 0, 0, 0, 0, 0])),
+            (KEYBOARD, held), (KEYBOARD, IDLE)])
+
+    def test_pending_gesture_is_never_resumed(self):
+        self.controls.contact("down", (200, 350), self.view)
+        self.controls.release()
+        self.device.send.reset_mock()
+        self.controls.contact("move", (200, 360), self.view)
+        self.controls.contact("up", (200, 360), self.view)
+        self.device.ready.return_value = False
+        self.controls.key(0, "a")
+        self.device.send.assert_not_called()
+
+    def test_background_receiver_closes_and_forgets_frame(self):
+        class Receiver:
+            def __init__(self, **kwargs):
+                self.port = kwargs["port"]
+
+            async def serve(self):
+                self.on_session(None)
+                self.on_video(next(encode([Image.new("RGB", (240, 360), "red")])))
+                self.on_end()
+
+            async def close(self):
+                pass
+
+        session = Session()
+        with patch("session.PreviewReceiver", Receiver), patch("airplay.route", return_value="127.0.0.1"):
+            session.worker.start()
+            session.worker.join(timeout=3)
+        self.assertIsNone(session.error)
+        self.assertFalse(session.worker.is_alive())
+        self.assertEqual(session.screen.count, 1)
+        self.assertIsNone(session.screen.frame)
+
+
+@unittest.skipUnless(
+    sys.platform == "darwin" and all(find_spec(m) for m in ("AppKit", "CoreBluetooth", "Quartz")),
+    "macOS preview needs the optional PyObjC frameworks",
+)
+class MacTests(unittest.TestCase):
+    def assert_button_clickable(self, root, button):
+        w, h = button.bounds().size
+        self.assertTrue(button.isEnabled())
+        for point in ((w / 2, h / 2), (2, 2), (2, h - 2), (w - 2, 2), (w - 2, h - 2)):
+            with self.subTest(button=button.title(), point=point):
+                location = button.convertPoint_toView_(point, root.superview())
+                self.assertEqual(root.hitTest_(location), button)
+
+    def assert_settings_header_visible(self, sheet):
+        import AppKit as a
+
+        # A pane can paint over the header even when hit testing still succeeds.
+        view = sheet.contentView()
+        view.layoutSubtreeIfNeeded()
+        bitmap = view.bitmapImageRepForCachingDisplayInRect_(view.bounds())
+        view.cacheDisplayInRect_toBitmapImageRep_(view.bounds(), bitmap)
+        scale = bitmap.pixelsWide() / view.bounds().size.width
+        for item in view.subviews():
+            if not isinstance(item, (a.NSButton, a.NSTextField, a.NSImageView)):
+                continue
+            if isinstance(item, a.NSButton):
+                self.assert_button_clickable(view, item)
+            # Sample inside the frame, excluding button borders and tab underlines.
+            frame = a.NSInsetRect(item.frame(), 4, 4)
+            x, y, w, h = [round(v * scale) for v in (*frame.origin, *frame.size)]
+            samples = [bitmap.colorAtX_y_(i, j) for i in range(x, x + w, 4) for j in range(y, y + h, 4)]
+            brightness = [c.redComponent() + c.greenComponent() + c.blueComponent() for c in samples]
+            self.assertGreater(max(brightness) - min(brightness), 0.5, str(item))
+
+    def test_settings_at_minimum_size_in_both_themes(self):
+        import preview
+        import preview_ui as ui
+
+        a = ui.A
+        app = a.NSApplication.sharedApplication()
+        self.addCleanup(app.setAppearance_, app.appearance())
+        owner = preview.Preview.new()
+        owner.make_window()
+        window = owner.window
+        window.setContentSize_(window.contentMinSize())
+        owner.layout()
+        gear = owner.settings_button
+        self.assertEqual(gear.title(), "")
+        self.assertIsNotNone(gear.image())
+        self.assertEqual(gear.accessibilityLabel(), "Settings")
+        self.assertEqual(gear.toolTip(), "Settings")
+        self.assert_button_clickable(window.contentView(), gear)
+        # Follow the real gear action without presenting a sheet on the desktop.
+        owner.window = SimpleNamespace(contentView=window.contentView, attachedSheet=lambda: None,
+                                       beginSheet_completionHandler_=MagicMock())
+        gear.performClick_(None)
+        panel = owner.setup
+        self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Setup"])
+        self.assertFalse(panel.preferences.isHidden())
+        self.assertTrue(panel.guide.isHidden())
+        for theme in (1, 2):
+            with self.subTest(appearance=ui.APPEARANCES[theme]):
+                ui.apply_appearance(theme)
+                self.assert_settings_header_visible(panel)
+                for item in panel.themes + panel.outputs:
+                    self.assert_button_clickable(panel.contentView(), item)
+                self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), panel.note.frame()))
+                panel.tabs[1].performClick_(None)
+                self.assertTrue(panel.preferences.isHidden())
+                self.assertFalse(panel.guide.isHidden())
+                self.assertEqual(panel.tabs[1].accessibilityValue(), 1)
+                panel.page.scrollPoint_((0, panel.page.bounds().size.height))
+                bottom = panel.page.visibleRect()
+                self.assertGreater(bottom.origin.y, 0)
+                self.assertAlmostEqual(a.NSMaxY(bottom), panel.page.bounds().size.height)
+                self.assert_settings_header_visible(panel)
+                panel.tabs[0].performClick_(None)
+                self.assertFalse(panel.preferences.isHidden())
+                self.assertTrue(panel.guide.isHidden())
+                self.assertEqual(panel.tabs[0].accessibilityValue(), 1)
+
+    def test_appearance_and_sound_choices_are_remembered(self):
+        import preview_ui as ui
+
+        a = ui.A
+        app = a.NSApplication.sharedApplication()
+        self.addCleanup(app.setAppearance_, app.appearance())
+        stored = {}
+        with patch.object(ui.F, "NSUserDefaults") as defaults:
+            values = defaults.standardUserDefaults.return_value
+            values.stringForKey_.side_effect = stored.get
+            values.setObject_forKey_.side_effect = lambda value, key: stored.update({key: value})
+            panel = ui.SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
+                ((0, 0), (380, 600)), a.NSWindowStyleMaskTitled, a.NSBackingStoreBuffered, False)
+            panel.build(None)
+            self.assertEqual(ui.appearance_index(), 0)
+            self.assertEqual(ui.audio_output(), "Mute")
+            stored["BetterMirroringAudio"] = "Mac"
+            self.assertEqual(ui.audio_output(), "Mute")
+            for index in (1, 2, 0):
+                panel.themes[index].performClick_(None)
+                self.assertEqual(ui.appearance_index(), index)
+                if index:
+                    self.assertEqual(ui.dark(panel.effectiveAppearance()), index == 2)
+                else:
+                    self.assertIsNone(app.appearance())
+            self.assertEqual(ui.AUDIO_CHOICES, ("iPhone", "Mute"))
+            for index in (0, 1):
+                panel.outputs[index].performClick_(None)
+                self.assertEqual(ui.audio_output(), ui.AUDIO_CHOICES[index])
+                self.assertTrue(panel.outputs[index].primary)
+                self.assertEqual(sum(b.primary for b in panel.outputs), 1)
+
+    def test_whole_start_button_receives_mouse_clicks(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        app = preview.Preview.new()
+        app.make_window()
+        root = app.window.contentView()
+        button = app.welcome.start
+        for ended, error in ((False, None), (True, None), (True, "Unable to connect.")):
+            app.welcome.show(ended=ended, error=error)
+            with self.subTest(ended=ended, error=error):
+                self.assert_button_clickable(root, button)
+
+    def test_manual_start_stop_and_restart_without_a_radio(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        app = preview.Preview.new()
+        with patch("preview.Session") as factory:
+            app.make_window()
+            self.assertEqual(app.window.title(), "BetterMirroring")
+            self.assertIsNotNone(app.welcome.mark.image())
+            self.assertEqual(app.welcome.start.title(), "Start Session")
+            self.assertIsNone(app.timer)
+            app.act_(None)
+            app.existing_(None)
+            factory.assert_not_called()
+            self.assertIsNone(app.device)
+            first, second = Session(), Session()
+            first.name, first.pin = "BetterMirroring A111", "1234"
+            second.name, second.pin = "BetterMirroring B222", "5678"
+            first.worker, second.worker = MagicMock(), MagicMock()
+            factory.side_effect = [first, second]
+            app.startSession_(None)
+            self.addCleanup(app.idle)
+            app.startSession_(None)
+            factory.assert_called_once()
+            self.assertEqual(app.welcome.destination.stringValue(), first.name)
+            self.assertEqual(app.welcome.code.stringValue(), first.pin)
+            self.assertEqual(app.status.stringValue(), "Waiting for iPhone")
+            self.assertFalse(app.stop_button.isHidden())
+            self.assert_button_clickable(app.window.contentView(), app.settings_button)
+            self.assert_button_clickable(app.window.contentView(), app.stop_button)
+            self.assert_button_clickable(app.window.contentView(), app.details_button)
+            first.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
+            app.tick_(None)
+            self.assertFalse(app.welcome.isHidden())
+            self.assertTrue(app.welcome.card.isHidden())
+            self.assertFalse(app.canvas.isHidden())
+            self.assertEqual(app.canvas.frame(), app.welcome.frame())
+            device = app.device = MagicMock(error=None)
+            app.act_(None)
+            self.assertTrue(app.controls.valid())
+            app.stopSession_(None)
+            device.stop.assert_called_once()
+            self.assertIsNone(app.controls)
+            self.assertIsNone(app.canvas.image())
+            self.assertTrue(first.stopping)
+            self.assertFalse(app.welcome.start.isEnabled())
+            app.startSession_(None)
+            factory.assert_called_once()
+            first.worker.is_alive.return_value = False
+            app.tick_(None)
+            self.assertIsNone(app.timer)
+            self.assertIsNone(app.session)
+            self.assertEqual(app.welcome.code.stringValue(), "")
+            self.assertEqual(app.welcome.destination.stringValue(), "")
+            self.assertEqual(app.welcome.heading.stringValue(), "Preview ended")
+            self.assertEqual(app.welcome.start.title(), "Start Again")
+            self.assertTrue(app.welcome.start.isEnabled())
+            self.assertTrue(app.stop_button.isHidden())
+            app.startSession_(None)
+            self.assertEqual(app.welcome.destination.stringValue(), second.name)
+            self.assertEqual(app.welcome.code.stringValue(), second.pin)
+            self.assertEqual(app.window.title(), "BetterMirroring")
+            second.worker.is_alive.return_value = False
+            app.tick_(None)
+            self.assertIsNone(app.session)
+            self.assertEqual(app.welcome.start.title(), "Start Again")
+
+    def test_settings_contains_the_setup_graphics_without_starting_a_session(self):
+        import preview
+        from preview_ui import SetupPage
+
+        a = preview.A
+        a.NSApplication.sharedApplication()
+        page = SetupPage.alloc().initWithFrame_(((0, 0), (340, 1)))
+        page.build("BetterMirroring ABCD")
+        text = " ".join(v.stringValue() for v in page.subviews() if isinstance(v, a.NSTextField))
+        for item in ("Start Session", "Screen Mirroring", "Use Existing Connection",
+                     "Settings → Bluetooth", "Accessibility → Zoom", "1×", "Stop Session"):
+            self.assertIn(item, text)
+        images = [v.image() for v in page.subviews() if isinstance(v, a.NSImageView)]
+        self.assertEqual(len(images), 3)
+        self.assertTrue(all(image.isValid() for image in images))
+
+    def test_word_delete_requires_focused_canvas_and_enabled_control(self):
+        import preview
+
+        a = preview.A
+        a.NSApplication.sharedApplication()
+        event = a.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(
+            a.NSEventTypeKeyDown, (0, 0), a.NSEventModifierFlagOption, 0, 0, None,
+            "\x7f", "\x7f", False, 51)
+        canvas = MagicMock()
+        window = canvas.window.return_value
+        window.firstResponder.return_value = canvas
+        window.isKeyWindow.return_value = False
+        self.assertFalse(preview.Canvas.handle_edit(canvas, event))
+        window.isKeyWindow.return_value = True
+        window.firstResponder.return_value = None
+        self.assertFalse(preview.Canvas.handle_edit(canvas, event))
+        canvas.owner.controls.shortcut.assert_not_called()
+        window.firstResponder.return_value = canvas
+        self.assertTrue(preview.Canvas.handle_edit(canvas, event))
+        canvas.owner.controls.shortcut.assert_called_once_with("option+Backspace")
+        canvas.owner.controls = None
+        self.assertFalse(preview.Canvas.handle_edit(canvas, event))
+
+    def test_editing_shortcuts_and_local_app_shortcuts(self):
+        import preview
+        from reports import keys
+
+        option = preview.A.NSEventModifierFlagOption
+        cmd = preview.A.NSEventModifierFlagCommand
+        shift = preview.A.NSEventModifierFlagShift
+        ctrl = preview.A.NSEventModifierFlagControl
+        for code, text, flags, expected in [
+                (51, "\x7f", option, (4, 42)), (117, "", option, (4, 76)),
+                (51, "\x7f", cmd, (8, 42)), (123, "", option | shift, (6, 80)),
+                (124, "", cmd, (8, 79)), (125, "", shift, (2, 81)),
+                (126, "", cmd | shift, (10, 82)), (6, "Z", cmd | shift, (10, 29)),
+                (0, "a", cmd, (8, 4)), (8, "c", cmd, (8, 6)), (7, "x", cmd, (8, 27)),
+                (9, "v", cmd, (8, 25)), (6, "z", cmd, (8, 29)),
+                (12, "q", cmd, None), (13, "w", cmd, None), (51, "", ctrl | option, None),
+                (51, "", cmd | option, None), (51, "", cmd | shift, None),
+                (51, "", 0, None), (0, "a", option, None), (8, "c", ctrl, None)]:
+            with self.subTest(code=code, flags=flags):
+                event = MagicMock()
+                event.keyCode.return_value = code
+                event.modifierFlags.return_value = flags
+                event.charactersIgnoringModifiers.return_value = text
+                combo = preview.editing_shortcut(event)
+                if expected is None:
+                    self.assertIsNone(combo)
+                else:
+                    packets = keys(combo)
+                    self.assertEqual((packets[1][0], packets[1][2]), expected)
+                    self.assertEqual(packets[-1], IDLE)
+
+    def test_window_requires_explicit_control_and_clears_video(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        delegate = preview.Preview.new()
+        delegate.make_window()
+        delegate.session = Session()
+        delegate.session.worker = MagicMock()
+        delegate.last = delegate.last_state = delegate.displayed = None
+        delegate.notice = ""
+        delegate.until = 0
+        delegate.tick_(None)
+        self.assertIsNone(delegate.device)
+        self.assertIsNone(delegate.canvas.image())
+
+        screen = delegate.session.screen
+        screen.video(next(encode([Image.new("RGB", (498, 1080), "red")])))
+        delegate.tick_(None)
+        self.assertEqual(tuple(delegate.canvas.image().size()), (498, 1080))
+        self.assertIsNone(delegate.controls)
+        self.assertIn("View only", delegate.status.stringValue())
+        delegate.canvas.touch(None, "down")
+        self.assertIn("Pair for Control", delegate.notice)
+        device = delegate.device = MagicMock(error=None)
+        device.ready.return_value = True
+        delegate.tick_(None)
+        self.assertEqual(delegate.action.title(), "Enable Control")
+        delegate.canvas.touch(None, "down")
+        self.assertIn("Enable Control", delegate.notice)
+        self.assertIsNone(delegate.controls)
+        device.send.assert_not_called()
+        delegate.act_(None)
+        self.assertEqual(delegate.notice, "")
+        device.send.assert_not_called()
+        self.assertTrue(delegate.controls.valid())
+        delegate.controls.contact("down", (200, 350), (400, 700))
+        delegate.windowDidResignKey_(None)
+        device.send.assert_called_with(TOUCH, EMPTY)
+        screen.close()
+        delegate.tick_(None)
+        self.assertIsNone(delegate.canvas.image())
+        self.assertIsNone(delegate.controls)
+        device.stop.assert_called_once()
+
+    def test_service_and_encrypted_read(self):
+        from peripheral import hid_service, SECURE
+        service, values, inputs = hid_service()
+        self.assertEqual(len(service.UUID().data()), 16)
+        self.assertIn(MAP + TOUCH_MAP, values.values())
+        self.assertTrue(all(char.permissions() & SECURE for char in values))
+        self.assertEqual(bytes(inputs[TOUCH].descriptors()[0].value()), bytes([TOUCH, 1]))
+
+    def test_bluetooth_progress_requires_real_subscriptions(self):
+        from peripheral import CB, Peripheral, hid_service
+        with patch.object(CB, "CBPeripheralManager"):
+            device = Peripheral.new()
+            device.start()
+        device.service, device.values, device.inputs = hid_service()
+        self.assertIn("No keyboard or touch requests", device.progress())
+        request = MagicMock()
+        request.characteristic.return_value = next(
+            c for c, value in device.values.items() if value == MAP + TOUCH_MAP)
+        request.offset.return_value = 4096
+        device.peripheralManager_didReceiveReadRequest_(device.manager, request)
+        self.assertFalse(device.accessed)
+        request.offset.return_value = 0
+        device.peripheralManager_didReceiveReadRequest_(device.manager, request)
+        request.setValue_.assert_called_once_with(MAP + TOUCH_MAP)
+        self.assertIn("layout requested", device.progress())
+        central = MagicMock()
+        device.peripheralManager_central_didSubscribeToCharacteristic_(
+            device.manager, central, device.inputs[KEYBOARD])
+        self.assertIn("Waiting for touch", device.progress())
+        self.assertFalse(device.ready())
+        device.peripheralManager_central_didSubscribeToCharacteristic_(
+            device.manager, central, device.inputs[TOUCH])
+        self.assertTrue(device.ready())
+        self.assertIn("Keyboard and touch subscribed", device.progress())
+        device.manager.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def test_missing_mac_offers_a_choice_without_switching_automatically(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        delegate = preview.Preview.new()
+        delegate.make_window()
+        delegate.session = Session()
+        delegate.session.worker = MagicMock()
+        delegate.last = delegate.last_state = delegate.displayed = None
+        delegate.notice, delegate.until = "", 0
+        delegate.device = MagicMock(error=None, status="Waiting for iPhone…", kinds=set())
+        delegate.device.progress.return_value = "No input subscriptions yet."
+        delegate.device.ready.return_value = False
+        delegate.pairing_since = time.monotonic()
+        delegate.tick_(None)
+        self.assertTrue(delegate.missing.isHidden())
+        delegate.pairing_since -= 11
+        delegate.tick_(None)
+        self.assertFalse(delegate.missing.isHidden())
+        self.assertIn("Pairing stalled", delegate.missing.title())
+        self.assertEqual(delegate.status.stringValue(), "No Bluetooth input")
+        with patch.object(preview.A, "NSAlert") as alert:
+            delegate.missing_(None)
+            message, = alert.new.return_value.setInformativeText_.call_args.args
+            self.assertIn("No input subscriptions yet.", message)
+            self.assertIn("AssistiveTouch", message)
+            (_, choose) = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            choose(preview.A.NSAlertSecondButtonReturn)
+        self.assertIsNone(delegate.device)
+        delegate.session.worker.join.assert_not_called()
+
+    def test_recovery_only_restarts_pending_bluetooth_and_keeps_video(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        delegate = preview.Preview.new()
+        delegate.make_window()
+        session = delegate.session = Session()
+        session.worker = MagicMock()
+        delegate.last = delegate.last_state = delegate.displayed = None
+        delegate.notice, delegate.until = "", 0
+        device = delegate.device = MagicMock(error=None, status="Waiting for iPhone…", kinds=set())
+        device.ready.return_value = False
+        delegate.pairing_since = time.monotonic()
+        session.screen.video(next(encode([Image.new("RGB", (240, 360), "black")])))
+        delegate.tick_(None)
+        self.assertIn(delegate.mac_name, delegate.hint.stringValue())
+        delegate.pairing_since -= 11
+        delegate.tick_(None)
+        self.assertIn("No Bluetooth input", delegate.status.stringValue())
+        self.assertIsNone(delegate.controls)
+        delegate.canvas.touch(None, "down")
+        delegate.tick_(None)
+        self.assertIn("Tap not sent", delegate.hint.stringValue())
+        self.assertFalse(delegate.hint.isHidden())
+        event = MagicMock()
+        event.modifierFlags.return_value = 0
+        delegate.canvas.keyDown_(event)
+        self.assertIn("Key not sent", delegate.notice)
+        device.send.assert_not_called()
+        delegate.until = 0
+        delegate.tick_(None)
+        self.assertFalse(delegate.missing.isHidden())
+        image = delegate.canvas.image()
+        with patch.object(preview.A, "NSAlert") as alert, patch.object(preview, "Peripheral") as ble:
+            delegate.missing_(None)
+            _, choose = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            choose(preview.A.NSAlertFirstButtonReturn + 3)
+            device.stop.assert_called_once()
+            ble.new.return_value.start.assert_called_once()
+            delegate.missing_(None)
+            _, choose = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            delegate.device.ready.return_value = True
+            choose(preview.A.NSAlertFirstButtonReturn + 3)
+            ble.new.return_value.stop.assert_not_called()
+        self.assertIs(delegate.session, session)
+        self.assertIs(delegate.canvas.image(), image)
+        self.assertIsNone(delegate.controls)
+        session.worker.join.assert_not_called()
+
+    def test_publish_hid_before_advertising_short_name(self):
+        from peripheral import CB, Peripheral
+        device = Peripheral.new()
+        manager = MagicMock()
+        manager.state.return_value = CB.CBManagerStatePoweredOn
+        device.peripheralManagerDidUpdateState_(manager)
+        manager.addService_.assert_called_once_with(device.info)
+        device.peripheralManager_didAddService_error_(manager, device.info, None)
+        manager.addService_.assert_called_with(device.service)
+        manager.startAdvertising_.assert_not_called()
+        device.peripheralManager_didAddService_error_(manager, device.service, None)
+        advert = manager.startAdvertising_.call_args.args[0]
+        self.assertEqual(advert[CB.CBAdvertisementDataLocalNameKey], "PH Keys")
+        self.assertEqual(len(advert[CB.CBAdvertisementDataServiceUUIDsKey][0].data()), 2)
+
+    def test_backpressure_and_other_subscriber(self):
+        from peripheral import CB, Peripheral, hid_service
+        device = Peripheral.new()
+        with patch.object(CB, "CBPeripheralManager"):
+            device.start()
+        device.service, device.values, device.inputs = hid_service()
+        manager = device.manager
+        update = manager.updateValue_forCharacteristic_onSubscribedCentrals_
+        update.side_effect = [False, True, True]
+        central = MagicMock()
+        for kind in (TOUCH, KEYBOARD):
+            device.peripheralManager_central_didSubscribeToCharacteristic_(
+                manager, central, device.inputs[kind])
+        device.send(KEYBOARD, key_report("a"))
+        device.send(KEYBOARD, IDLE)
+        self.assertEqual(len(device.pending), 2)
+        self.assertEqual(device.sent, {TOUCH: 0, KEYBOARD: 0})
+        device.peripheralManagerIsReadyToUpdateSubscribers_(manager)
+        self.assertFalse(device.pending)
+        update.assert_called_with(IDLE, device.inputs[KEYBOARD], [central])
+        update.side_effect = [True]
+        device.send(TOUCH, EMPTY)
+        self.assertEqual(device.sent, {TOUCH: 1, KEYBOARD: 2})
+        device.peripheralManager_central_didSubscribeToCharacteristic_(
+            manager, MagicMock(), device.inputs[TOUCH])
+        self.assertFalse(device.ready())
+        self.assertIn("Multiple", device.error)

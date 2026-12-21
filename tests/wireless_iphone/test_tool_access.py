@@ -15,8 +15,8 @@ from airplay import Screen
 from gestures import position
 from phone_ops import Phone
 from reports import KEYBOARD, IDLE, connected, key_report
-from test_reports import FakeDevice
 from tool_access import Access
+from .test_reports import FakeDevice
 
 
 class ToolTest(unittest.IsolatedAsyncioTestCase):

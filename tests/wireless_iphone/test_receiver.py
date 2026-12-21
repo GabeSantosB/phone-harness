@@ -17,7 +17,7 @@ from digitizer import TOUCH, EMPTY
 from navigation import launch, open_search, send
 from receiver import session
 from reports import IDLE, KEYBOARD, POINTER, key_report, keys, strokes
-from test_reports import FakeDevice
+from .test_reports import FakeDevice
 
 
 class ReceiverTests(unittest.IsolatedAsyncioTestCase):

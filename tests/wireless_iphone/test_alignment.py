@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 from airplay import Screen
 from gestures import Pointer, _background, _locate, position
 from reports import POINTER
-from test_reports import FakeDevice
+from .test_reports import FakeDevice
 
 
 def scene(*points):

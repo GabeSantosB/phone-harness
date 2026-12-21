@@ -10,7 +10,7 @@ from airplay import Screen
 from digitizer import TOUCH, TOUCH_MAP, EMPTY, Touch, coordinates
 from phone_ops import Phone
 from reports import MAP
-from test_reports import FakeDevice
+from .test_reports import FakeDevice
 
 
 class Digitizer(unittest.IsolatedAsyncioTestCase):

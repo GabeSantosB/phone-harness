@@ -6,7 +6,29 @@ Use a trusted Wi-Fi network. Use the same iPhone for both connections.
 While connected, programs running as your Windows user can read the screen
 and send input. The control endpoint listens only on this PC.
 
-## Connect
+## Live preview in Chrome
+
+For a single phone-sized window on Windows, install Google Chrome and run
+
+    phone-harness iphone preview
+
+Use this command on its own. Stop any other local receiver first. The preview
+uses the same receiver dependencies as `iphone start` and keeps the phone
+out of CLI and agent sessions.
+
+1. On the same trusted Wi-Fi, open Control Center on your unlocked iPhone.
+   Tap **Screen Mirroring** and select **Phone Harness** with the PC name.
+   If prompted, click **Show AirPlay code** in the window.
+2. For control, connect that same iPhone to the PC in **Settings > Bluetooth**.
+   Confirm matching codes if asked. Keep it upright with **Settings >
+   Accessibility > Zoom** on at 1×.
+3. Click the picture and choose **Enable control**. Click to tap, drag to
+   swipe, or select a text field and type using a US English keyboard.
+   Press Esc or switch windows to release control. Click again to re-enable.
+
+Each session lasts up to ten minutes. Close the window to stop the receiver.
+
+## Connect for CLI use
 
 Run `phone-harness doctor ios` in Windows PowerShell. If the iPhone is
 connected, skip to **Use Phone Harness**. Otherwise check the Windows OCR

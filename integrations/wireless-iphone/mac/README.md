@@ -30,31 +30,16 @@ Choose **Audio** before starting a session. The app remembers both settings.
 An appearance change takes effect immediately. Audio changes apply to the
 next session because the iPhone chooses its audio route when it connects.
 
-| Output | Behavior |
-|---|---|
-| **Mute** (default) | The built-in receiver accepts and discards audio. The iPhone may also be silent. |
-| **Mac** (experimental) | A separate [UxPlay](https://github.com/FDH2/UxPlay) process receives AirPlay and plays audio through the Mac's current output. Video arrives in the same BetterMirroring window through a private pipe. |
-| **iPhone** (experimental) | The receiver requests screen mirroring without audio. iOS decides where sound plays. [Some iOS versions disconnect after about a minute](https://github.com/FDH2/UxPlay/issues/303). If that happens, choose Mac or Mute and start again. |
+Both settings use the same built-in AirPlay receiver, code, video decoder
+and Bluetooth controls. No extra software is required.
 
-**For Mac playback**, install [UxPlay with its macOS dependencies](https://github.com/FDH2/UxPlay#readme)
-separately. The app build does not include UxPlay. Use version 1.73.7 with
-GStreamer, including the good, bad and libav plugins. The app looks for
-`uxplay` in `~/Library/Application Support/BetterMirroring/Audio/bin`,
-`/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`. A standard
-system installation can be checked with
-
-```sh
-uxplay -v
-for plugin in osxaudiosink avdec_aac h264parse rtph264pay rtph264depay gdppay filesink; do
-    gst-inspect-1.0 "$plugin" >/dev/null || break
-done
-```
-
-Allow local network access for the receiver if prompted. Mac mode uses its
-own temporary PIN configuration, ignores personal UxPlay startup options
-and stops the helper when you end the session. It does not change system
-volume or save audio or video. If Mac mode fails to start, select **Mute**
-to use the built-in receiver.
+- **Mute** (default) accepts and discards real-time audio so video apps
+  can keep playing. The iPhone may be silent while mirroring.
+- **iPhone** (experimental) asks iOS to keep sound on the phone by advertising
+  video-only mirroring. The phone chooses the output. Try a few videos and
+  keep mirroring for over a minute. [Some iOS versions stop video-only
+  mirroring after about one minute](https://github.com/FDH2/UxPlay/issues/303).
+  If this happens, choose **Mute** and click **Start Again**.
 
 ## Set up your iPhone
 

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from pylibairplay.features import Feature
 from pylibairplay.rtsp.server import Request, Response
 from mac.stream import PreviewReceiver
 
@@ -30,6 +31,20 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"Content-Length: {len(body)}".encode(), head)
         self.assertIn(b"CSeq: 4", head)
         return plistlib.loads(body)["streams"]
+
+    async def test_phone_audio_only_changes_audio_support_in_discovery_and_info(self):
+        default = self.receiver.info_plist()
+        self.assertTrue(default["features"] & Feature.AUDIO)
+        self.receiver.phone_audio = True
+        requested = self.receiver.info_plist()
+        self.assertEqual(requested["features"], default["features"] & ~int(Feature.AUDIO))
+        self.assertEqual(requested["pk"], default["pk"])
+        with patch("mac.stream.Announcement") as advert:
+            advert.return_value.start = AsyncMock()
+            advert.return_value.stop = AsyncMock()
+            await self.receiver._publish()
+            self.assertEqual(advert.call_args.args[0].features, requested["features"])
+            await self.receiver.close()
 
     async def test_real_udp_ports_for_audio_and_repeated_setups(self):
         original = [{"type": 110, "dataPort": 1234}, {"type": 96, "dataPort": 0}]

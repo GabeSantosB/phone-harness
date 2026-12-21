@@ -91,7 +91,7 @@ receives AirPlay video on macOS and offers optional Bluetooth control. It runs i
 **Stop Session** turns off the receiver and control. The Mac window stays open without a countdown.
 Click **Start Again** for a new receiver. **Settings** (⌘,) has the illustrated guide,
 System, Light and Dark appearances, and [audio options](integrations/wireless-iphone/mac/README.md#appearance-and-audio).
-Audio starts muted. Mac playback requires a separate UxPlay installation.
+Audio starts muted. Choose **iPhone** before starting a session to try keeping sound on the phone.
 
 </details>
 

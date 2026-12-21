@@ -19,15 +19,18 @@ from .test_airplay import encode
 
 
 class InputTests(unittest.TestCase):
-    def test_mac_sound_uses_one_helper_instead_of_two_receivers(self):
+    def test_every_sound_choice_keeps_the_original_receiver_and_code(self):
         import asyncio
 
-        session = Session(audio_output="Mac")
-        with patch("session.play_on_mac") as play, patch("session.serve") as serve:
-            asyncio.run(session.receive())
-            play.assert_awaited_once_with(session.screen, session.name, session.listening)
-            serve.assert_not_called()
-        self.assertRegex(session.name, r"^BetterMirroring [0-9A-F]{4}$")
+        for choice in ("iPhone", "Mute", "Mac"):  # Includes a previously saved Mac preference.
+            session = Session(audio_output=choice)
+            with self.subTest(choice=choice), patch("session.serve") as serve, patch("session.PreviewReceiver") as rx:
+                asyncio.run(session.receive())
+                serve.assert_awaited_once_with(session.screen, session.listening, name=session.name,
+                                               port=0, receiver_factory=session.make_receiver, session_timeout=None)
+                session.make_receiver(name=session.name, pin="1234")
+                rx.assert_called_once_with(name=session.name, pin="1234", phone_audio=choice == "iPhone")
+                self.assertRegex(session.name, r"^BetterMirroring [0-9A-F]{4}$")
 
     def test_session_has_no_limit_and_can_stop_during_startup(self):
         import asyncio
@@ -150,6 +153,8 @@ class MacTests(unittest.TestCase):
             panel.build(None)
             self.assertEqual(ui.appearance_index(), 0)
             self.assertEqual(ui.audio_output(), "Mute")
+            stored["BetterMirroringAudio"] = "Mac"
+            self.assertEqual(ui.audio_output(), "Mute")
             for index in (1, 2, 0):
                 panel.themes[index].performClick_(None)
                 self.assertEqual(ui.appearance_index(), index)
@@ -157,6 +162,8 @@ class MacTests(unittest.TestCase):
                     self.assertEqual(ui.dark(panel.effectiveAppearance()), index == 2)
                 else:
                     self.assertIsNone(app.appearance())
+            self.assertEqual(ui.AUDIO_CHOICES, ("iPhone", "Mute"))
+            for index in (0, 1):
                 panel.outputs[index].performClick_(None)
                 self.assertEqual(ui.audio_output(), ui.AUDIO_CHOICES[index])
                 self.assertTrue(panel.outputs[index].primary)

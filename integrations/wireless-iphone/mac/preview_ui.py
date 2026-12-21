@@ -6,9 +6,8 @@ import AppKit as A
 import Foundation as F
 import objc
 
-from mac_audio import AUDIO_CHOICES, player
 
-
+AUDIO_CHOICES = ("iPhone", "Mute")
 APPEARANCES = ("System", "Light", "Dark")
 NATIVE_THEMES = (None, A.NSAppearanceNameAqua, A.NSAppearanceNameDarkAqua)
 
@@ -290,9 +289,10 @@ class SettingsSheet(A.NSPanel):
         caption.setAlignment_(A.NSTextAlignmentLeft)
         caption.setFrame_(((20, y + 3), (106, 23)))
         buttons = []
+        width = 228 / len(items)
         for i, name in enumerate(items):
             item = session_button(view, name, self, action)
-            item.setFrame_(((132 + 76 * i, y), (76, 30)))
+            item.setFrame_(((132 + width * i, y), (width, 30)))
             item.setTag_(i)
             buttons.append(item)
         self.select(buttons, current)
@@ -347,15 +347,10 @@ class SettingsSheet(A.NSPanel):
 
     @objc.python_method
     def audio_note(self):
-        choice = audio_output()
-        if choice == "Mac" and not player():
-            message = "Mac playback requires UxPlay and GStreamer. Install them or choose iPhone or Mute."
-        elif choice == "Mac":
-            message = "Next session uses the Mac’s sound output through UxPlay. Playback is experimental."
-        elif choice == "iPhone":
-            message = "Next session requests sound on iPhone. Some iOS versions may stop mirroring after a minute."
+        if audio_output() == "iPhone":
+            message = "Keep sound on your iPhone next session. If mirroring stops after a minute, try Mute."
         else:
-            message = "Next session mirrors video without sound. This also silences the iPhone while mirroring."
+            message = "Mirror without sound next session. Choose iPhone to try keeping sound on your phone."
         self.note.setStringValue_(message)
 
     def changeAppearance_(self, sender):

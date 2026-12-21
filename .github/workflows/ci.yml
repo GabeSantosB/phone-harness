@@ -54,8 +54,11 @@ jobs:
       - name: unit tests (fake cloud API, fake adb)
         if: runner.os != 'Windows'     # the fake adb is a shell script
         run: python -m unittest discover tests
-      - name: iPhone is refused with a clear message off macOS
-        if: runner.os != 'macOS'
+      - name: Windows selects the personal iPhone receiver without starting it
+        if: runner.os == 'Windows'
+        run: python -m unittest discover -s tests -p test_iphone_routing.py
+      - name: iPhone is refused with a clear message on Linux
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           python -c "

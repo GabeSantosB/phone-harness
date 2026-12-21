@@ -27,7 +27,7 @@ Enable Claude Code, Codex, or any agent to use your real phone. The agent can
 scroll, tap, type, and read your phone with no jailbreak, no Xcode, and nothing
 installed on the phone.
 
-> **iPhone** through the Mac's iPhone Mirroring window <br/>
+> **iPhone** through the Mac's iPhone Mirroring window or the Windows receiver (experimental) <br/>
 > **Android** over adb from macOS, Linux or Windows <br/>
 > **Phone Harness Cloud** phone: an Android over adb, or an iPhone over HTTPS
 
@@ -63,7 +63,8 @@ The agent installs the CLI, asks which phone to use, and walks you through the s
 
 | Phone | Needs |
 | --- | --- |
-| **iPhone** | macOS 15+, iPhone Mirroring paired to an iOS 18+ iPhone, Accessibility and Screen Recording permission |
+| **iPhone on Mac** | macOS 15+, iPhone Mirroring paired to an iOS 18+ iPhone, Accessibility and Screen Recording permission |
+| **iPhone on Windows** (experimental) | Bluetooth LE peripheral support, Screen Mirroring on the same trusted Wi-Fi, Windows OCR and Accessibility Zoom on at 1× |
 | **Android** | adb and USB debugging, on macOS, Linux or Windows |
 | **Cloud Android / iPhone** | [Phone Harness Cloud](https://phone-harness.com/dashboard?utm_source=github&utm_medium=readme&utm_campaign=setup-table) account; cloud Android also needs adb |
 
@@ -153,7 +154,8 @@ for line in watch.stdout:               # one new message a line, as it arrives
 
 Every phone sits behind the same helpers, so a script written for one runs on the others.
 
-- **iPhone:** captures the iPhone Mirroring window, reads it with Apple's Vision OCR, and sends taps, swipes and typing as input events.
+- **iPhone on Mac:** captures the iPhone Mirroring window, reads it with Apple's Vision OCR, and sends taps, swipes and typing as input events.
+- **iPhone on Windows:** reads Screen Mirroring with Windows OCR and sends touch and keyboard input over Bluetooth. The same `ios` choice selects the receiver automatically.
 - **Android:** adb for screenshots and input, the accessibility tree for text. USB or Wi-Fi.
 - **Cloud Android:** the same as Android, over adb to a hosted phone.
 - **Cloud iPhone:** ops over HTTPS.

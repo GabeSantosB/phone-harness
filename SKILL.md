@@ -1,6 +1,6 @@
 ---
 name: phone-harness
-description: "Control the user's phone - an iPhone through the Mac's iPhone Mirroring window, an Android over adb, a rented cloud Android, or a cloud iPhone over HTTPS: open apps, tap, type, swipe, read the screen."
+description: "Control the user's phone - a personal iPhone on macOS or Windows, an Android over adb, or a cloud phone. Open apps, tap, type, swipe and read the screen."
 ---
 
 # phone-harness
@@ -24,6 +24,7 @@ no hardware and is always the fallback.
 | Mode | Needs |
 | --- | --- |
 | Personal iPhone | macOS 15+, iPhone Mirroring paired to an iOS 18+ iPhone, Accessibility + Screen Recording for the app that runs Python |
+| Personal iPhone on Windows (experimental) | Windows OCR, Bluetooth LE peripheral support, Screen Mirroring on trusted Wi-Fi and Accessibility Zoom on at 1x |
 | Android on the desk | macOS, Linux or Windows; adb; USB debugging (or Wireless debugging, Android 11+) |
 | Cloud iPhone | HTTPS to phone-harness.com hosts; a signed-in account. No adb, any OS |
 | Cloud Android | the cloud iPhone list, plus adb and outbound TCP to the phone's adb port |
@@ -82,10 +83,11 @@ no hardware and is always the fallback.
 | **Cloud iPhone** - a second iPhone hosted by Phone Harness Cloud, not the one in the user's pocket; an iOS entry in the account catalog | `phone-harness cloud start` with its id, label, or `ios` when that is the only one | server-side OCR (`source: "pixels"`), from any OS | ops over HTTPS | Working method, then **Cloud iPhone** |
 | **Android on the desk** - USB or paired Wi-Fi | the harness finds it | accessibility tree (exact), Vision OCR fallback on a Mac | adb `input` | Working method, then **Android** |
 | **Personal iPhone** - the user's own phone, through the Mac's iPhone Mirroring window | the harness opens Mirroring and presses Connect; the user locks the phone | screenshots + Vision OCR | HID-level CGEvents into the window | Working method, then **iPhone** |
+| **Personal iPhone on Windows** | `phone-harness iphone start`, user pairs and starts Screen Mirroring with the phone unlocked | mirrored frames + Windows OCR | Bluetooth keyboard and touch | Working method, then **Windows iPhone** |
 
 **"My phone" means the personal one.** The personal iPhone and the cloud
 iPhone are two different devices with different apps and logins: the first is
-in the user's pocket and mirrored onto the Mac, the second lives in a data
+in the user's pocket and mirrored locally, the second lives in a data
 centre and is reached over HTTPS. When the user says "my phone", "my iPhone",
 or names an app they use, drive the personal iPhone. Use a cloud phone only
 when the user names it ("the cloud phone", `cloud start`) or the task is
@@ -178,7 +180,7 @@ PY
   password or a 2FA code; on a cloud phone, hand the controls over instead
   (`phone-harness cloud open`, below).
 - **The harness reconnects what it can; the rest is the user's.** On a
-  personal iPhone, start the task with `ensure_device()`: it opens iPhone
+  personal iPhone on Mac, start the task with `ensure_device()`: it opens iPhone
   Mirroring if it is closed, presses the window's Connect once, and brings
   the window to the front so the user can watch. Pairing, unlocking, tapping Allow,
   locking an iPhone that says "iPhone in Use" or "Timed Out", approving a
@@ -710,6 +712,24 @@ PY
   be reached, the error says the primary is unreachable. Do not expect the
   harness to connect some other paired or mDNS phone instead. When no
   primary is configured, a USB phone that is plugged in is still used.
+
+## Windows iPhone
+
+For a personal iPhone, use `ios` on both Windows and Mac. Use
+`PHONE_HARNESS_PLATFORM=ios` for personal commands if a cloud phone is
+attached or a different platform is the default. Run the CLI in Windows.
+
+1. Check `phone-harness doctor ios`. Reuse a ready session. If the receiver
+   is offline, check the Bluetooth and OCR results before starting it.
+2. Tell the user that other programs running as their Windows user can see
+   and control the phone during the session. Run `phone-harness iphone start`
+   in a separate process and keep it running. It stops after ten minutes.
+3. Ask them to connect Bluetooth to the named PC and select the receiver
+   under Screen Mirroring on the same trusted Wi-Fi. Keep the iPhone
+   upright, unlocked and Accessibility Zoom on at 1x for touch.
+4. When ready, verify with `phone-harness doctor ios`, then `ensure_device()`
+   and `screen()`. Use coordinates from the mirrored image. Use a US English
+   keyboard layout. Stop with Ctrl+C or Stop Mirroring.
 
 ## iPhone (iPhone Mirroring)
 

@@ -361,10 +361,18 @@ def _build_parser():
     # Hidden alias of `doctor`. Help stays on the `doctor` subcommand.
     parser.add_argument("--doctor", nargs="?", const="", default=None, metavar="PLATFORM",
                         help=argparse.SUPPRESS)
+    commands = "doctor,skill,config,update,cloud,android"
+    if sys.platform == "win32":
+        commands += ",iphone"
     sub = parser.add_subparsers(
         dest="command", required=False,
-        metavar="{doctor,skill,config,update,cloud,android}",
+        metavar="{" + commands + "}",
     )
+
+    if sys.platform == "win32":
+        iphone = sub.add_parser("iphone", help="iphone start connects a personal iPhone on Windows")
+        iphone.add_argument("action", choices=["start"],
+                            help="start a ten-minute Bluetooth and Screen Mirroring session")
 
     doctor = sub.add_parser(
         "doctor",
@@ -496,6 +504,9 @@ def _run(args):
     ns = parser.parse_args(args)
     if ns.session:
         os.environ["PHONE_HARNESS_SESSION"] = ns.session
+    if ns.command == "iphone":
+        from .wireless import run_receiver
+        sys.exit(run_receiver(ns.action))
     if ns.command == "doctor" or (ns.command is None and ns.doctor is not None):
         if ns.command == "doctor":
             _reject_dashed(subs["doctor"], ns.extra)

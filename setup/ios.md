@@ -1,5 +1,7 @@
 # Personal iPhone (iPhone Mirroring)
 
+On Windows, use the [Windows receiver guide](../integrations/wireless-iphone/README.md).
+
 Drives the user's own iPhone through the Mac's iPhone Mirroring window.
 
 ## Needs

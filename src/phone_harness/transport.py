@@ -152,10 +152,18 @@ class Backend:
         return [op for op in OP_NAMES if self.supports(op)]
 
 
+def local_platform(platform):
+    """Resolve a personal phone only after cloud and explicit choices are settled."""
+    platform = platform.lower()
+    if sys.platform == "win32" and platform in ("ios", "iphone"):
+        return "wireless"
+    return platform
+
+
 def connect(platform=None, **kw):
     """Build a backend. Explicit argument, else PHONE_HARNESS_PLATFORM, else
     `platform` in the config file (`phone-harness config set platform …`),
-    else ios.
+    else the OS default (iOS on Mac, Android elsewhere).
 
     Returns an object rather than installing a module global, so a script can
     hold two devices at once instead of being limited to one per process.
@@ -187,9 +195,13 @@ def connect(platform=None, **kw):
                     if lost.get("sid") not in cloud._reported_dead:
                         cloud.report_ended(lost)
                     raise cloud.CloudPhoneError(cloud.ended_message(lost))
-    platform = platform.lower()
+    platform = local_platform(platform)
+    if platform == "wireless":
+        return importlib.import_module(".wireless", __package__).Wireless(**kw)
     if platform in ("ios", "iphone", "ipad"):
         if sys.platform != "darwin":
+            if sys.platform == "win32":
+                raise RuntimeError("The Windows receiver supports iPhone, not iPad.")
             raise RuntimeError("iPhone control needs macOS (it drives the iPhone Mirroring app); "
                                "on this machine use Android: PHONE_HARNESS_PLATFORM=android "
                                "or `phone-harness config set platform android`")

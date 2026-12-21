@@ -1,0 +1,105 @@
+"""Personal iPhone routing, with no hardware, network or desktop access."""
+import contextlib
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from phone_harness import admin, cloud, config, run, transport, wireless
+from phone_harness.remote import Remote
+
+
+class PersonalPhone(unittest.TestCase):
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        home = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(patch.dict(os.environ, PHONE_HARNESS_HOME=home, LOCALAPPDATA=home))
+        os.environ.pop("PHONE_HARNESS_PLATFORM", None)
+        self.attached = stack.enter_context(patch.object(cloud, "attached", return_value=None))
+        stack.enter_context(patch.object(cloud, "lost", return_value=None))
+
+    def test_same_iphone_choice_selects_only_the_host_backend(self):
+        config.set("platform", "ios")
+        for os_name, module, cls in (("darwin", ".ios", "IPhone"),
+                                     ("win32", ".wireless", "Wireless")):
+            for choice in (None, "ios", "iPhone"):
+                with self.subTest(host=os_name, choice=choice), patch.object(sys, "platform", os_name), \
+                        patch.object(transport.importlib, "import_module") as load:
+                    phone = transport.connect(choice)
+                    load.assert_called_once_with(module, "phone_harness")
+                    self.assertIs(phone, getattr(load.return_value, cls).return_value)
+
+    @patch.object(sys, "platform", "win32")
+    def test_active_cloud_keeps_precedence_unless_personal_is_explicit(self):
+        config.set("platform", "ios")
+        self.attached.return_value = {"link": {"kind": "control", "url": "https://example.invalid",
+                                               "token": "test"}}
+        self.assertIs(type(transport.connect()), Remote)
+        with patch.object(wireless, "Wireless") as local:
+            self.assertIs(transport.connect("ios"), local.return_value)
+            os.environ["PHONE_HARNESS_PLATFORM"] = "ios"
+            self.assertIs(transport.connect(), local.return_value)
+
+    @patch.object(sys, "platform", "win32")
+    def test_windows_android_and_expired_cloud_do_not_switch_to_iphone(self):
+        with patch.object(transport.importlib, "import_module") as load:
+            config.set("platform", "android")
+            self.assertIs(transport.connect(), load.return_value.Android.return_value)
+            load.assert_called_once_with(".android", "phone_harness")
+        config.set("platform", "ios")
+        with patch.object(cloud, "lost", return_value={"sid": "ended"}), \
+                patch.object(cloud, "report_ended"), patch.object(cloud, "ended_message", return_value="ended"):
+            with self.assertRaisesRegex(cloud.CloudPhoneError, "ended"):
+                transport.connect()
+
+    @patch.object(sys, "platform", "win32")
+    def test_disconnected_iphone_gives_installed_command_without_starting(self):
+        with patch.object(wireless, "run_receiver", return_value=0) as receiver:
+            with self.assertRaisesRegex(RuntimeError, "phone-harness iphone start"):
+                transport.connect("ios")
+            receiver.assert_not_called()
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(admin.run_doctor("ios"), 1)
+            receiver.assert_called_once_with("doctor")
+
+    @patch.object(sys, "platform", "win32")
+    def test_bad_windows_override_never_requests_mac_permissions(self):
+        os.environ["PHONE_HARNESS_PLATFORM"] = ""
+        with patch.object(admin, "_doctor_ios") as mac, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(admin.run_doctor(), 1)
+            mac.assert_not_called()
+
+    @patch.object(sys, "platform", "win32")
+    def test_windows_start_runs_receiver_with_touch_in_separate_environment(self):
+        with patch.object(wireless.shutil, "which", return_value="uv"), \
+                patch.object(wireless.subprocess, "run") as launch:
+            launch.return_value.returncode = 0
+            with self.assertRaises(SystemExit) as result:
+                run._run(["iphone", "start"])
+            self.assertEqual(result.exception.code, 0)
+            command, = launch.call_args.args
+            self.assertEqual(command[:6], ["uv", "run", "--no-project", "--python", "3.12", "--script"])
+            self.assertTrue(Path(command[6]).is_file())
+            self.assertEqual(command[7:], ["start", "--touch"])
+
+    @patch.object(sys, "platform", "darwin")
+    def test_mac_diagnostics_stay_on_mirroring(self):
+        with patch.object(admin, "_doctor_ios") as mac, patch.object(wireless, "doctor") as win, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(admin.run_doctor("ios"), 0)
+            mac.assert_called_once_with()
+            win.assert_not_called()
+
+    def test_receiver_command_is_windows_only(self):
+        for host in ("darwin", "linux"):
+            with self.subTest(host=host), patch.object(sys, "platform", host):
+                parser, _ = run._build_parser()
+                self.assertNotIn("iphone start", parser.format_help())
+        with patch.object(sys, "platform", "linux"), self.assertRaises(RuntimeError):
+            transport.connect("ios")

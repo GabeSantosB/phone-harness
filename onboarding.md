@@ -11,8 +11,9 @@ Check what this machine has: the OS, whether you can run and install
 commands, network access, and any phone (`phone-harness doctor`). Then tell
 the user in a sentence or two what you can drive from here, for example "This
 is a Linux box with no phone attached, so I can use a cloud iPhone or Android."
-iPhone Mirroring needs a Mac; without a Mac or a phone, the cloud (step 6) is
-the setup. If you cannot install anything, use the API:
+For a personal iPhone, use step 2 on macOS or Windows. On a Windows PC,
+run the CLI in Windows, outside WSL. Without a compatible local
+phone, offer the cloud (step 6). If you cannot install anything, use the API:
 https://github.com/phone-harness/phone-harness/blob/main/setup/api.md
 
 ## 1. One question
@@ -24,7 +25,30 @@ cloud: for them, step 6 is the setup and the demo runs there.
 
 ## 2. iPhone
 
-Works through the macOS iPhone Mirroring app. Two things only the user can do:
+Use `ios` for a personal iPhone on either OS. The CLI selects the connection.
+
+**Windows (experimental):** Run `phone-harness doctor ios`. If it reports a
+connected phone, skip to item 4 below. Otherwise check the Bluetooth and OCR
+results. If either check fails, follow the Windows steps in install.md.
+
+1. Before starting, tell the user that programs running as their Windows
+   user can see and control their iPhone during the ten-minute session.
+   Use the same trusted Wi-Fi network for both devices.
+2. Run `phone-harness iphone start` in a separate process and keep it running.
+   Give the user the PC and receiver names it prints.
+3. Ask the user to connect to the PC in Settings > Bluetooth, then select
+   **Phone Harness** with the PC name in Control Center > Screen Mirroring.
+   Ask them to confirm matching codes or enter the displayed code only if prompted.
+   Keep the iPhone unlocked and upright. For taps and drags, Accessibility >
+   Zoom must be on at 1×. If the view enlarges, double-tap with three fingers.
+4. Once connected, if the user chose this as the default, run
+   `phone-harness config set platform ios`.
+   Set `PHONE_HARNESS_PLATFORM=ios` for the personal iPhone commands in steps
+   4 and 5 only, so an attached cloud session cannot divert them. If you
+   started the receiver, stop it after the demo with Ctrl+C or have the
+   user stop Screen Mirroring.
+
+**Mac:** Works through the macOS iPhone Mirroring app. Two things only the user can do:
 
 - Pair iPhone Mirroring with the phone once (open the app; the pairing prompts
   need the physical phone).

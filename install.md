@@ -3,7 +3,7 @@
 phone-harness drives a real phone. First-run flow for agents:
 https://github.com/phone-harness/phone-harness/blob/main/onboarding.md.
 Day-to-day usage is `phone-harness skill`. It works with an **iPhone**
-through the macOS iPhone Mirroring app, an **Android** over adb (USB or
+through macOS iPhone Mirroring or the Windows receiver, an **Android** over adb (USB or
 Wi‑Fi), or a phone from Phone Harness Cloud — an Android over adb, or an
 iPhone the helpers drive over HTTPS (`phone-harness cloud start` with that
 phone's name from `cloud ls`). Same helpers either way; you choose a
@@ -16,6 +16,7 @@ the helper names and signatures are in the skill (`SKILL.md`, printed by
 | Mode | Needs | Detail |
 | --- | --- | --- |
 | Personal iPhone | macOS 15+, paired iPhone Mirroring (iOS 18+), Accessibility + Screen Recording for the app that runs Python | [setup/ios.md](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md) |
+| Personal iPhone on Windows (experimental) | Bluetooth LE peripheral support, Windows OCR, Screen Mirroring, Accessibility Zoom on at 1× | [Windows setup](https://github.com/phone-harness/phone-harness/blob/main/integrations/wireless-iphone/README.md) |
 | Android on the desk | macOS, Linux or Windows; adb; USB or Wireless debugging | [setup/android.md](https://github.com/phone-harness/phone-harness/blob/main/setup/android.md) |
 | Cloud iPhone | HTTPS only; a signed-in account | [setup/cloud.md](https://github.com/phone-harness/phone-harness/blob/main/setup/cloud.md) |
 | Cloud Android | HTTPS, adb, and outbound TCP to the phone's adb port | [setup/cloud.md](https://github.com/phone-harness/phone-harness/blob/main/setup/cloud.md) |
@@ -130,7 +131,14 @@ writing into the checkout.
 
 ## iPhone
 
-See [setup/ios.md](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md), then `phone-harness doctor ios`.
+Choose `ios` on either OS. Use `phone-harness config set platform ios` to make it the default.
+
+**Mac** — See [setup/ios.md](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md), then `phone-harness doctor ios`.
+
+**Windows** — Run `phone-harness doctor ios` from Windows. If the hardware checks pass
+and the phone is disconnected, follow the [Windows setup](https://github.com/phone-harness/phone-harness/blob/main/integrations/wireless-iphone/README.md).
+Use `phone-harness iphone start` once per session. The first run uses uv to
+install the receiver dependencies in a separate environment.
 
 ## Android
 
@@ -142,7 +150,7 @@ keeps one unlocked for a long task and `phone-harness android rest` ends it.
 
 Set up each as above; `phone-harness config set platform …` picks the default,
 `PHONE_HARNESS_PLATFORM=…` picks per call. The desk phones never interfere —
-the iPhone is driven through the mirroring window, the Android over adb. A
+the iPhone uses the local Mac or Windows connection, the Android uses adb. A
 cloud iPhone is a third path: HTTPS ops, covered in the skill.
 
 `phone-harness config set telemetry false` turns off usage telemetry, and so does
@@ -155,12 +163,15 @@ sign in to Phone Harness Cloud, it is linked to your account.
 `phone-harness doctor` walks the ladder in order and names the missing step. When a
 local check fails it also points at the cloud. Common ones:
 
-- **iPhone — capture is blank/black**: Screen Recording granted but the
+- **Windows iPhone** — If the receiver is missing, check that both devices
+  are on the same trusted Wi-Fi. Keep the receiver running. If taps fail,
+  check Bluetooth and leave the unlocked phone upright with Zoom on at 1×.
+- **Mac iPhone — capture is blank/black**: Screen Recording granted but the
   app that runs your commands wasn't restarted; or Mirroring shows an interstitial (iPhone in Use /
   Connect / Mac Locked) — clear it on the Mac, lock the iPhone if it says in use.
-- **iPhone — taps do nothing**: Accessibility missing, or another window stole
+- **Mac iPhone — taps do nothing**: Accessibility missing, or another window stole
   focus (helpers re-activate the window; check for a macOS prompt).
-- **iPhone — `--doctor` says pyobjc missing on an install that works**: it is
+- **Mac iPhone — `--doctor` says pyobjc missing on an install that works**: it is
   running a different Python than the one that has pyobjc. Re-run the Fast
   Path command, or use the interpreter `pip install -e .` used in a checkout.
   Or `pip install pyobjc-framework-Quartz pyobjc-framework-Vision

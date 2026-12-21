@@ -31,7 +31,10 @@ Applications and double-click it for later sessions. It needs no terminal.
 
 ## Control the iPhone
 
-1. Click **Pair for Control** and allow Bluetooth. On that same iPhone, open
+1. If the devices already know each other, try **Use Existing Connection**
+   first. See the [shared account instructions](#if-the-mac-and-iphone-share-an-apple-account).
+   To pair a new accessory, click **Pair for Control** and allow Bluetooth.
+   On that same iPhone, open
    **Settings → Bluetooth**, tap **PH Keys** or this Mac's name and confirm any
    matching pairing codes promptly on both screens. You can also do this
    before starting AirPlay.
@@ -50,6 +53,34 @@ stops after ten minutes. **Start Again** opens a new session. Your devices may
 remember their Bluetooth pairing.
 
 ## If the Mac and iPhone share an Apple Account
+
+You can try the following without signing out or forgetting either device.
+This is experimental. A saved pairing can exist without an active connection.
+
+1. Keep the iPhone unlocked nearby. Click **Use Existing Connection** in
+   Preview. Leave the Mac unselected in the iPhone's Bluetooth settings.
+   Preview publishes its input services without advertising a new accessory.
+   It can accept input subscriptions arriving on an existing link.
+2. If **Choose your iPhone** appears, pick the phone you recognize and click
+   **Use Connection**. Preview checks that the selected connection still
+   exists. The picker can include other devices because it looks for common
+   Bluetooth services such as Battery, Current Time and Device Information.
+3. If there is no usable link, **Connection options → Find Saved Device** is
+   a separate, optional reconnect test. Preview scans for eight seconds and
+   lists nearby devices whose Bluetooth names match a unique name saved on
+   the Mac. Select **Choose your iPhone** and then **Connect** only if you
+   recognize the device. A name match is a hint, not proof of identity.
+   If asked to pair again, cancel that prompt for this test.
+4. **Linked · No input** means the Bluetooth link opened but iOS has not
+   subscribed to both reports. **?** shows the last observed step. Look for
+   **Enable Control** and verify the mirrored phone before using it.
+   **Stop Waiting** releases Preview's local connection request and removes
+   its services without forgetting the device. AirPlay stays on.
+
+Device names and peer references are kept in memory only. Preview does not
+read the Apple Account or access clipboard contents. The optional reconnect
+test relies on iOS exposing a name and accepting input on a Mac-initiated
+link. Either step can fail even when other Continuity features work.
 
 On some setups the iPhone shows live AirPlay video but never lists the Mac as
 a Bluetooth accessory. An existing Continuity connection may be a factor.

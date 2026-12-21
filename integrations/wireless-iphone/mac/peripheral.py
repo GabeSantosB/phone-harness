@@ -7,6 +7,7 @@ from Foundation import NSObject
 import objc
 
 from digitizer import EMPTY, FEATURE, MAX_CONTACTS, TOUCH, TOUCH_MAP
+from existing import ExistingLink
 from reports import IDLE, INPUT, KEYBOARD, MAP, OUTPUT, POINTER
 
 LOCAL_NAME = "PH Keys"
@@ -61,8 +62,10 @@ def hid_service():
 
 
 class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate")]):
+    link = None
+
     @objc.python_method
-    def start(self):
+    def start(self, existing=False):
         self.error = None
         self.status = "Starting Bluetooth…"
         self.peer = None
@@ -71,10 +74,18 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         # Only keep the stages reached during this attempt. No device IDs,
         # key data or request bodies are needed to explain a stalled setup.
         self.accessed = self.map_requested = False
+        self.link = ExistingLink.new() if existing else None
         self.manager = CB.CBPeripheralManager.alloc().initWithDelegate_queue_(self, None)
 
     @objc.python_method
     def progress(self):
+        detail = self.input_progress()
+        if self.link and not self.ready():
+            return self.link.note + "\n" + detail
+        return detail
+
+    @objc.python_method
+    def input_progress(self):
         if self.ready():
             return "Keyboard and touch subscribed."
         if self.kinds:
@@ -93,6 +104,9 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         self.kinds.clear()
         self.pending.clear()
         self.peer = None
+        if self.link:
+            self.link.stop()
+            self.link = None
         manager, self.manager = self.manager, None
         if manager:
             manager.setDelegate_(None)
@@ -123,6 +137,12 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             return
         if error:
             self.stop("macOS declined the keyboard and touchscreen. " + error.localizedDescription())
+            return
+        if self.link:
+            # The system may already have an iPhone connected as a central.
+            # Publish on that link without a new accessory advertisement.
+            self.status = "Waiting for input…"
+            self.link.start()
             return
         manager.startAdvertising_({CB.CBAdvertisementDataServiceUUIDsKey: [uuid("1812")],
                                    CB.CBAdvertisementDataLocalNameKey: LOCAL_NAME})
@@ -161,6 +181,9 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         manager.respondToRequest_withResult_(requests[0], result)
 
     def peripheralManager_central_didSubscribeToCharacteristic_(self, manager, central, char):
+        if self.link and not self.link.accepts(central):
+            self.stop("A different device subscribed. Bluetooth control was stopped.")
+            return
         if self.peer and self.peer.identifier() != central.identifier():
             self.stop("Multiple devices connected. Pair only the mirrored iPhone.")
             return
@@ -179,6 +202,9 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
 
     @objc.python_method
     def ready(self):
+        if self.link and (self.link.failure or
+                          (self.link.target is not None and not self.link.attached)):
+            return False
         return {KEYBOARD, TOUCH} <= self.kinds
 
     @objc.python_method

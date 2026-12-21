@@ -162,6 +162,22 @@ class MacTests(unittest.TestCase):
                 self.assertTrue(panel.outputs[index].primary)
                 self.assertEqual(sum(b.primary for b in panel.outputs), 1)
 
+    def test_whole_start_button_receives_mouse_clicks(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        app = preview.Preview.new()
+        app.make_window()
+        root = app.window.contentView()
+        button = app.welcome.start
+        for ended, error in ((False, None), (True, None), (True, "Unable to connect.")):
+            app.welcome.show(ended=ended, error=error)
+            w, h = button.bounds().size
+            for point in ((w / 2, h / 2), (2, 2), (2, h - 2), (w - 2, 2), (w - 2, h - 2)):
+                with self.subTest(ended=ended, error=error, point=point):
+                    location = button.convertPoint_toView_(point, root.superview())
+                    self.assertEqual(root.hitTest_(location), button)
+
     def test_manual_start_stop_and_restart_without_a_radio(self):
         import preview
 

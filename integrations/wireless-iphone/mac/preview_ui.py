@@ -175,7 +175,7 @@ class Welcome(Paper):
         self.start.setImageHugsTitle_(True)
         self.start.setImagePosition_(A.NSImageRight)
         self.detail = label(self.card, 14, color=MUTED)
-        self.detail.setFrame_(((2, 84), (356, 53)))
+        self.detail.setFrame_(((2, 96), (356, 41)))
         self.fields = ReceiverCard.alloc().initWithFrame_(((22, 18), (316, 96)))
         self.card.addSubview_(self.fields)
         rule = A.NSBox.alloc().initWithFrame_(((16, 47), (284, 2)))
@@ -206,8 +206,11 @@ class Welcome(Paper):
             title, {A.NSFontAttributeName: A.NSFont.fontWithName_size_("Arial-BoldMT", 32)
                    or self.heading.font(), A.NSKernAttributeName: -1.4,
                    A.NSParagraphStyleAttributeName: centered, A.NSForegroundColorAttributeName: INK}))
-        self.detail.setStringValue_(error or ("Mirroring and control are off." if ended else ""))
-        self.start.setFrame_(((104, 50 if ended else 81), (152, 42)))
+        # Even an empty NSTextField intercepts clicks over Start Session.
+        detail = error or ("Mirroring and control are off." if ended else "")
+        self.detail.setStringValue_(detail)
+        self.detail.setHidden_(not detail)
+        self.start.setFrame_(((104, 50 if detail else 81), (152, 42)))
         self.start.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
             "arrow.clockwise" if ended else "arrow.right", None))
         self.fields.setHidden_(not ready)

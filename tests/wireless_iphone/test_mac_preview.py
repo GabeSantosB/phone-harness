@@ -1,5 +1,6 @@
 """Synthetic frames and fake Bluetooth subscriptions. Never start a radio or advert."""
 from collections import deque
+from importlib.util import find_spec
 from pathlib import Path
 import sys
 import time
@@ -99,7 +100,10 @@ class InputTests(unittest.TestCase):
         self.assertIsNone(session.screen.frame)
 
 
-@unittest.skipUnless(sys.platform == "darwin", "Mac frameworks")
+@unittest.skipUnless(
+    sys.platform == "darwin" and all(find_spec(m) for m in ("AppKit", "CoreBluetooth", "Quartz")),
+    "macOS preview needs the optional PyObjC frameworks",
+)
 class MacTests(unittest.TestCase):
     def test_window_requires_explicit_control_and_clears_video(self):
         import preview

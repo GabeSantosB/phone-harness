@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Phone preview</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { background:#f8f8f5; color:#171815; font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+    * { box-sizing:border-box }
+    [hidden] { display:none !important }
+    body { margin:0; min-height:100dvh; display:grid; place-items:center }
+    main { text-align:center; width:min(100%,520px); padding:32px 22px }
+    svg { display:block; margin:0 auto 20px }
+    h1 { margin:0; font-size:clamp(26px,4vw,34px); line-height:1.15; font-weight:600; letter-spacing:-.05em }
+    p { color:#62645f; margin:14px auto 0; max-width:395px; letter-spacing:-.015em; text-wrap:balance }
+    strong { font-weight:600; color:#20211f }
+    button { font:inherit; color:inherit; border:0; background:transparent; padding:10px 14px; cursor:pointer }
+    #codeButton { margin-top:9px; font-size:14px; text-decoration:underline; text-underline-offset:4px; text-decoration-color:#aeafa8 }
+    #codeButton:hover { text-decoration-color:currentColor }
+    #pin { display:block; font:600 25px/1.35 ui-monospace,Consolas,monospace; letter-spacing:.2em }
+    #again, #enable { margin-top:22px; border-radius:6px; color:white; background:#1c1d1a; font-size:15px; font-weight:600; padding-inline:22px }
+    #again:hover, #enable:hover { background:#393b36 }
+    #enable:disabled { opacity:.52; cursor:default }
+    #hint, #cancel { font-size:14px; color:#62645f }
+    canvas { display:block; width:100vw; height:100dvh; object-fit:contain; background:#f8f8f5;
+             touch-action:none; user-select:none; outline:0; cursor:pointer }
+    canvas.live { cursor:default }
+    dialog { font:inherit; color:inherit; text-align:center; padding:22px 16px 12px; border:0;
+             width:min(320px, calc(100% - 24px)); border-radius:14px; background:#f8f8f5 }
+    dialog::backdrop { background:rgba(10,10,10,.4) }
+    h2 { margin:0; font-size:21px; letter-spacing:-.04em }
+    dialog p { font-size:15px; margin-top:10px }
+    dialog button { display:block; margin:auto }
+  </style>
+  <script src="/watch.js" defer></script>
+</head>
+<body>
+  <main id="waiting">
+    <svg width="46" height="38" viewBox="0 0 46 38" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2">
+      <path d="M13 12V6a4 4 0 0 1 4-4h22a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-6"/>
+      <rect x="3" y="13" width="29" height="22" rx="4"/>
+    </svg>
+    <div role="status" aria-live="polite">
+      <h1 id="heading">Starting preview…</h1>
+      <p id="info" hidden></p>
+      <p id="steps" hidden>On the same Wi-Fi, open Control Center on your iPhone. Tap <strong>Screen Mirroring</strong> and choose <strong id="name"></strong>.</p>
+      <p id="hint" hidden>To control it, also connect to <strong id="pc"></strong> in Bluetooth settings, then click the preview.</p>
+    </div>
+    <button id="codeButton" aria-controls="pin" aria-expanded="false" hidden>Show AirPlay code</button>
+    <output id="pin" hidden></output>
+    <button id="again" hidden>Try again</button>
+  </main>
+  <canvas id="video" tabindex="0" aria-label="Live iPhone screen. Click or press Enter for control." hidden></canvas>
+  <dialog id="control" aria-labelledby="question" aria-describedby="help">
+    <h2 id="question">Control this iPhone?</h2>
+    <p id="help" role="status"></p>
+    <button id="enable" disabled>Enable control</button>
+    <button id="cancel">View only</button>
+  </dialog>
+</body>
+</html>

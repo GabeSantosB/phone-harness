@@ -6,7 +6,47 @@ Use a trusted Wi-Fi network. Use the same iPhone for both connections.
 While connected, programs running as your Windows user can read the screen
 and send input. The control endpoint listens only on this PC.
 
-## Connect
+## Live preview in Chrome
+
+For a single phone-sized window on Windows, install Google Chrome and run
+
+    phone-harness iphone preview
+
+Use this command on its own. Stop any other local receiver first. The preview
+uses the same receiver dependencies as `iphone start` and keeps the phone
+out of CLI and agent sessions.
+
+1. On the same trusted Wi-Fi, open Control Center on your unlocked iPhone.
+   Tap **Screen Mirroring** and select **Phone Harness** with the PC name.
+   If prompted, click **Show AirPlay code** in the window.
+2. For control, connect that same iPhone to the PC in **Settings > Bluetooth**.
+   Confirm matching codes if asked. Keep it upright with **Settings >
+   Accessibility > Zoom** on at 1×.
+3. Click the picture and choose **Enable control**. Click to tap, drag to
+   swipe, or select a text field and type using a US English keyboard.
+   Press Esc or switch windows to release control. Click again to re-enable.
+
+Each session lasts up to ten minutes. Close the window to stop the receiver.
+
+### Check a video that appears frozen
+
+The Windows preview accepts real-time AirPlay audio and discards it without
+playing or recording it. The terminal reports when audio ports open and when
+the first audio packet arrives. The separate CLI receiver is unchanged.
+
+For a local playback check, set `$env:PHONE_HARNESS_PREVIEW_STATS = "1"`
+in PowerShell before starting the preview. Remove it afterwards with
+`Remove-Item Env:PHONE_HARNESS_PREVIEW_STATS`. The terminal reports cumulative
+frames decoded by Windows, frames drawn in Chrome, decoder errors and incoming
+audio packet counts every three seconds while video is active. Identical
+frames and silent audio can still advance these counters.
+
+Check the same clip on the iPhone and in Chrome. If both freeze, stop
+mirroring and check playback on the phone again. If only Chrome freezes,
+note whether each frame counter advances during the stall. Compare a muted
+clip with sound enabled on the same clip when possible.
+
+## Connect for CLI use
 
 Run `phone-harness doctor ios` in Windows PowerShell. If the iPhone is
 connected, skip to **Use Phone Harness**. Otherwise check the Windows OCR

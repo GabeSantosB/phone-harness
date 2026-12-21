@@ -51,6 +51,11 @@ packages = ["src/phone_harness"]
 # Only the standalone receiver and its runtime modules ship with the CLI.
 "integrations/wireless-iphone/receiver.py" = "phone_harness/wireless_iphone/receiver.py"
 "integrations/wireless-iphone/airplay.py" = "phone_harness/wireless_iphone/airplay.py"
+"integrations/wireless-iphone/controls.py" = "phone_harness/wireless_iphone/controls.py"
+"integrations/wireless-iphone/windows_preview_audio.py" = "phone_harness/wireless_iphone/windows_preview_audio.py"
+"integrations/wireless-iphone/index.html" = "phone_harness/wireless_iphone/index.html"
+"integrations/wireless-iphone/watch.js" = "phone_harness/wireless_iphone/watch.js"
+"integrations/wireless-iphone/watch.py" = "phone_harness/wireless_iphone/watch.py"
 "integrations/wireless-iphone/digitizer.py" = "phone_harness/wireless_iphone/digitizer.py"
 "integrations/wireless-iphone/gestures.py" = "phone_harness/wireless_iphone/gestures.py"
 "integrations/wireless-iphone/live.py" = "phone_harness/wireless_iphone/live.py"
@@ -70,6 +75,11 @@ only-include = [
     "integrations/wireless-iphone/README.md",
     "integrations/wireless-iphone/receiver.py",
     "integrations/wireless-iphone/airplay.py",
+    "integrations/wireless-iphone/controls.py",
+    "integrations/wireless-iphone/windows_preview_audio.py",
+    "integrations/wireless-iphone/index.html",
+    "integrations/wireless-iphone/watch.js",
+    "integrations/wireless-iphone/watch.py",
     "integrations/wireless-iphone/digitizer.py",
     "integrations/wireless-iphone/gestures.py",
     "integrations/wireless-iphone/live.py",

@@ -370,9 +370,9 @@ def _build_parser():
     )
 
     if sys.platform == "win32":
-        iphone = sub.add_parser("iphone", help="iphone start connects a personal iPhone on Windows")
-        iphone.add_argument("action", choices=["start"],
-                            help="start a ten-minute Bluetooth and Screen Mirroring session")
+        iphone = sub.add_parser("iphone", help="connect or preview a personal iPhone on Windows")
+        iphone.add_argument("action", choices=["start", "preview"],
+                            help="start a ten-minute CLI session or open a live preview in Chrome")
 
     doctor = sub.add_parser(
         "doctor",

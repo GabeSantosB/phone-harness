@@ -99,6 +99,18 @@ class PersonalPhone(unittest.TestCase):
             self.assertTrue(Path(command[6]).is_file())
             self.assertEqual(command[7:], ["start", "--touch"])
 
+    @patch.object(sys, "platform", "win32")
+    def test_preview_uses_the_receiver_without_starting_a_cli_session(self):
+        with patch.object(wireless.shutil, "which", return_value="uv"), \
+                patch.object(wireless.subprocess, "run") as launch:
+            launch.return_value.returncode = 0
+            with self.assertRaises(SystemExit) as result:
+                run._run(["iphone", "preview"])
+            self.assertEqual(result.exception.code, 0)
+            command, = launch.call_args.args
+            self.assertEqual(Path(command[6]).name, "receiver.py")
+            self.assertEqual(command[7:], ["preview"])
+
     @patch.object(sys, "platform", "darwin")
     def test_mac_diagnostics_stay_on_mirroring(self):
         with patch.object(admin, "_doctor_ios") as mac, patch.object(wireless, "doctor") as win, \
@@ -111,6 +123,6 @@ class PersonalPhone(unittest.TestCase):
         for host in ("darwin", "linux"):
             with self.subTest(host=host), patch.object(sys, "platform", host):
                 parser, _ = run._build_parser()
-                self.assertNotIn("iphone start", parser.format_help())
+                self.assertNotIn("iphone", parser._subparsers._group_actions[0].choices)
         with patch.object(sys, "platform", "linux"), self.assertRaises(RuntimeError):
             transport.connect("ios")

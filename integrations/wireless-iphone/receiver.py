@@ -67,6 +67,13 @@ async def session(device, screen, *, state_dir=None):
 async def run(action, *, touch=False):
     if sys.platform != "win32":
         raise RuntimeError("This receiver requires Windows.")
+    if action == "preview":
+        from watch import preview
+        print("Use one iPhone and a trusted Wi-Fi network. Programs running as you can read"
+              " and control the connected phone. Close the preview or press Ctrl+C to stop.",
+              flush=True)
+        await preview()
+        return
     from windows_ble import Keyboard, adapter_check
     from winrt.windows.media.ocr import OcrEngine
 
@@ -95,8 +102,8 @@ async def run(action, *, touch=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("doctor", "start"),
-                        help="Check Windows support or start a 10-minute local session.")
+    parser.add_argument("action", choices=("doctor", "start", "preview"),
+                        help="Check Windows support, start a session or open a local preview.")
     parser.add_argument("--touch", action="store_true", help="Opt into direct Bluetooth touch in portrait")
     try:
         args = parser.parse_args()

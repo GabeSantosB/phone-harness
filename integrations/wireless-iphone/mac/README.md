@@ -33,7 +33,8 @@ Applications and double-click it for later sessions. It needs no terminal.
 
 1. Click **Pair for Control** and allow Bluetooth. On that same iPhone, open
    **Settings → Bluetooth**, tap **PH Keys** or this Mac's name and confirm any
-   matching pairing codes. You can also do this before starting AirPlay.
+   matching pairing codes promptly on both screens. You can also do this
+   before starting AirPlay.
 2. Turn on **Settings → Accessibility → Zoom**. Double-tap with three fingers
    if needed to return to 1×. Keep the phone in portrait orientation.
 3. Check that both connections are to the same phone before clicking
@@ -56,6 +57,10 @@ The iPhone can also briefly say **Connected** and drop the Mac immediately
 after you confirm the matching code. Only **Enable Control** in the preview
 confirms the phone has subscribed to both keyboard and touch. The OS handles
 pairing and can fail before notifying the preview.
+
+**Live · View only** means that video is working and input is off.
+If you tap or type before enabling control, Preview explains what is
+missing. It discards that input immediately. Nothing is replayed later.
 
 After ten seconds, click **Pairing stalled or Mac missing?** in the window.
 The first line shows how far the current attempt got. **?** also shows a

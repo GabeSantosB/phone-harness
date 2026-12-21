@@ -30,6 +30,9 @@ class Canvas(A.NSImageView):
 
     @objc.python_method
     def touch(self, event, phase):
+        if phase == "down" and not self.owner.controls:
+            self.owner.input_blocked("Tap")
+            return
         if self.owner.controls and self.window().isKeyWindow():
             point = self.convertPoint_fromView_(event.locationInWindow(), None)
             self.owner.controls.contact(phase, point, self.bounds().size)
@@ -48,7 +51,10 @@ class Canvas(A.NSImageView):
         if event.modifierFlags() & (A.NSEventModifierFlagCommand | A.NSEventModifierFlagControl
                                     | A.NSEventModifierFlagOption):
             return
-        if self.owner.controls and self.window().isKeyWindow():
+        if not self.owner.controls:
+            self.owner.input_blocked("Key")
+            return
+        if self.window().isKeyWindow():
             try:
                 self.owner.controls.key(event.keyCode(), event.characters() or "")
             except ValueError:
@@ -183,6 +189,22 @@ class Preview(F.NSObject):
         self.until = time.monotonic() + 4
 
     @objc.python_method
+    def input_blocked(self, kind):
+        # A live AirPlay picture and even iOS's Connected label can precede
+        # the HID subscriptions. Never queue a gesture for a later session.
+        if not self.last:
+            return
+        if not self.device:
+            reason = "Click Pair for Control first."
+        elif not self.device.ready():
+            reason = "Waiting for Bluetooth input. Click ? for details."
+        elif self.last[0] >= self.last[1]:
+            reason = "Rotate the iPhone to portrait."
+        else:
+            reason = "Click Enable Control first."
+        self.message(f"{kind} not sent. {reason}")
+
+    @objc.python_method
     def disconnect(self):
         if self.controls:
             self.controls.release()
@@ -192,6 +214,7 @@ class Preview(F.NSObject):
             self.device = None
 
     def act_(self, sender):
+        self.notice = ""
         if self.controls or (self.device and not self.device.ready()):
             self.disconnect()
         elif not self.device:
@@ -225,9 +248,11 @@ class Preview(F.NSObject):
         sheet.setMessageText_("Waiting for Bluetooth input")
         sheet.setInformativeText_(
             f"{device.progress()}\n\n"
+            "Confirm matching codes promptly on both devices. The iPhone can show Connected "
+            "before pairing finishes.\n\n"
             "If the Mac disappears after Connect, try the accessory picker on iPhone. "
             "Open Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices. "
-            f"Look for “{self.mac_name}” or “{LOCAL_NAME}”. Confirm only matching codes.\n\n"
+            f"Look for “{self.mac_name}” or “{LOCAL_NAME}”.\n\n"
             "Wait for Enable Control in Preview. Restart Pairing keeps video on.\n\n"
             "Apple’s iPhone Mirroring ends AirPlay and needs a locked, nearby iPhone "
             "on the same Apple Account.")
@@ -304,7 +329,7 @@ class Preview(F.NSObject):
             self.code.setStringValue_(f"If asked, enter  {session.pin}" if session.pin else "")
         self.symbol.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(icon, None))
 
-        status = "Live" if live else ("Waiting for iPhone" if session.pin else "Starting…")
+        status = "Live · View only" if live else ("Waiting for iPhone" if session.pin else "Starting…")
         hint = "Click Pair for Control to use your mouse and keyboard."
         title = "Pair for Control"
         if self.device:
@@ -313,6 +338,8 @@ class Preview(F.NSObject):
                 hint = "Click to tap, drag to swipe, or type in a text field."
             elif self.device.ready():
                 title = "Enable Control"
+                if live:
+                    status = "Live · Input ready"
                 self.action.setEnabled_(bool(live and self.last[0] < self.last[1]))
                 hint = "Check both links use this iPhone. Turn on Zoom at 1×."
                 if not live:

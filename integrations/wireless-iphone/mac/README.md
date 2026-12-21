@@ -50,7 +50,16 @@ remember their Bluetooth pairing.
 
 On some setups the iPhone shows live AirPlay video but never lists the Mac as
 a Bluetooth accessory. An existing Continuity connection may be a factor.
-After ten seconds, click **Same Apple Account or Mac missing?** in the window.
+The iPhone can also briefly say **Connected** and drop the Mac immediately
+after you confirm the matching code. Only **Enable Control** in the preview
+confirms the phone has subscribed to both keyboard and touch. The OS handles
+pairing and can fail before notifying the preview.
+
+After ten seconds, click **Pairing stalled or Mac missing?** in the window.
+
+- **Restart Pairing** starts a fresh Bluetooth service in the app while
+  preserving video. This leaves the Mac’s Bluetooth settings and paired devices
+  untouched. It cannot repair a pairing failure inside the operating system.
 
 - To try the accessory list, look under **Settings → Accessibility → Touch →
   AssistiveTouch → Devices → Bluetooth Devices** for **PH Keys** or this Mac.

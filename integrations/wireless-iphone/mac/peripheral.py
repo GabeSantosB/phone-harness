@@ -114,11 +114,11 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         if error:
             self.stop(error.localizedDescription())
         elif not self.peer:
-            self.status = f"Discoverable as {LOCAL_NAME}"
+            self.status = "Waiting for iPhone…"
 
     def peripheralManager_didReceiveReadRequest_(self, manager, request):
         if not self.peer:
-            self.status = "Pairing…"
+            self.status = "Waiting for input…"
         value = self.values.get(request.characteristic())
         result = CB.CBATTErrorReadNotPermitted
         if value is not None:
@@ -145,7 +145,12 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         self.peer = central
         manager.stopAdvertising()
         self.kinds.update(k for k, c in self.inputs.items() if c == char)
-        self.status = "Waiting for keyboard and touch…"
+        if KEYBOARD in self.kinds and TOUCH not in self.kinds:
+            self.status = "Waiting for touch…"
+        elif TOUCH in self.kinds and KEYBOARD not in self.kinds:
+            self.status = "Waiting for keyboard…"
+        else:
+            self.status = "Waiting for input…"
 
     def peripheralManager_central_didUnsubscribeFromCharacteristic_(self, manager, central, char):
         self.stop("Bluetooth disconnected. Pair again to resume control.")

@@ -137,7 +137,8 @@ class Preview(F.NSObject):
         self.hint = label(view, 12, color=A.NSColor.secondaryLabelColor())
         self.action = button(view, "Pair for Control", self, "act:")
         self.home = button(view, "Home", self, "home:")
-        self.missing = button(view, "Same Apple Account or Mac missing?   ›", self, "missing:")
+        self.mac_name = F.NSHost.currentHost().localizedName() or "this Mac"
+        self.missing = button(view, "Pairing stalled or Mac missing?   ›", self, "missing:")
         self.missing.setBordered_(False)
         self.missing.setContentTintColor_(A.NSColor.systemBlueColor())
         self.help = button(view, "?", self, "help:")
@@ -194,9 +195,7 @@ class Preview(F.NSObject):
         if self.controls or (self.device and not self.device.ready()):
             self.disconnect()
         elif not self.device:
-            self.pairing_since = time.monotonic()
-            self.device = Peripheral.new()
-            self.device.start()
+            self.start_pairing()
         else:
             if not self.last or not self.session.screen.usable():
                 return
@@ -210,26 +209,42 @@ class Preview(F.NSObject):
                 self.device.send(KEYBOARD, packet)
             self.window.makeFirstResponder_(self.canvas)
 
+    @objc.python_method
+    def start_pairing(self):
+        self.pairing_since = time.monotonic()
+        self.device = Peripheral.new()
+        self.device.start()
+
     def missing_(self, sender):
+        # The OS handles pairing. A failed attempt may produce no peripheral
+        # callbacks at all. Only subscriptions establish readiness.
+        device = self.device
         sheet = A.NSAlert.new()
-        sheet.setMessageText_("Can’t find PH Keys?")
+        sheet.setMessageText_("Waiting for Bluetooth input")
         sheet.setInformativeText_(
-            "If the Mac and iPhone share an Apple Account, the phone may already know this "
-            "Mac through Continuity and hide it from the accessory list.\n\n"
-            "Try Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices "
-            "on your iPhone. Look for PH Keys or this Mac’s name. You can also try pairing "
-            "before starting AirPlay.\n\n"
-            "For same-account control, opening Apple’s iPhone Mirroring ends this AirPlay session. "
-            "Lock your iPhone and keep it nearby. To keep watching here, choose View Only.")
-        sheet.addButtonWithTitle_("Keep Pairing")
+            f"On iPhone, look for “{self.mac_name}” or “{LOCAL_NAME}” in Settings → Bluetooth. "
+            "Confirm only matching codes.\n\n"
+            "The iPhone can show Connected before pairing finishes. If the entry disappears "
+            "after Connect, pairing may have failed. Only Enable Control confirms input is ready. "
+            "Restart Pairing refreshes the app’s Bluetooth service and keeps video on.\n\n"
+            "If both devices use the same Apple Account, you can switch to Apple’s iPhone "
+            "Mirroring instead. That ends AirPlay and requires the iPhone to be locked nearby.")
+        sheet.addButtonWithTitle_("Keep Waiting")
         sheet.addButtonWithTitle_("View Only")
         sheet.addButtonWithTitle_("Open iPhone Mirroring")
+        sheet.addButtonWithTitle_("Restart Pairing")
 
         def choose(result):
+            # The phone may finish connecting or disconnect while the sheet is up.
+            if not device or self.device is not device or device.ready():
+                return
             if result == A.NSAlertSecondButtonReturn:
                 self.disconnect()
             elif result == A.NSAlertThirdButtonReturn:
                 self.open_mirroring()
+            elif result == A.NSAlertFirstButtonReturn + 3 and self.session.worker.is_alive():
+                self.disconnect()
+                self.start_pairing()
 
         sheet.beginSheetModalForWindow_completionHandler_(self.window, choose)
 
@@ -250,8 +265,9 @@ class Preview(F.NSObject):
         alert.setInformativeText_(
             "Use the same trusted Wi-Fi. Allow Local Network access on the Mac. In iPhone "
             "Control Center, open Screen Mirroring and choose " + self.session.name + ".\n\n"
-            "To control it, click Pair for Control. Allow Bluetooth and select PH Keys or this Mac in "
-            "Settings → Bluetooth on the same phone. Confirm any pairing prompts.\n\n"
+            f"Click Pair for Control. On that iPhone, select “{self.mac_name}” or “{LOCAL_NAME}” "
+            "in Settings → Bluetooth. Confirm matching codes on both devices. "
+            "Wait for Enable Control in this window.\n\n"
             "Turn on Settings → Accessibility → Zoom. Keep the view at 1×, upright and unlocked. "
             "Double-tap with three fingers to return to 1×. Click Enable Control, then click, "
             "drag or type in the preview with a US English keyboard.\n\n"
@@ -301,8 +317,10 @@ class Preview(F.NSObject):
                     hint = "Rotate your iPhone to portrait to enable control."
             else:
                 title = "Cancel Pairing"
-                hint = f"iPhone Settings → Bluetooth → {LOCAL_NAME} or this Mac."
+                hint = f"Bluetooth → {self.mac_name} or {LOCAL_NAME}"
                 status = self.device.status
+                if self.stalled and not self.device.kinds:
+                    status = "Live · No Bluetooth input" if live else "No Bluetooth input"
         if ended:
             status, hint = "Offline", "The receiver is off."
         elif remaining is not None:

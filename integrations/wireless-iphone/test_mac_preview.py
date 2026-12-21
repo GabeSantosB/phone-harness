@@ -157,7 +157,7 @@ class MacTests(unittest.TestCase):
         delegate.session.worker = MagicMock()
         delegate.last = delegate.last_state = delegate.displayed = None
         delegate.notice, delegate.until = "", 0
-        delegate.device = MagicMock(error=None, status="Discoverable as PH Keys")
+        delegate.device = MagicMock(error=None, status="Waiting for iPhone…", kinds=set())
         delegate.device.ready.return_value = False
         delegate.pairing_since = time.monotonic()
         delegate.tick_(None)
@@ -165,13 +165,51 @@ class MacTests(unittest.TestCase):
         delegate.pairing_since -= 11
         delegate.tick_(None)
         self.assertFalse(delegate.missing.isHidden())
-        self.assertIn("Apple Account", delegate.missing.title())
+        self.assertIn("Pairing stalled", delegate.missing.title())
+        self.assertEqual(delegate.status.stringValue(), "No Bluetooth input")
         with patch.object(preview.A, "NSAlert") as alert:
             delegate.missing_(None)
             (_, choose) = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertSecondButtonReturn)
         self.assertIsNone(delegate.device)
         delegate.session.worker.join.assert_not_called()
+
+    def test_recovery_only_restarts_pending_bluetooth_and_keeps_video(self):
+        import preview
+
+        preview.A.NSApplication.sharedApplication()
+        delegate = preview.Preview.new()
+        delegate.make_window()
+        session = delegate.session = Session()
+        session.worker = MagicMock()
+        delegate.last = delegate.last_state = delegate.displayed = None
+        delegate.notice, delegate.until = "", 0
+        device = delegate.device = MagicMock(error=None, status="Waiting for iPhone…", kinds=set())
+        device.ready.return_value = False
+        delegate.pairing_since = time.monotonic()
+        session.screen.video(next(encode([Image.new("RGB", (240, 360), "black")])))
+        delegate.tick_(None)
+        self.assertIn(delegate.mac_name, delegate.hint.stringValue())
+        delegate.pairing_since -= 11
+        delegate.tick_(None)
+        self.assertIn("No Bluetooth input", delegate.status.stringValue())
+        self.assertIsNone(delegate.controls)
+        image = delegate.canvas.image()
+        with patch.object(preview.A, "NSAlert") as alert, patch.object(preview, "Peripheral") as ble:
+            delegate.missing_(None)
+            _, choose = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            choose(preview.A.NSAlertFirstButtonReturn + 3)
+            device.stop.assert_called_once()
+            ble.new.return_value.start.assert_called_once()
+            delegate.missing_(None)
+            _, choose = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            delegate.device.ready.return_value = True
+            choose(preview.A.NSAlertFirstButtonReturn + 3)
+            ble.new.return_value.stop.assert_not_called()
+        self.assertIs(delegate.session, session)
+        self.assertIs(delegate.canvas.image(), image)
+        self.assertIsNone(delegate.controls)
+        session.worker.join.assert_not_called()
 
     def test_publish_hid_before_advertising_short_name(self):
         from peripheral import CB, Peripheral

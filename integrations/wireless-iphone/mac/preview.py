@@ -219,16 +219,18 @@ class Preview(F.NSObject):
         # The OS handles pairing. A failed attempt may produce no peripheral
         # callbacks at all. Only subscriptions establish readiness.
         device = self.device
+        if not device or device.ready():
+            return
         sheet = A.NSAlert.new()
         sheet.setMessageText_("Waiting for Bluetooth input")
         sheet.setInformativeText_(
-            f"On iPhone, look for “{self.mac_name}” or “{LOCAL_NAME}” in Settings → Bluetooth. "
-            "Confirm only matching codes.\n\n"
-            "The iPhone can show Connected before pairing finishes. If the entry disappears "
-            "after Connect, pairing may have failed. Only Enable Control confirms input is ready. "
-            "Restart Pairing refreshes the app’s Bluetooth service and keeps video on.\n\n"
-            "If both devices use the same Apple Account, you can switch to Apple’s iPhone "
-            "Mirroring instead. That ends AirPlay and requires the iPhone to be locked nearby.")
+            f"{device.progress()}\n\n"
+            "If the Mac disappears after Connect, try the accessory picker on iPhone. "
+            "Open Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices. "
+            f"Look for “{self.mac_name}” or “{LOCAL_NAME}”. Confirm only matching codes.\n\n"
+            "Wait for Enable Control in Preview. Restart Pairing keeps video on.\n\n"
+            "Apple’s iPhone Mirroring ends AirPlay and needs a locked, nearby iPhone "
+            "on the same Apple Account.")
         sheet.addButtonWithTitle_("Keep Waiting")
         sheet.addButtonWithTitle_("View Only")
         sheet.addButtonWithTitle_("Open iPhone Mirroring")
@@ -274,7 +276,8 @@ class Preview(F.NSObject):
             "Same Apple Account? If the Mac is missing from Bluetooth, click the help link "
             "that appears after 10 seconds of pairing. "
             "Close the window to stop. Each receiver runs for up to 10 minutes.\n\n"
-            + self.session.playback_status())
+            + self.session.playback_status()
+            + (f"\n{self.device.progress()}" if self.device else ""))
         alert.beginSheetModalForWindow_completionHandler_(self.window, None)
 
     @objc.python_method

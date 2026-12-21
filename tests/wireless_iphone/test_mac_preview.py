@@ -146,6 +146,34 @@ class MacTests(unittest.TestCase):
         self.assertTrue(all(char.permissions() & SECURE for char in values))
         self.assertEqual(bytes(inputs[TOUCH].descriptors()[0].value()), bytes([TOUCH, 1]))
 
+    def test_bluetooth_progress_requires_real_subscriptions(self):
+        from peripheral import CB, Peripheral, hid_service
+        with patch.object(CB, "CBPeripheralManager"):
+            device = Peripheral.new()
+            device.start()
+        device.service, device.values, device.inputs = hid_service()
+        self.assertIn("No keyboard or touch requests", device.progress())
+        request = MagicMock()
+        request.characteristic.return_value = next(
+            c for c, value in device.values.items() if value == MAP + TOUCH_MAP)
+        request.offset.return_value = 4096
+        device.peripheralManager_didReceiveReadRequest_(device.manager, request)
+        self.assertFalse(device.accessed)
+        request.offset.return_value = 0
+        device.peripheralManager_didReceiveReadRequest_(device.manager, request)
+        request.setValue_.assert_called_once_with(MAP + TOUCH_MAP)
+        self.assertIn("layout requested", device.progress())
+        central = MagicMock()
+        device.peripheralManager_central_didSubscribeToCharacteristic_(
+            device.manager, central, device.inputs[KEYBOARD])
+        self.assertIn("Waiting for touch", device.progress())
+        self.assertFalse(device.ready())
+        device.peripheralManager_central_didSubscribeToCharacteristic_(
+            device.manager, central, device.inputs[TOUCH])
+        self.assertTrue(device.ready())
+        self.assertIn("Keyboard and touch subscribed", device.progress())
+        device.manager.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
     def test_missing_mac_offers_a_choice_without_switching_automatically(self):
         import preview
 
@@ -157,6 +185,7 @@ class MacTests(unittest.TestCase):
         delegate.last = delegate.last_state = delegate.displayed = None
         delegate.notice, delegate.until = "", 0
         delegate.device = MagicMock(error=None, status="Waiting for iPhone…", kinds=set())
+        delegate.device.progress.return_value = "No input subscriptions yet."
         delegate.device.ready.return_value = False
         delegate.pairing_since = time.monotonic()
         delegate.tick_(None)
@@ -168,6 +197,9 @@ class MacTests(unittest.TestCase):
         self.assertEqual(delegate.status.stringValue(), "No Bluetooth input")
         with patch.object(preview.A, "NSAlert") as alert:
             delegate.missing_(None)
+            message, = alert.new.return_value.setInformativeText_.call_args.args
+            self.assertIn("No input subscriptions yet.", message)
+            self.assertIn("AssistiveTouch", message)
             (_, choose) = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertSecondButtonReturn)
         self.assertIsNone(delegate.device)

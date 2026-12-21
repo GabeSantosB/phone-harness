@@ -58,13 +58,21 @@ confirms the phone has subscribed to both keyboard and touch. The OS handles
 pairing and can fail before notifying the preview.
 
 After ten seconds, click **Pairing stalled or Mac missing?** in the window.
+The first line shows how far the current attempt got. **?** also shows a
+snapshot. Reopen it to refresh. If no requests reached Preview, the app
+cannot tell which step of system pairing failed. A request for the input
+layout means the phone reached the Bluetooth service. Only subscriptions
+to both keyboard and touch make control available.
 
 - **Restart Pairing** starts a fresh Bluetooth service in the app while
   preserving video. This leaves the Mac’s Bluetooth settings and paired devices
   untouched. It cannot repair a pairing failure inside the operating system.
 
-- To try the accessory list, look under **Settings → Accessibility → Touch →
-  AssistiveTouch → Devices → Bluetooth Devices** for **PH Keys** or this Mac.
+- If the Mac disappears from the regular Bluetooth list, try
+  [Apple's accessory picker](https://support.apple.com/en-us/111775) under
+  **Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth
+  Devices**. Look for **PH Keys** or the Mac’s name. You can test this
+  before starting Screen Mirroring.
 - **View Only** leaves AirPlay running and stops Bluetooth pairing.
 - **Open iPhone Mirroring** ends AirPlay and opens Apple's separate app for
   control. Lock the iPhone and keep it nearby. Both devices need the same

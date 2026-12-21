@@ -68,7 +68,24 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         self.peer = None
         self.kinds = set()
         self.pending = deque()
+        # Only keep the stages reached during this attempt. No device IDs,
+        # key data or request bodies are needed to explain a stalled setup.
+        self.accessed = self.map_requested = False
         self.manager = CB.CBPeripheralManager.alloc().initWithDelegate_queue_(self, None)
+
+    @objc.python_method
+    def progress(self):
+        if self.ready():
+            return "Keyboard and touch subscribed."
+        if self.kinds:
+            channels = [name for kind, name in ((KEYBOARD, "Keyboard"), (TOUCH, "Touch"),
+                                                 (POINTER, "Pointer")) if kind in self.kinds]
+            return "Subscribed to " + ", ".join(channels) + ". " + self.status
+        if self.map_requested:
+            return "Input layout requested. No input subscriptions yet."
+        if self.accessed:
+            return "Bluetooth request received. No input subscriptions yet."
+        return "No keyboard or touch requests have reached Preview."
 
     @objc.python_method
     def stop(self, error=None):
@@ -127,6 +144,9 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             else:
                 request.setValue_(value[request.offset():])
                 result = CB.CBATTErrorSuccess
+                self.accessed = True
+                if request.characteristic().UUID() == uuid("2A4B"):
+                    self.map_requested = True
         manager.respondToRequest_withResult_(request, result)
 
     def peripheralManager_didReceiveWriteRequests_(self, manager, requests):
@@ -136,6 +156,8 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             if request.offset() or len(request.value() or b"") != 1:
                 result = CB.CBATTErrorInvalidAttributeValueLength
                 break
+        if result == CB.CBATTErrorSuccess:
+            self.accessed = True
         manager.respondToRequest_withResult_(requests[0], result)
 
     def peripheralManager_central_didSubscribeToCharacteristic_(self, manager, central, char):

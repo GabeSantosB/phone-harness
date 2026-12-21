@@ -137,6 +137,82 @@ class InputTests(unittest.TestCase):
     "macOS preview needs the optional PyObjC frameworks",
 )
 class MacTests(unittest.TestCase):
+    def assert_button_clickable(self, root, button):
+        w, h = button.bounds().size
+        self.assertTrue(button.isEnabled())
+        for point in ((w / 2, h / 2), (2, 2), (2, h - 2), (w - 2, 2), (w - 2, h - 2)):
+            with self.subTest(button=button.title(), point=point):
+                location = button.convertPoint_toView_(point, root.superview())
+                self.assertEqual(root.hitTest_(location), button)
+
+    def assert_settings_header_visible(self, sheet):
+        import AppKit as a
+
+        # A pane can paint over the header even when hit testing still succeeds.
+        view = sheet.contentView()
+        view.layoutSubtreeIfNeeded()
+        bitmap = view.bitmapImageRepForCachingDisplayInRect_(view.bounds())
+        view.cacheDisplayInRect_toBitmapImageRep_(view.bounds(), bitmap)
+        scale = bitmap.pixelsWide() / view.bounds().size.width
+        for item in view.subviews():
+            if not isinstance(item, (a.NSButton, a.NSTextField, a.NSImageView)):
+                continue
+            if isinstance(item, a.NSButton):
+                self.assert_button_clickable(view, item)
+            # Sample inside the frame, excluding button borders and tab underlines.
+            frame = a.NSInsetRect(item.frame(), 4, 4)
+            x, y, w, h = [round(v * scale) for v in (*frame.origin, *frame.size)]
+            samples = [bitmap.colorAtX_y_(i, j) for i in range(x, x + w, 4) for j in range(y, y + h, 4)]
+            brightness = [c.redComponent() + c.greenComponent() + c.blueComponent() for c in samples]
+            self.assertGreater(max(brightness) - min(brightness), 0.5, str(item))
+
+    def test_settings_at_minimum_size_in_both_themes(self):
+        import preview
+        import preview_ui as ui
+
+        a = ui.A
+        app = a.NSApplication.sharedApplication()
+        self.addCleanup(app.setAppearance_, app.appearance())
+        owner = preview.Preview.new()
+        owner.make_window()
+        window = owner.window
+        window.setContentSize_(window.contentMinSize())
+        owner.layout()
+        gear = owner.settings_button
+        self.assertEqual(gear.title(), "")
+        self.assertIsNotNone(gear.image())
+        self.assertEqual(gear.accessibilityLabel(), "Settings")
+        self.assertEqual(gear.toolTip(), "Settings")
+        self.assert_button_clickable(window.contentView(), gear)
+        # Follow the real gear action without presenting a sheet on the desktop.
+        owner.window = SimpleNamespace(contentView=window.contentView, attachedSheet=lambda: None,
+                                       beginSheet_completionHandler_=MagicMock())
+        gear.performClick_(None)
+        panel = owner.setup
+        self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Setup"])
+        self.assertFalse(panel.preferences.isHidden())
+        self.assertTrue(panel.guide.isHidden())
+        for theme in (1, 2):
+            with self.subTest(appearance=ui.APPEARANCES[theme]):
+                ui.apply_appearance(theme)
+                self.assert_settings_header_visible(panel)
+                for item in panel.themes + panel.outputs:
+                    self.assert_button_clickable(panel.contentView(), item)
+                self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), panel.note.frame()))
+                panel.tabs[1].performClick_(None)
+                self.assertTrue(panel.preferences.isHidden())
+                self.assertFalse(panel.guide.isHidden())
+                self.assertEqual(panel.tabs[1].accessibilityValue(), 1)
+                panel.page.scrollPoint_((0, panel.page.bounds().size.height))
+                bottom = panel.page.visibleRect()
+                self.assertGreater(bottom.origin.y, 0)
+                self.assertAlmostEqual(a.NSMaxY(bottom), panel.page.bounds().size.height)
+                self.assert_settings_header_visible(panel)
+                panel.tabs[0].performClick_(None)
+                self.assertFalse(panel.preferences.isHidden())
+                self.assertTrue(panel.guide.isHidden())
+                self.assertEqual(panel.tabs[0].accessibilityValue(), 1)
+
     def test_appearance_and_sound_choices_are_remembered(self):
         import preview_ui as ui
 
@@ -179,11 +255,8 @@ class MacTests(unittest.TestCase):
         button = app.welcome.start
         for ended, error in ((False, None), (True, None), (True, "Unable to connect.")):
             app.welcome.show(ended=ended, error=error)
-            w, h = button.bounds().size
-            for point in ((w / 2, h / 2), (2, 2), (2, h - 2), (w - 2, 2), (w - 2, h - 2)):
-                with self.subTest(ended=ended, error=error, point=point):
-                    location = button.convertPoint_toView_(point, root.superview())
-                    self.assertEqual(root.hitTest_(location), button)
+            with self.subTest(ended=ended, error=error):
+                self.assert_button_clickable(root, button)
 
     def test_manual_start_stop_and_restart_without_a_radio(self):
         import preview
@@ -213,6 +286,9 @@ class MacTests(unittest.TestCase):
             self.assertEqual(app.welcome.code.stringValue(), first.pin)
             self.assertEqual(app.status.stringValue(), "Waiting for iPhone")
             self.assertFalse(app.stop_button.isHidden())
+            self.assert_button_clickable(app.window.contentView(), app.settings_button)
+            self.assert_button_clickable(app.window.contentView(), app.stop_button)
+            self.assert_button_clickable(app.window.contentView(), app.details_button)
             first.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
             app.tick_(None)
             self.assertFalse(app.welcome.isHidden())

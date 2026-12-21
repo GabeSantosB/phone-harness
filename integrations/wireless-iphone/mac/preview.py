@@ -168,13 +168,13 @@ class Preview(F.NSObject):
         self.existing = session_button(view, "Use Existing Connection", self, "existing:")
         self.existing.setToolTip_("Connect without advertising a new keyboard")
         self.stop_button = session_button(view, "Stop Session", self, "stopSession:")
-        self.settings_button = button(view, "Settings", self, "settings:")
+        self.settings_button = button(view, "", self, "settings:")
         self.details_button = button(view, "", self, "details:")
         for item, symbol, text in ((self.settings_button, "gearshape", "Settings"),
                                    (self.details_button, "info.circle", "Connection details")):
             item.setBordered_(False)
             item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
-            item.setImagePosition_(A.NSImageLeft if item.title() else A.NSImageOnly)
+            item.setImagePosition_(A.NSImageOnly)
             item.setContentTintColor_(INK)
             item.setAccessibilityLabel_(text)
             item.setToolTip_(text)
@@ -200,11 +200,14 @@ class Preview(F.NSObject):
         self.welcome.card.setFrameOrigin_((round((w - 360) / 2), round((h - footer - 300) / 2)))
         self.divider.setFrame_(((0, footer - 1), (w, 2)))
         y = footer - 40
-        self.status.setFrame_(((16, y + 7), (w - 254 if self.session else w - 134, 18)))
-        self.details_button.setFrame_(((min(18 + self.status.intrinsicContentSize().width, w - 234), y + 1),
-                                       (26, 30)))
-        self.stop_button.setFrame_(((w - 211, y), (105, 31)))
-        self.settings_button.setFrame_(((w - 98, y + 1), (87, 30)))
+        gear_x = w - 44
+        stop_x = gear_x - 10 - 105
+        self.settings_button.setFrame_(((gear_x, y), (32, 32)))
+        self.stop_button.setFrame_(((stop_x, y), (105, 31)))
+        status_end = stop_x - 36 if self.session else gear_x - 8
+        self.status.setFrame_(((16, y + 7), (status_end - 16, 18)))
+        info_x = min(18 + self.status.intrinsicContentSize().width, status_end + 2)
+        self.details_button.setFrame_(((info_x, y + 1), (26, 30)))
         self.action.setFrame_(((w - 153, 10), (137, 32)))
         self.home.setFrame_(((16, 10), (82, 32)))
         self.hint.setFrame_(((16, 6), (w - 174, 35)))
@@ -252,7 +255,7 @@ class Preview(F.NSObject):
             return
         if self.controls:
             self.controls.release()
-        height = min(660, self.window.contentView().bounds().size.height - 18)
+        height = min(468, self.window.contentView().bounds().size.height - 24)
         self.setup = SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (380, height)), A.NSWindowStyleMaskTitled, A.NSBackingStoreBuffered, False)
         self.setup.build(self.session.name if self.session and self.session.pin else None)

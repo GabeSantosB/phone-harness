@@ -17,12 +17,13 @@ open "dist/BetterMirroring.app"
 
 The first build downloads dependencies and produces a standalone, ad hoc
 signed app for this Mac. Drag **BetterMirroring.app** to Applications to open
-it later without a terminal. The app opens idle. **Settings** (⌘,) contains
-the illustrated setup guide, available before and during a session.
+it later without a terminal. The app opens idle. Click the gear in the lower
+right or press ⌘, to open **Settings**. The **Setup** tab has the illustrated
+guide, available before and during a session.
 
 ## Appearance and audio
 
-Open **Settings** and choose **System**, **Light** or **Dark**. System follows
+In **Settings → Preferences**, choose **System**, **Light** or **Dark**. System follows
 the Mac's appearance, including automatic changes. The window keeps the phone's
 aspect ratio when resized. The grid fills any space around the video.
 

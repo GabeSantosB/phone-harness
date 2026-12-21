@@ -65,6 +65,8 @@ packages = ["src/phone_harness"]
 only-include = [
     "src/phone_harness", "SKILL.md", "onboarding.md", "README.md", "LICENSE",
     "install.md", "setup", "agent-workspace/agent_helpers.py",
+    "integrations/hermes/README.md",
+    "integrations/openclaw/README.md",
     "integrations/wireless-iphone/README.md",
     "integrations/wireless-iphone/receiver.py",
     "integrations/wireless-iphone/airplay.py",

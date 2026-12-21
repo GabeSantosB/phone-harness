@@ -36,6 +36,9 @@ def run_receiver(action):
     if action == "start":
         command.append("--touch")
     try:
+        # Check the original stream because the CLI wraps sys.stderr even under pythonw.
+        if action == "preview" and sys.__stderr__ is None:
+            return subprocess.run(command, creationflags=subprocess.CREATE_NO_WINDOW).returncode
         return subprocess.run(command).returncode
     except KeyboardInterrupt:
         return 130

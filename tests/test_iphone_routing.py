@@ -110,6 +110,12 @@ class PersonalPhone(unittest.TestCase):
             command, = launch.call_args.args
             self.assertEqual(Path(command[6]).name, "receiver.py")
             self.assertEqual(command[7:], ["preview"])
+            self.assertNotIn("creationflags", launch.call_args.kwargs)
+
+            with patch.object(sys, "__stderr__", None), \
+                    patch.object(wireless.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True):
+                wireless.run_receiver("preview")
+                launch.assert_called_with(command, creationflags=0x08000000)
 
     @patch.object(sys, "platform", "darwin")
     def test_mac_diagnostics_stay_on_mirroring(self):

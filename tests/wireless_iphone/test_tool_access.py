@@ -33,10 +33,11 @@ class ToolTest(unittest.IsolatedAsyncioTestCase):
         await self.service.enable()
         self.addAsyncCleanup(self.service.close)
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows receiver CLI")
+    @unittest.skipUnless(sys.platform in ("win32", "linux"), "Local receiver CLI")
     async def test_cli(self):
         source = Path(__file__).resolve().parents[2]/"src"
-        env = dict(os.environ, LOCALAPPDATA=self.tmp.name, PH_AGENT_WORKSPACE=self.tmp.name,
+        env = dict(os.environ, LOCALAPPDATA=self.tmp.name, XDG_STATE_HOME=self.tmp.name,
+                   PH_AGENT_WORKSPACE=self.tmp.name, PHONE_HARNESS_HOME=self.tmp.name,
                    PYTHONPATH=str(source), PHONE_HARNESS_PLATFORM="wireless",
                    PHONE_HARNESS_NO_UPDATE_CHECK="1",DO_NOT_TRACK="1")
         p=await asyncio.create_subprocess_exec(

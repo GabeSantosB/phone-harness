@@ -1,6 +1,7 @@
 """Personal iPhone routing, with no hardware, network or desktop access."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -20,6 +21,7 @@ class PersonalPhone(unittest.TestCase):
         self.addCleanup(stack.close)
         home = stack.enter_context(tempfile.TemporaryDirectory())
         stack.enter_context(patch.dict(os.environ, PHONE_HARNESS_HOME=home, LOCALAPPDATA=home))
+        os.environ["XDG_STATE_HOME"] = str(Path(home) / "state")
         os.environ.pop("PHONE_HARNESS_PLATFORM", None)
         self.attached = stack.enter_context(patch.object(cloud, "attached", return_value=None))
         stack.enter_context(patch.object(cloud, "lost", return_value=None))
@@ -27,6 +29,7 @@ class PersonalPhone(unittest.TestCase):
     def test_same_iphone_choice_selects_only_the_host_backend(self):
         config.set("platform", "ios")
         for os_name, module, cls in (("darwin", ".ios", "IPhone"),
+                                     ("linux", ".wireless", "Wireless"),
                                      ("win32", ".wireless", "Wireless")):
             for choice in (None, "ios", "iPhone"):
                 with self.subTest(host=os_name, choice=choice), patch.object(sys, "platform", os_name), \
@@ -35,8 +38,8 @@ class PersonalPhone(unittest.TestCase):
                     load.assert_called_once_with(module, "phone_harness")
                     self.assertIs(phone, getattr(load.return_value, cls).return_value)
 
-    def test_wireless_override_cannot_load_windows_receiver_on_other_hosts(self):
-        for host in ("darwin", "linux"):
+    def test_wireless_override_is_rejected_on_unsupported_hosts(self):
+        for host in ("darwin", "freebsd"):
             with self.subTest(host=host), patch.object(sys, "platform", host), \
                     patch.object(transport.importlib, "import_module") as load:
                 with self.assertRaisesRegex(ValueError, "unknown platform"):
@@ -138,10 +141,66 @@ class PersonalPhone(unittest.TestCase):
                 self.assertEqual(wireless.run_receiver("preview"), code)
             self.assertRegex(log.read_text(), r"^\S+Z exit=17\n$")
 
-    def test_receiver_command_is_windows_only(self):
-        for host in ("darwin", "linux"):
+    def test_receiver_command_is_hidden_on_unsupported_hosts(self):
+        for host in ("darwin", "freebsd"):
             with self.subTest(host=host), patch.object(sys, "platform", host):
                 parser, _ = run._build_parser()
                 self.assertNotIn("iphone", parser._subparsers._group_actions[0].choices)
-        with patch.object(sys, "platform", "linux"), self.assertRaises(RuntimeError):
+        with patch.object(sys, "platform", "freebsd"), self.assertRaises(RuntimeError):
             transport.connect("ios")
+
+    @patch.object(sys, "platform", "linux")
+    def test_linux_commands_select_only_the_linux_entry_point(self):
+        with patch.object(wireless.shutil, "which", return_value="uv"), \
+                patch.object(wireless.subprocess, "run") as launch:
+            launch.return_value.returncode = 0
+            for args in (["start"], ["preview"], ["preview", "--no-browser"]):
+                with self.assertRaises(SystemExit) as result:
+                    run._run(["iphone", *args])
+                self.assertEqual(result.exception.code, 0)
+                command, = launch.call_args.args
+                self.assertEqual(Path(command[6]).name, "linux_receiver.py")
+                self.assertTrue(Path(command[6]).is_file())
+                self.assertEqual(command[7:], args)
+                self.assertFalse(launch.call_args.kwargs)
+            with self.assertRaises(SystemExit) as error, contextlib.redirect_stderr(io.StringIO()):
+                run._run(["iphone", "start", "--no-browser"])
+            self.assertEqual(error.exception.code, 2)
+            self.assertEqual(launch.call_count, 3)
+
+    @patch.object(sys, "platform", "linux")
+    def test_disconnected_linux_iphone_explains_the_airplay_workflow(self):
+        with patch.object(wireless, "run_receiver") as launch:
+            with self.assertRaisesRegex(RuntimeError, "phone-harness iphone start.*Screen Mirroring.*AirPlay"):
+                transport.connect("ios")
+            launch.assert_not_called()
+
+    @patch.object(sys, "platform", "linux")
+    def test_relative_linux_state_never_reads_a_working_directory_session(self):
+        with patch.dict(os.environ, XDG_STATE_HOME="relative"), \
+                patch.object(Path, "home", return_value=Path(os.environ["PHONE_HARNESS_HOME"])), \
+                patch.object(Path, "read_text", autospec=True, side_effect=FileNotFoundError) as read:
+            with self.assertRaisesRegex(RuntimeError, "iphone start"):
+                wireless.Wireless()
+            self.assertEqual(read.call_args.args[0],
+                             Path.home() / ".local/state/phone-harness/wireless-session.json")
+
+    @patch.object(sys, "platform", "linux")
+    def test_linux_uses_private_state_and_keeps_android_and_cloud_precedence(self):
+        config.set("platform", "android")
+        with patch.object(transport.importlib, "import_module") as load:
+            self.assertIs(transport.connect(), load.return_value.Android.return_value)
+        with patch.object(wireless, "run_receiver") as receiver, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(admin.run_doctor("ios"), 1)
+            receiver.assert_called_once_with("doctor")
+        root = Path(os.environ["XDG_STATE_HOME"]) / "phone-harness"
+        root.mkdir(parents=True)
+        (root / "wireless-session.json").write_text(json.dumps(
+            {"id": "a"*24, "token": "test", "port": 45890}))
+        self.attached.return_value = {"link": {"kind": "control", "url": "https://example.invalid",
+                                               "token": "test"}}
+        self.assertIs(type(transport.connect()), Remote)
+        self.assertEqual(transport.connect("ios").port, 45890)
+        self.assertEqual(transport.connect("wireless").session_id, "a"*24)
+        with self.assertRaisesRegex(RuntimeError, "only supports iPhone"):
+            transport.connect("ipad")

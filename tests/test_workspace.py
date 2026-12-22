@@ -232,6 +232,7 @@ class PackagedWorkspace(unittest.TestCase):
             "airplay.py", "digitizer.py", "gestures.py", "live.py", "navigation.py", "phone_ops.py",
             "receiver.py", "reports.py", "tool_access.py", "windows_ble.py",
             "windows_devices.py", "workspace.js",
+            "linux_receiver.py", "linux_ble.py", "linux_ocr.py",
         })
 
     def test_an_installed_wheel_seeds_without_clobbering_edits(self):

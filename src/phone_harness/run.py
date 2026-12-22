@@ -362,17 +362,22 @@ def _build_parser():
     parser.add_argument("--doctor", nargs="?", const="", default=None, metavar="PLATFORM",
                         help=argparse.SUPPRESS)
     commands = "doctor,skill,config,update,cloud,android"
-    if sys.platform == "win32":
+    if sys.platform in ("win32", "linux"):
         commands += ",iphone"
     sub = parser.add_subparsers(
         dest="command", required=False,
         metavar="{" + commands + "}",
     )
 
-    if sys.platform == "win32":
-        iphone = sub.add_parser("iphone", help="connect or preview a personal iPhone on Windows")
+    if sys.platform in ("win32", "linux"):
+        host = "Linux" if sys.platform == "linux" else "Windows"
+        iphone = sub.add_parser("iphone", help=f"connect or preview a personal iPhone on {host}")
+        viewer = "Chromium or Chrome" if sys.platform == "linux" else "Chrome"
         iphone.add_argument("action", choices=["start", "preview"],
-                            help="start a ten-minute CLI session or open a live preview in Chrome")
+                            help=f"start a ten-minute CLI session or open a live preview in {viewer}")
+        if sys.platform == "linux":
+            iphone.add_argument("--no-browser", action="store_true",
+                                help="print the private preview URL for an SSH tunnel")
 
     doctor = sub.add_parser(
         "doctor",
@@ -506,6 +511,10 @@ def _run(args):
         os.environ["PHONE_HARNESS_SESSION"] = ns.session
     if ns.command == "iphone":
         from .wireless import run_receiver
+        if getattr(ns, "no_browser", False):
+            if ns.action != "preview":
+                parser.error("--no-browser requires iphone preview")
+            sys.exit(run_receiver(ns.action, no_browser=True))
         sys.exit(run_receiver(ns.action))
     if ns.command == "doctor" or (ns.command is None and ns.doctor is not None):
         if ns.command == "doctor":

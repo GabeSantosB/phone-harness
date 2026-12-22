@@ -127,8 +127,13 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.device.events)
 
     async def test_initial_handshake_preserves_native_video_once(self):
-        self.screen.video(self.units[1])
-        self.assertEqual(await self.connect(), b"\x01" + self.units[0].data)
+        # A mounted checkout under WSL can spend the entire startup window
+        # loading the HTTP client. Model an early viewer on the media clock
+        # without changing asyncio's real network deadlines.
+        with patch("airplay.time") as clock:
+            clock.monotonic.return_value = self.screen.updated + .10
+            self.screen.video(self.units[1])
+            self.assertEqual(await self.connect(), b"\x01" + self.units[0].data)
         self.assertEqual(await self.ws.receive_bytes(timeout=2), b"\x00" + self.units[1].data)
         self.assertFalse(self.screen.take_startup())
         self.screen.video(self.units[2])
@@ -139,6 +144,15 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
             self.screen.video(self.units[1])
         self.assertIsNone(self.screen.startup)
         self.assertFalse(Video(self.screen).direct)
+
+    def test_native_startup_packets_expire_after_a_quarter_second(self):
+        first = self.screen.updated
+        with patch("airplay.time") as clock:
+            clock.monotonic.return_value = first + .10
+            self.screen.video(self.units[1])
+            self.assertEqual(self.screen.startup, [unit.data for unit in self.units[:2]])
+            clock.monotonic.return_value = first + .251
+            self.assertEqual(self.screen.take_startup(), [])
 
     async def test_late_join_starts_decodable_and_switches_at_next_idr(self):
         self.screen.video(self.units[1])

@@ -1,8 +1,9 @@
 # Personal iPhone (iPhone Mirroring)
 
-For a window showing an unlocked iPhone, see [BetterMirroring for macOS and
-Windows](../integrations/BetterMirroring/README.md). For CLI control on Windows,
-use the [Windows receiver guide](../integrations/BetterMirroring/windows/README.md#connect-for-cli-use).
+For a window showing an unlocked iPhone, see [BetterMirroring](../integrations/BetterMirroring/README.md).
+For personal iPhone CLI control, see the experimental
+[Windows](../integrations/BetterMirroring/windows/README.md#connect-for-cli-use)
+and [Linux](../integrations/BetterMirroring/linux/README.md) receivers.
 
 Drives the user's own iPhone through the Mac's iPhone Mirroring window.
 

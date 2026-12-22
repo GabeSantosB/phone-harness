@@ -47,6 +47,7 @@ class FakeKeyboard:
 class TestWatch(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.stop_stream = asyncio.Event()
+        self.script_requested = asyncio.Event()
         self.sent = asyncio.Event()
         self.seen = asyncio.Event()
         self.rx_count = 0
@@ -58,6 +59,7 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         async def page(req):
             response = await original_page(req)
             if req.path == "/watch.js":
+                self.script_requested.set()
                 response.body += self.script.encode()
             if req.path == "/watch.js" and self.auto_start:
                 response.body += b"""
@@ -644,6 +646,9 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
                      "--disable-sync","--no-default-browser-check","--user-data-dir="+profile,"--app="+self.url],
                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 try:
+                    # Give a cold Chrome process its own startup budget. Once
+                    # it requests the viewer, keep both receiver deadlines.
+                    await asyncio.wait_for(self.script_requested.wait(), 30)
                     await asyncio.wait_for(self.sent.wait(),10)
                     await asyncio.wait_for(self.seen.wait(),10)
                     self.stop_stream.set()

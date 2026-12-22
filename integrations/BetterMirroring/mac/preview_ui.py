@@ -6,15 +6,13 @@ import AppKit as A
 import Foundation as F
 import objc
 
+from control_picker import ControlPicker
 
-AUDIO_CHOICES = ("iPhone", "Mute")
+
+PAIRING_TIP = "AssistiveTouch → Devices → Bluetooth Devices"
+PAIRING_PATH = "Settings → Accessibility → Touch → " + PAIRING_TIP
 APPEARANCES = ("System", "Light", "Dark")
 NATIVE_THEMES = (None, A.NSAppearanceNameAqua, A.NSAppearanceNameDarkAqua)
-
-
-def audio_output():
-    choice = F.NSUserDefaults.standardUserDefaults().stringForKey_("BetterMirroringAudio")
-    return choice if choice in AUDIO_CHOICES else "Mute"
 
 
 def appearance_index():
@@ -71,6 +69,28 @@ def button(view, title, target, action):
     return item
 
 
+def button_shape(bounds):
+    """Use the same soft corners at every button height, inset for a one-point stroke."""
+    (x, y), (w, h) = A.NSInsetRect(bounds, .5, .5)
+    right, bottom = x + w, y + h
+    radius = min(w, h) * .4
+    # Longer tangent handles than a circular arc give the corners a squircle profile.
+    inset = radius / 3
+    path = A.NSBezierPath.bezierPath()
+    path.moveToPoint_((x + radius, y))
+    path.lineToPoint_((right - radius, y))
+    path.curveToPoint_controlPoint1_controlPoint2_((right, y + radius), (right - inset, y), (right, y + inset))
+    path.lineToPoint_((right, bottom - radius))
+    path.curveToPoint_controlPoint1_controlPoint2_(
+        (right - radius, bottom), (right, bottom - inset), (right - inset, bottom))
+    path.lineToPoint_((x + radius, bottom))
+    path.curveToPoint_controlPoint1_controlPoint2_((x, bottom - radius), (x + inset, bottom), (x, bottom - inset))
+    path.lineToPoint_((x, y + radius))
+    path.curveToPoint_controlPoint1_controlPoint2_((x + radius, y), (x, y + inset), (x + inset, y))
+    path.closePath()
+    return path
+
+
 class SessionButton(A.NSButton):
     """Keep native button actions and keyboard focus with Phone Cloud's primary and outline styles."""
     tracking = None
@@ -100,14 +120,19 @@ class SessionButton(A.NSButton):
     def drawRect_(self, rect):
         # Resolve dynamic colors when drawing, including macOS appearance changes.
         if self.primary:
-            bg, border = (POSITIVE_SOFT, POSITIVE) if self.hover else (INK, INK)
+            bg, border = (POSITIVE_SOFT, POSITIVE) if self.hover else (POSITIVE, POSITIVE)
         else:
             bg, border = (SOFT, INK) if self.hover else (PAPER, LINE)
-        border.setFill()
-        A.NSRectFill(self.bounds())
+        shape = button_shape(self.bounds())
         bg.setFill()
-        A.NSRectFill(A.NSInsetRect(self.bounds(), 1, 1))
+        shape.fill()
+        border.setStroke()
+        shape.stroke()
+        shape.addClip()
         objc.super(SessionButton, self).drawRect_(rect)
+
+    def drawFocusRingMask(self):
+        button_shape(self.bounds()).fill()
 
 
 def session_button(view, title, target, action, primary=False):
@@ -170,19 +195,64 @@ class Welcome(Paper):
         self.mark = illustration(self.card, "phone", ((124, 188), (112, 112)), "Phone Harness")
         self.heading = label(self.card, 32, A.NSFontWeightBold)
         self.heading.setFrame_(((0, 138), (360, 46)))
-        self.start = session_button(self.card, "Start Session", owner, "startSession:", primary=True)
+        self.heading.setStringValue_(owner.window.title())
+        self.byline = label(self.card, 16, A.NSFontWeightMedium, MUTED)
+        self.byline.setStringValue_("by Phone Harness")
+        self.byline.setFrame_(((0, 116), (360, 24)))
+        self.start = session_button(self.card, "Connect iPhone", owner, "startSession:", primary=True)
+        self.start.setFrame_(((104, 50), (152, 42)))
+        self.start.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("airplayvideo", None))
+        self.start.setToolTip_("Start an AirPlay receiver, then choose it on the iPhone. Bluetooth control is optional.")
         self.start.setImageHugsTitle_(True)
         self.start.setImagePosition_(A.NSImageRight)
+        self.control_row = A.NSView.alloc().initWithFrame_(((20, 24), (320, 64)))
+        self.card.addSubview_(self.control_row)
+        caption = label(self.control_row, 13, A.NSFontWeightMedium)
+        caption.setStringValue_("Bluetooth control")
+        caption.setFrame_(((0, 38), (122, 20)))
+        self.picker = ControlPicker.new()
+        target = session_button(self.control_row, "Choose later", self.picker, "open:")
+        target.setFrame_(((128, 31), (188, 33)))
+        target_hint = label(self.control_row, 12, color=MUTED)
+        target_hint.setFrame_(((0, 0), (320, 20)))
+        self.picker.build(target, target_hint)
         self.detail = label(self.card, 14, color=MUTED)
-        self.detail.setFrame_(((2, 96), (356, 41)))
-        self.fields = ReceiverCard.alloc().initWithFrame_(((22, 18), (316, 96)))
+        self.detail.setFrame_(((2, 0), (356, 41)))
+        self.guide = label(self.card, 12, color=MUTED)
+        self.guide.setFrame_(((0, 241), (360, 18)))
+        self.fields = ReceiverCard.alloc().initWithFrame_(((22, 0), (316, 236)))
         self.card.addSubview_(self.fields)
-        rule = A.NSBox.alloc().initWithFrame_(((16, 47), (284, 2)))
-        rule.setBoxType_(A.NSBoxSeparator)
-        self.fields.addSubview_(rule)
-        self.destination = self.row("Receiver", 62)
-        self.code = self.row("AirPlay code", 14)
+        for y in (187, 139):
+            rule = A.NSBox.alloc().initWithFrame_(((16, y), (284, 2)))
+            rule.setBoxType_(A.NSBoxSeparator)
+            self.fields.addSubview_(rule)
+        self.destination = self.row("Receiver", 202)
+        self.code = self.row("AirPlay code", 154)
         self.code.setFont_(A.NSFont.monospacedSystemFontOfSize_weight_(17, A.NSFontWeightSemibold))
+        heading = label(self.fields, 13, A.NSFontWeightSemibold)
+        heading.setStringValue_("Bluetooth control")
+        heading.setAlignment_(A.NSTextAlignmentLeft)
+        heading.setFrame_(((17, 107), (176, 20)))
+        optional = label(self.fields, 12, color=MUTED)
+        optional.setStringValue_("Optional")
+        optional.setAlignment_(A.NSTextAlignmentRight)
+        optional.setFrame_(((200, 107), (99, 20)))
+
+    @objc.python_method
+    def layout_card(self):
+        w, h = self.bounds().size
+        # Keep the receiver, code and both Bluetooth actions together, even at 382 × 480.
+        waiting = not self.fields.isHidden()
+        extra = 0 if self.detail.isHidden() else 28
+        offset = self.fields.frame().size.height - 88 if waiting else 54 + extra
+        mark_size = min(112, h - 188 - offset - 32) if waiting else 112
+        height = 188 + offset + mark_size
+        self.card.setFrame_(((round((w - 360) / 2), round((h - height) / 2)), (360, height)))
+        self.mark.setFrame_(((round((360 - mark_size) / 2), 188 + offset), (mark_size, mark_size)))
+        self.heading.setFrameOrigin_((0, 138 + offset))
+        self.byline.setFrameOrigin_((0, 116 + offset))
+        self.start.setFrameOrigin_((104, 50 + offset))
+        self.control_row.setFrameOrigin_((20, 24 + extra))
 
     @objc.python_method
     def row(self, title, y):
@@ -198,21 +268,12 @@ class Welcome(Paper):
     @objc.python_method
     def show(self, session=None, *, ended=False, error=None):
         ready = bool(session and session.pin and not session.stopping)
-        title = "Couldn’t start session" if error else "Preview ended" if ended else "Mirror your iPhone"
-        centered = A.NSMutableParagraphStyle.new()
-        centered.setAlignment_(A.NSTextAlignmentCenter)
-        self.heading.setAttributedStringValue_(F.NSAttributedString.alloc().initWithString_attributes_(
-            title, {A.NSFontAttributeName: A.NSFont.fontWithName_size_("Arial-BoldMT", 32)
-                   or self.heading.font(), A.NSKernAttributeName: -1.4,
-                   A.NSParagraphStyleAttributeName: centered, A.NSForegroundColorAttributeName: INK}))
-        # Even an empty NSTextField intercepts clicks over Start Session.
-        detail = error or ("Mirroring and control are off." if ended else "")
-        self.detail.setStringValue_(detail)
-        self.detail.setHidden_(not detail)
-        self.start.setFrame_(((104, 50 if detail else 81), (152, 42)))
-        self.start.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
-            "arrow.clockwise" if ended else "arrow.right", None))
+        self.detail.setStringValue_(error or "")
+        self.detail.setHidden_(not error)
+        self.control_row.setHidden_(session is not None)
         self.fields.setHidden_(not ready)
+        self.guide.setHidden_(not ready)
+        self.guide.setStringValue_("On iPhone, open Control Center → Screen Mirroring")
         self.destination.setStringValue_(session.name if ready else "")
         self.code.setStringValue_(session.pin if ready else "")
         self.start.setHidden_(ready)
@@ -221,7 +282,7 @@ class Welcome(Paper):
         if session:
             self.start.setTitle_("Stopping…" if session.stopping else "Starting…")
         else:
-            self.start.setTitle_("Start Again" if ended else "Start Session")
+            self.start.setTitle_("Connect" if ended else "Connect iPhone")
 
 
 class SheetBackground(A.NSView):
@@ -275,30 +336,33 @@ class SetupPage(SheetBackground):
     @objc.python_method
     def build(self, receiver):
         self.y = 24
-        self.text("1. Start a session", True)
-        self.text("Connect both devices to the same trusted Wi-Fi. Click Start Session on your Mac. "
-                  "Allow local network access if prompted. Keep your iPhone unlocked.")
+        self.text("1. Mirror your iPhone", True)
+        self.text("Use the same Wi-Fi. Click Connect iPhone on your Mac. Allow local network access if asked.")
+        self.text("Unlock your iPhone. Open Control Center → Screen Mirroring. Match the four characters "
+                  "in this tab. Enter the AirPlay code if asked.")
+        self.mirror = self.picture("mirror", 148, "Screen Mirroring and the receiver for this tab", receiver)
+        self.text("For viewing only, stop here. Already paired? Click Choose Bluetooth target… and select this iPhone, "
+                  "then go to step 3.")
         self.y += 14
-        self.text("2. Mirror your screen", True)
-        self.text("On iPhone, open Control Center and tap Screen Mirroring. Choose the BetterMirroring "
-                  "name with the four characters shown on your Mac. Enter the AirPlay code if asked.")
-        self.mirror = self.picture("mirror", 148, "Screen Mirroring in Control Center and the receiver list", receiver)
-        self.text("3. Connect Bluetooth for control", True)
-        self.text("For viewing only, skip the remaining steps. For control, allow Bluetooth access on your Mac.")
-        self.text("If you share an Apple Account, try Use Existing Connection first. If needed, open "
-                  "Connection options → Find Saved Device and choose your iPhone.")
-        self.text("For a new pairing, click Pair for Control. On iPhone, open Settings → Bluetooth. "
-                  "Tap your Mac’s name or PH Keys and confirm the matching codes on both devices.")
-        self.picture("bluetooth", 93, "Example of PH Keys in Bluetooth settings for a new pairing")
-        self.text("4. Turn on Zoom for touch", True)
-        self.text("On iPhone, open Settings → Accessibility → Zoom. Turn on Zoom and leave it on at 1×. "
-                  "If the screen enlarges, double-tap with three fingers to return to normal size.")
+        self.text("2. Pair a new iPhone", True)
+        self.text("On your Mac, click Pair for Control → Start Pairing. Allow Bluetooth if asked.")
+        self.text(f"On the iPhone you’re pairing, open {PAIRING_PATH}.")
+        self.text("Tap your Mac’s name. Confirm the Bluetooth codes on both devices only if they match.")
+        self.picture("bluetooth", 93, "Tap your Mac under Bluetooth Devices in AssistiveTouch")
+        self.text("3. Turn on touch", True)
+        self.text("On your iPhone, open Settings → Accessibility → Zoom. Turn Zoom on and leave it at 1×. "
+                  "If the screen enlarges, double-tap with three fingers.")
         self.picture("zoom", 104, "Zoom enabled at 1× with the three-finger double-tap gesture")
-        self.text("5. Enable control", True)
-        self.text("Hold your iPhone upright. Check that video and Bluetooth use the same phone, then "
-                  "click Enable Control. Click to tap, drag to swipe or type in a text field.")
-        self.text("Stop Control keeps video running. Stop Session ends both connections and leaves "
-                  "BetterMirroring open.")
+        self.text("4. Check the phone", True)
+        self.text("Keep your iPhone upright. At Input ready, click Check Control… Verify the Bluetooth target "
+                  "and the receiver in Screen Mirroring on that same phone. Only then click Enable Control.")
+        self.text("Click to tap, drag to swipe or type in a text field.")
+        self.y += 14
+        self.text("Save and reconnect", True)
+        self.text("Click Save Phone. Next time, Devices → Reconnect starts a receiver and requests saved "
+                  "Bluetooth control. Select the new receiver on your iPhone and check the phone again.")
+        self.text("Use + for another tab. Pair one phone at a time. The grid shows all tabs. Stop Control "
+                  "frees the target. The power button (Stop Session) resets the tab for any iPhone.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))
 
 
@@ -310,7 +374,8 @@ class SettingsTab(A.NSButton):
         width, height = self.bounds().size
         thickness = 2 if self.selected else 1
         (INK if self.selected else LINE).setFill()
-        A.NSRectFill(((0, height - thickness), (width, thickness)))
+        A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            ((0, height - thickness), (width, thickness)), thickness / 2, thickness / 2).fill()
 
 
 class SettingsSheet(A.NSPanel):
@@ -325,9 +390,10 @@ class SettingsSheet(A.NSPanel):
         for i, (name, symbol) in enumerate(zip(items, icons)):
             item = session_button(view, name, self, action)
             item.setFont_(A.NSFont.systemFontOfSize_weight_(14, A.NSFontWeightMedium))
-            item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
-            item.setImagePosition_(A.NSImageLeft)
-            item.setImageHugsTitle_(True)
+            if symbol:
+                item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+                item.setImagePosition_(A.NSImageLeft)
+                item.setImageHugsTitle_(True)
             left = round(i * step)
             right = round((i + 1) * step) - gap
             item.setFrame_(((left, y + 35), (right - left, 38)))
@@ -353,12 +419,22 @@ class SettingsSheet(A.NSPanel):
         width, height = view.bounds().size
         margin = 24
         inner = width - 2 * margin
-        illustration(view, "phone", ((margin - 5, 18), (46, 46)), "Phone Harness")
-        sheet_text(view, "Settings", 72, 15, 200, 22, A.NSFontWeightSemibold, INK)
-        sheet_text(view, "Better Mirroring by Phone Harness", 72, 44, 211, 12, color=MUTED)
+        mark = illustration(view, "phone", ((margin - 5, 18), (46, 46)), "Phone Harness")
+        center = A.NSMidY(mark.frame())
+        heading = F.NSMutableAttributedString.alloc().initWithString_attributes_(
+            "Settings\n", {A.NSFontAttributeName: A.NSFont.systemFontOfSize_weight_(22, A.NSFontWeightSemibold),
+                           A.NSForegroundColorAttributeName: INK})
+        heading.appendAttributedString_(F.NSAttributedString.alloc().initWithString_attributes_(
+            "Better Mirroring by Phone Harness", {A.NSFontAttributeName: A.NSFont.systemFontOfSize_(12),
+                                                  A.NSForegroundColorAttributeName: MUTED}))
+        title = A.NSTextField.labelWithAttributedString_(heading)
+        title.sizeToFit()
+        # Account for the extra leading above the larger first line.
+        title.setFrameOrigin_((72, round(center - title.frame().size.height / 2 - 1.5)))
+        view.addSubview_(title)
         done = session_button(view, "Done", self, "closeSettings:")
         done.setFont_(A.NSFont.systemFontOfSize_weight_(13, A.NSFontWeightMedium))
-        done.setFrame_(((width - margin - 66, 24), (66, 32)))
+        done.setFrame_(((width - margin - 66, center - 16), (66, 32)))
         done.setKeyEquivalent_("\r")
 
         self.tabs = []
@@ -382,8 +458,9 @@ class SettingsSheet(A.NSPanel):
         divider.setBoxType_(A.NSBoxSeparator)
         self.preferences.addSubview_(divider)
         self.outputs, self.note = self.choices(
-            "Audio", AUDIO_CHOICES, ("iphone", "speaker.slash"),
-            AUDIO_CHOICES.index(audio_output()), 184, "changeAudio:", self.audio_note())
+            "Audio", ("Mute", "iPhone · Coming soon"), ("speaker.slash", None),
+            0, 184, None, "All mirroring sessions are muted.")
+        self.outputs[1].setEnabled_(False)
 
         # Leave space outside the text column for an always-visible scroll bar.
         self.guide = A.NSScrollView.alloc().initWithFrame_(((margin, top), (width - margin, height - top)))
@@ -407,23 +484,11 @@ class SettingsSheet(A.NSPanel):
             tab.setFont_(A.NSFont.systemFontOfSize_weight_(14, weight))
             tab.setNeedsDisplay_(True)
 
-    @objc.python_method
-    def audio_note(self):
-        if audio_output() == "iPhone":
-            return "Keep sound on your iPhone next session. If mirroring stops after a minute, try Mute."
-        return "Your next session will be silent. Choose iPhone to try playing sound on your phone."
-
     def changeAppearance_(self, sender):
         index = sender.tag()
         F.NSUserDefaults.standardUserDefaults().setObject_forKey_(APPEARANCES[index], "BetterMirroringAppearance")
         self.select(self.themes, index)
         apply_appearance(index)
-
-    def changeAudio_(self, sender):
-        index = sender.tag()
-        F.NSUserDefaults.standardUserDefaults().setObject_forKey_(AUDIO_CHOICES[index], "BetterMirroringAudio")
-        self.select(self.outputs, index)
-        set_sheet_text(self.note, self.audio_note())
 
     def closeSettings_(self, sender):
         self.sheetParent().endSheet_(self)

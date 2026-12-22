@@ -7,5 +7,6 @@ import unittest
 if any(find_spec(name) is None for name in ("aiohttp", "av", "PIL", "pylibairplay")):
     raise unittest.SkipTest("Windows receiver dependencies are not installed")
 
-# The receiver runs as a script and imports its sibling modules by name.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "integrations" / "wireless-iphone"))
+# Both builds load the shared modules and their own local modules by name.
+ROOT = Path(__file__).resolve().parents[2] / "integrations" / "BetterMirroring"
+sys.path[:0] = [str(ROOT / "shared"), str(ROOT / "windows"), str(ROOT)]

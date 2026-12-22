@@ -62,10 +62,13 @@ def hid_service():
 
 
 class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate")]):
-    link = None
+    link = publisher = routes = None
+    enrolling = None
+    pairing = False
+    pairing_filter = None
 
     @objc.python_method
-    def start(self, existing=False):
+    def start(self, existing=False, reserved=None, sharing=None):
         self.error = None
         self.status = "Starting Bluetooth…"
         self.peer = None
@@ -75,13 +78,102 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         # Only keep the stages reached during this attempt. No device IDs,
         # key data or request bodies are needed to explain a stalled setup.
         self.accessed = self.map_requested = False
-        self.link = ExistingLink.new() if existing else None
+        self.link = reserved if reserved is not None else ExistingLink.new() if existing else None
+        self.pairing = self.link is None
+        self.ignored_subscriber = False
+        self.published = False
+        self.next_check = 0
+        if sharing is not None:
+            self.join(sharing)
+            return
         self.manager = CB.CBPeripheralManager.alloc().initWithDelegate_queue_(self, None)
+
+    @objc.python_method
+    def join(self, sharing):
+        """Share one published service. Each route owns a separate peer and queue."""
+        self.manager = None
+        if not sharing.ready() or not sharing.peer:
+            self.stop("Finish or cancel Bluetooth setup in the other tab first. Video can stay on.")
+            return
+        publisher = sharing.publisher or sharing
+        if publisher.enrolling or (publisher.routes and any(not r.ready() for r in publisher.routes.values())):
+            self.stop("Finish or cancel the other Bluetooth setup first.")
+            return
+        if self.pairing:
+            if publisher.routes is None:
+                publisher.routes = {sharing.peer.identifier(): sharing}
+            self.publisher = publisher
+            self.manager, self.inputs = sharing.manager, sharing.inputs
+            # Already subscribed peers cannot count as the newly paired phone.
+            self.preexisting = {c.identifier() for char in self.inputs.values()
+                                for c in char.subscribedCentrals() or ()}
+            publisher.enrolling = self
+            self.advertise(self.manager)
+            return
+        if not self.link or not self.link.target:
+            self.stop("Select a specific Bluetooth device.")
+            return
+        key = self.link.target.identifier()
+        if key == sharing.peer.identifier() or (publisher.routes and key in publisher.routes):
+            self.stop("That Bluetooth device is already in use in another tab.")
+            return
+        if publisher.routes is None:
+            publisher.routes = {sharing.peer.identifier(): sharing}
+        publisher.routes[key] = self
+        self.publisher = publisher  # Retain the delegate even if its original tab closes.
+        self.manager, self.inputs = sharing.manager, sharing.inputs
+        self.published = True
+        self.status = "Waiting for input…"
+        self.link.connect()
+        self.reconcile(time.monotonic())
+
+    @objc.python_method
+    def reconcile(self, now):
+        """Recover already-subscribed reports for exactly the reserved peer.
+
+        macOS need not deliver a new subscription callback on an existing
+        connection. A BLE connection alone is never evidence of a HID route.
+        """
+        if (not self.manager or not self.published or not self.link or not self.link.target or not self.link.requested
+                or self.link.failure or now < self.next_check or self.ready()):
+            return
+        self.next_check = now + 1
+        key = self.link.target.identifier()
+        present = set()
+        for kind, char in self.inputs.items():
+            for central in char.subscribedCentrals() or ():
+                if central.identifier() == key:
+                    present.add(kind)
+                    self.subscribe(self.manager, central, char)
+                    if not self.manager:
+                        return
+        if {KEYBOARD, TOUCH} <= present:
+            # Both encrypted input endpoints currently list this exact
+            # subscriber. The separate outbound BLE callback can arrive late.
+            self.link.input_attached = True
+
+    @objc.python_method
+    def advertise(self, manager):
+        self.status = "Pair on iPhone…"
+        manager.startAdvertising_({CB.CBAdvertisementDataServiceUUIDsKey: [uuid("1812")],
+                                       CB.CBAdvertisementDataLocalNameKey: LOCAL_NAME})
+
+    @objc.python_method
+    def finish_pairing(self):
+        # Keep the selected central pinned in routes after confirmation.
+        self.pairing_filter = None
+        publisher = self.publisher or self
+        if publisher.routes is None:
+            publisher.routes = {self.peer.identifier(): self}
+        if publisher.enrolling is self:
+            publisher.enrolling = None
 
     @objc.python_method
     def progress(self):
         detail = self.input_progress()
         if self.link and not self.ready():
+            if self.link.target and self.ignored_subscriber:
+                detail = "Ignored a different Bluetooth connection. Waiting for the selected iPhone.\n" + detail
             return self.link.note + "\n" + detail
         return detail
 
@@ -95,6 +187,9 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             channels = [name for kind, name in ((KEYBOARD, "Keyboard"), (TOUCH, "Touch"),
                                                  (POINTER, "Pointer")) if kind in self.kinds]
             return "Subscribed to " + ", ".join(channels) + ". " + self.status
+        if self.ignored_subscriber and self.pairing:
+            return ("Ignored a Bluetooth phone assigned elsewhere. Still waiting for this iPhone. "
+                    "For a saved phone, select its target in Devices.")
         if self.map_requested:
             return "Input layout requested. No input subscriptions yet."
         if self.accessed:
@@ -103,6 +198,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
 
     @objc.python_method
     def stop(self, error=None):
+        self.pairing_filter = None
         self.error = error
         self.kinds.clear()
         self.pending.clear()
@@ -111,6 +207,15 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             self.link.stop()
             self.link = None
         manager, self.manager = self.manager, None
+        publisher = self.publisher or self
+        self.publisher = None
+        if manager and publisher.routes is not None:
+            if publisher.enrolling is self:
+                publisher.enrolling = None
+                manager.stopAdvertising()
+            publisher.routes = {key: route for key, route in publisher.routes.items() if route is not self}
+            if publisher.routes or publisher.enrolling:
+                return
         if manager:
             manager.setDelegate_(None)
             if manager.state() == CB.CBManagerStatePoweredOn:
@@ -119,6 +224,13 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
 
     def peripheralManagerDidUpdateState_(self, manager):
         state = manager.state()
+        if self.routes is not None:
+            if state != CB.CBManagerStatePoweredOn:
+                if self.enrolling:
+                    self.enrolling.stop("Bluetooth disconnected during pairing.")
+                for route in tuple(self.routes.values()):
+                    route.stop("Bluetooth disconnected. Reconnect to resume control.")
+            return
         if state == CB.CBManagerStatePoweredOn:
             try:
                 self.service, self.values, self.inputs = hid_service()
@@ -141,20 +253,26 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         if error:
             self.stop("macOS declined the keyboard and touchscreen. " + error.localizedDescription())
             return
+        self.published = True
         if self.link:
             # The system may already have an iPhone connected as a central.
             # Publish on that link without a new accessory advertisement.
             self.status = "Waiting for input…"
-            self.link.start()
+            if self.link.target is not None:
+                self.link.connect()
+            else:
+                self.link.start()
             return
-        manager.startAdvertising_({CB.CBAdvertisementDataServiceUUIDsKey: [uuid("1812")],
-                                   CB.CBAdvertisementDataLocalNameKey: LOCAL_NAME})
+        self.advertise(manager)
 
     def peripheralManagerDidStartAdvertising_error_(self, manager, error):
+        route = self.enrolling if self.routes is not None else self
+        if not route or route.manager != manager:
+            return
         if error:
-            self.stop(error.localizedDescription())
-        elif not self.peer:
-            self.status = "Waiting for iPhone…"
+            route.stop(error.localizedDescription())
+        elif not route.peer:
+            route.status = "Waiting for iPhone…"
 
     def peripheralManager_didReceiveReadRequest_(self, manager, request):
         if not self.peer:
@@ -184,14 +302,41 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         manager.respondToRequest_withResult_(requests[0], result)
 
     def peripheralManager_central_didSubscribeToCharacteristic_(self, manager, central, char):
+        key = central.identifier()
+        route = self if self.routes is None else self.routes.get(key)
+        joining = route is None
+        if joining:
+            if not self.enrolling or key in self.enrolling.preexisting:
+                return
+            route = self.enrolling
+        if manager != route.manager:
+            return
+        # The OS can re-subscribe a previously paired phone immediately.
+        # Never let that claim another tab's slot or stop its advertising.
+        if route.pairing_filter and not route.pairing_filter(str(key)):
+            route.ignored_subscriber = True
+            return
+        if joining:
+            if route.peer:
+                route.stop("Multiple new devices subscribed. Pair one phone at a time.")
+                return
+            self.routes[key] = route
+        route.subscribe(manager, central, char)
+
+    @objc.python_method
+    def subscribe(self, manager, central, char):
         if self.link and not self.link.accepts(central):
-            self.stop("A different device subscribed. Bluetooth control was stopped.")
+            # Publishing HID can wake other paired devices before the chosen
+            # phone subscribes. As on shared routes, only the exact target
+            # may contribute reports. Leave its request and deadline intact.
+            self.ignored_subscriber = True
             return
         if self.peer and self.peer.identifier() != central.identifier():
             self.stop("Multiple devices connected. Pair only the mirrored iPhone.")
             return
         self.peer = central
-        manager.stopAdvertising()
+        if self.pairing and (self.routes is None or self.enrolling is self):
+            manager.stopAdvertising()
         self.kinds.update(k for k, c in self.inputs.items() if c == char)
         if KEYBOARD in self.kinds and TOUCH not in self.kinds:
             self.status = "Waiting for touch…"
@@ -201,12 +346,17 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             self.status = "Waiting for input…"
 
     def peripheralManager_central_didUnsubscribeFromCharacteristic_(self, manager, central, char):
-        self.stop("Bluetooth disconnected. Pair again to resume control.")
+        route = self if self.routes is None else self.routes.get(central.identifier())
+        if route and manager == route.manager and route.peer and route.peer.identifier() == central.identifier():
+            route.stop("Bluetooth disconnected. Reconnect to resume control.")
 
     @objc.python_method
     def ready(self):
+        if not self.peer or not self.manager:
+            return False
         if self.link and (self.link.failure or
-                          (self.link.target is not None and not self.link.attached)):
+                          not self.link.accepts(self.peer) or
+                          (self.link.target is not None and not (self.link.attached or self.link.input_attached))):
             return False
         return {KEYBOARD, TOUCH} <= self.kinds
 
@@ -225,6 +375,9 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
 
     @objc.python_method
     def flush(self):
+        if not self.ready():
+            self.pending.clear()
+            return
         while self.pending:
             kind, data, then = self.pending[0]
             if time.monotonic() - then > .25:
@@ -237,4 +390,6 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             self.pending.popleft()
 
     def peripheralManagerIsReadyToUpdateSubscribers_(self, manager):
-        self.flush()
+        for route in (self,) if self.routes is None else tuple(self.routes.values()):
+            if manager == route.manager:
+                route.flush()

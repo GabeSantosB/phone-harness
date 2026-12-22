@@ -32,18 +32,15 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"CSeq: 4", head)
         return plistlib.loads(body)["streams"]
 
-    async def test_phone_audio_only_changes_audio_support_in_discovery_and_info(self):
-        default = self.receiver.info_plist()
-        self.assertTrue(default["features"] & Feature.AUDIO)
-        self.receiver.phone_audio = True
-        requested = self.receiver.info_plist()
-        self.assertEqual(requested["features"], default["features"] & ~int(Feature.AUDIO))
-        self.assertEqual(requested["pk"], default["pk"])
+    async def test_muted_receiver_advertises_its_silent_audio_track(self):
+        # Muting accepts and discards the stream. Removing AUDIO would request phone playback.
+        info = self.receiver.info_plist()
+        self.assertTrue(info["features"] & Feature.AUDIO)
         with patch("mac.stream.Announcement") as advert:
             advert.return_value.start = AsyncMock()
             advert.return_value.stop = AsyncMock()
             await self.receiver._publish()
-            self.assertEqual(advert.call_args.args[0].features, requested["features"])
+            self.assertEqual(advert.call_args.args[0].features, info["features"])
             await self.receiver.close()
 
     async def test_real_udp_ports_for_audio_and_repeated_setups(self):
@@ -137,9 +134,40 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
                             await task
                         await asyncio.sleep(.01)
                 self.assertEqual(events, ["published"])
+                self.receiver.on_session(MagicMock(device_name="Studio iPhone"))
+                self.assertEqual(self.receiver.video_name, "Studio iPhone")
+                self.assertIsNone(self.receiver.end_reason)
+                self.receiver.on_session(None)
+                self.assertEqual(self.receiver.end_reason, "AirPlay session changed")
                 await asyncio.gather(self.receiver.close(), self.receiver.close())
                 self.assertEqual(events, ["published", "withdrawn", "closed"])
                 self.assertFalse(self.receiver._server.is_serving())
             finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def test_video_end_time_records_first_callback_only(self):
+        from datetime import datetime, timezone
+        with patch("mac.stream.Announcement") as advert:
+            advert.return_value.start = AsyncMock()
+            advert.return_value.stop = AsyncMock()
+            task = asyncio.create_task(self.receiver.serve())
+            try:
+                async with asyncio.timeout(2):
+                    while not self.receiver.port:
+                        if task.done():
+                            await task
+                        await asyncio.sleep(.01)
+                self.assertIsNone(self.receiver.ended_at)
+                before = datetime.now(timezone.utc)
+                self.receiver.on_end(None)
+                self.assertEqual(self.receiver.end_reason, "AirPlay video connection closed")
+                first = self.receiver.ended_at
+                self.assertLessEqual(before, first)
+                self.assertLessEqual(first, datetime.now(timezone.utc))
+                self.receiver.on_end(None)
+                self.assertIs(self.receiver.ended_at, first)
+            finally:
+                await self.receiver.close()
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)

@@ -1,6 +1,5 @@
 """Synthetic frames and fake Bluetooth subscriptions. Never start a radio or advert."""
 from importlib.util import find_spec
-from pathlib import Path
 import sys
 import time
 import unittest
@@ -11,26 +10,29 @@ from PIL import Image
 
 from airplay import Screen
 from digitizer import EMPTY, TOUCH, TOUCH_MAP, finger
+from . import ROOT
+
 # The app entry point runs with its directory on the import path.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "integrations" / "wireless-iphone" / "mac"))
+sys.path.insert(0, str(ROOT / "mac"))
 from session import Controls, Session, map_point
 from reports import IDLE, KEYBOARD, MAP, key_report
 from .test_airplay import encode
 
 
 class InputTests(unittest.TestCase):
-    def test_every_sound_choice_keeps_the_original_receiver_and_code(self):
+    def test_muted_session_keeps_the_original_receiver_and_code(self):
         import asyncio
 
-        for choice in ("iPhone", "Mute", "Mac"):  # Includes a previously saved Mac preference.
-            session = Session(audio_output=choice)
-            with self.subTest(choice=choice), patch("session.serve") as serve, patch("session.PreviewReceiver") as rx:
-                asyncio.run(session.receive())
-                serve.assert_awaited_once_with(session.screen, session.listening, name=session.name,
-                                               port=0, receiver_factory=session.make_receiver, session_timeout=None)
-                session.make_receiver(name=session.name, pin="1234")
-                rx.assert_called_once_with(name=session.name, pin="1234", phone_audio=choice == "iPhone")
-                self.assertRegex(session.name, r"^BetterMirroring [0-9A-F]{4}$")
+        session = Session()
+        with patch("session.serve") as serve, patch("session.PreviewReceiver") as rx:
+            asyncio.run(session.receive())
+            serve.assert_awaited_once_with(session.screen, session.listening, name=session.name,
+                                           port=0, receiver_factory=session.make_receiver, session_timeout=None)
+            session.make_receiver(name=session.name, pin="1234")
+            rx.assert_called_once_with(name=session.name, pin="1234")
+            self.assertRegex(session.name, r"^BetterMirroring [0-9A-F]{4}$")
+            rx.return_value.audio.packets = 3
+            self.assertIn("Audio muted · 3 audio packets discarded", session.playback_status())
 
     def test_session_has_no_limit_and_can_stop_during_startup(self):
         import asyncio
@@ -189,6 +191,11 @@ class MacTests(unittest.TestCase):
                                        beginSheet_completionHandler_=MagicMock())
         gear.performClick_(None)
         panel = owner.setup
+        header = panel.contentView().subviews()
+        logo = next(v for v in header if isinstance(v, a.NSImageView))
+        title = next(v for v in header if isinstance(v, a.NSTextField))
+        self.assertEqual(title.stringValue(), "Settings\nBetter Mirroring by Phone Harness")
+        self.assertAlmostEqual(a.NSMidY(title.frame()), a.NSMidY(logo.frame()), delta=2)
         self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Setup"])
         self.assertFalse(panel.preferences.isHidden())
         self.assertTrue(panel.guide.isHidden())
@@ -196,8 +203,12 @@ class MacTests(unittest.TestCase):
             with self.subTest(appearance=ui.APPEARANCES[theme]):
                 ui.apply_appearance(theme)
                 self.assert_settings_header_visible(panel)
-                for item in panel.themes + panel.outputs:
+                for item in panel.themes + panel.outputs[:1]:
                     self.assert_button_clickable(panel.contentView(), item)
+                upcoming = panel.outputs[1]
+                self.assertFalse(upcoming.isEnabled())
+                self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), upcoming.frame()))
+                self.assertLessEqual(upcoming.fittingSize().width, upcoming.frame().size.width)
                 self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), panel.note.frame()))
                 panel.tabs[1].performClick_(None)
                 self.assertTrue(panel.preferences.isHidden())
@@ -213,7 +224,7 @@ class MacTests(unittest.TestCase):
                 self.assertTrue(panel.guide.isHidden())
                 self.assertEqual(panel.tabs[0].accessibilityValue(), 1)
 
-    def test_appearance_and_sound_choices_are_remembered(self):
+    def test_appearance_is_remembered(self):
         import preview_ui as ui
 
         a = ui.A
@@ -228,9 +239,6 @@ class MacTests(unittest.TestCase):
                 ((0, 0), (380, 600)), a.NSWindowStyleMaskTitled, a.NSBackingStoreBuffered, False)
             panel.build(None)
             self.assertEqual(ui.appearance_index(), 0)
-            self.assertEqual(ui.audio_output(), "Mute")
-            stored["BetterMirroringAudio"] = "Mac"
-            self.assertEqual(ui.audio_output(), "Mute")
             for index in (1, 2, 0):
                 panel.themes[index].performClick_(None)
                 self.assertEqual(ui.appearance_index(), index)
@@ -238,25 +246,117 @@ class MacTests(unittest.TestCase):
                     self.assertEqual(ui.dark(panel.effectiveAppearance()), index == 2)
                 else:
                     self.assertIsNone(app.appearance())
-            self.assertEqual(ui.AUDIO_CHOICES, ("iPhone", "Mute"))
-            for index in (0, 1):
-                panel.outputs[index].performClick_(None)
-                self.assertEqual(ui.audio_output(), ui.AUDIO_CHOICES[index])
-                self.assertTrue(panel.outputs[index].primary)
-                self.assertEqual(sum(b.primary for b in panel.outputs), 1)
 
-    def test_whole_start_button_receives_mouse_clicks(self):
+    def test_audio_stays_muted_even_with_a_saved_iphone_choice(self):
+        import preview_ui as ui
+
+        a = ui.A
+        a.NSApplication.sharedApplication()
+        for previous in (None, "Mute", "iPhone", "Mac"):
+            with self.subTest(previous=previous), patch.object(ui.F, "NSUserDefaults") as defaults:
+                values = defaults.standardUserDefaults.return_value
+                values.stringForKey_.side_effect = {"BetterMirroringAudio": previous}.get
+                panel = ui.SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
+                    ((0, 0), (380, 456)), a.NSWindowStyleMaskTitled, a.NSBackingStoreBuffered, False)
+                panel.build(None)
+                mute, upcoming = panel.outputs
+                self.assertEqual(mute.title(), "Mute")
+                self.assertTrue(mute.isEnabled())
+                self.assertEqual(upcoming.title(), "iPhone · Coming soon")
+                self.assertIn("Coming soon", upcoming.accessibilityLabel())
+                self.assertFalse(upcoming.isEnabled())
+                upcoming.performClick_(None)
+                mute.performClick_(None)
+                self.assertTrue(mute.primary)
+                self.assertFalse(upcoming.primary)
+                self.assertIn("Audio muted", Session().playback_status())
+                values.setObject_forKey_.assert_not_called()
+
+    def test_rounded_buttons_keep_their_full_click_targets(self):
         import preview
+        from preview_ui import button_shape
 
         preview.A.NSApplication.sharedApplication()
         app = preview.Preview.new()
         app.make_window()
+        app.window.setContentSize_(app.window.contentMinSize())
+        app.layout()
         root = app.window.contentView()
         button = app.welcome.start
+        for item in (button, app.action, app.home, app.existing):
+            shape = button_shape(item.bounds())
+            w, h = item.bounds().size
+            self.assertTrue(shape.containsPoint_((w / 2, h / 2)))
+            for corner in ((1, 1), (1, h - 1), (w - 1, 1), (w - 1, h - 1)):
+                self.assertFalse(shape.containsPoint_(corner))
         for ended, error in ((False, None), (True, None), (True, "Unable to connect.")):
             app.welcome.show(ended=ended, error=error)
             with self.subTest(ended=ended, error=error):
+                self.assertEqual(app.welcome.heading.stringValue(), "BetterMirroring")
+                self.assertEqual(app.welcome.byline.stringValue(), "by Phone Harness")
+                self.assertEqual(app.welcome.detail.stringValue(), error or "")
+                self.assertEqual(button.title(), "Connect" if ended else "Connect iPhone")
                 self.assert_button_clickable(root, button)
+
+    def test_connection_choices_follow_the_picture_without_covering_it(self):
+        import preview
+
+        a = preview.A
+        a.NSApplication.sharedApplication()
+        app = preview.Preview.new()
+        app.make_window()
+        root = app.window.contentView()
+        power = app.stop_button
+        self.assertEqual(power.title(), "")
+        self.assertEqual(power.imagePosition(), a.NSImageOnly)
+        self.assertIsNotNone(power.image())
+        self.assertEqual(power.accessibilityLabel(), "Stop Session")
+        self.assertEqual(power.toolTip(), "Stop Session")
+        self.assertTrue(power.isHidden())
+        app.session = s = Session()
+        s.name, s.pin, s.worker = "BetterMirroring DEMO", "0000", MagicMock()
+        self.addCleanup(app.idle)
+        app.tick_(None)
+        for live in (False, True, False):
+            if live:
+                s.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
+            else:
+                s.screen.frame = None
+            app.tick_(None)
+            for size in (app.window.contentMinSize(), (414, 842)):
+                app.window.setContentSize_(size)
+                app.layout()
+                with self.subTest(live=live, size=size):
+                    self.assert_button_clickable(root, power)
+                    self.assertFalse(a.NSIntersectsRect(power.frame(), app.settings_button.frame()))
+                    for choice in (app.existing, app.action):
+                        self.assert_button_clickable(root, choice)
+                        self.assertEqual(choice.isDescendantOf_(app.welcome.fields), not live)
+                        if live:
+                            frame = choice.convertRect_toView_(choice.bounds(), root)
+                            self.assertFalse(a.NSIntersectsRect(frame, app.canvas.frame()))
+                    if not live:
+                        self.assertTrue(a.NSContainsRect(app.welcome.bounds(), app.welcome.card.frame()))
+                        self.assertGreater(a.NSMinY(app.existing.frame()), a.NSMaxY(app.action.frame()))
+        with patch("preview.Peripheral") as peripheral:
+            device = peripheral.new.return_value
+            device.error, device.link, device.status = None, None, "Waiting"
+            device.ready.return_value = False
+            from existing import CB
+            with patch.object(CB, "CBCentralManager"):
+                app.existing.performClick_(None)
+                device.start.assert_not_called()
+                app.welcome.picker.listenForPhone_(None)
+            device.start.assert_called_once_with(existing=True)
+            app.action.performClick_(None)  # Cancel the pending request.
+            device.stop.assert_called_once()
+            with patch("preview.A.NSAlert") as alerts:
+                app.action.performClick_(None)
+                self.assertIsNone(app.device)
+                _, choose = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+                choose(a.NSAlertThirdButtonReturn)
+            device.start.assert_called_with()
+            app.disconnect()
 
     def test_manual_start_stop_and_restart_without_a_radio(self):
         import preview
@@ -267,7 +367,8 @@ class MacTests(unittest.TestCase):
             app.make_window()
             self.assertEqual(app.window.title(), "BetterMirroring")
             self.assertIsNotNone(app.welcome.mark.image())
-            self.assertEqual(app.welcome.start.title(), "Start Session")
+            self.assertEqual(app.welcome.start.title(), "Connect iPhone")
+            self.assertEqual(app.status.stringValue(), "No active session")
             self.assertIsNone(app.timer)
             app.act_(None)
             app.existing_(None)
@@ -278,7 +379,7 @@ class MacTests(unittest.TestCase):
             second.name, second.pin = "BetterMirroring B222", "5678"
             first.worker, second.worker = MagicMock(), MagicMock()
             factory.side_effect = [first, second]
-            app.startSession_(None)
+            app.welcome.start.performClick_(None)
             self.addCleanup(app.idle)
             app.startSession_(None)
             factory.assert_called_once()
@@ -289,16 +390,24 @@ class MacTests(unittest.TestCase):
             self.assert_button_clickable(app.window.contentView(), app.settings_button)
             self.assert_button_clickable(app.window.contentView(), app.stop_button)
             self.assert_button_clickable(app.window.contentView(), app.details_button)
+            self.assert_button_clickable(app.window.contentView(), app.action)
+            self.assert_button_clickable(app.window.contentView(), app.existing)
             first.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
             app.tick_(None)
             self.assertFalse(app.welcome.isHidden())
             self.assertTrue(app.welcome.card.isHidden())
             self.assertFalse(app.canvas.isHidden())
             self.assertEqual(app.canvas.frame(), app.welcome.frame())
-            device = app.device = MagicMock(error=None)
-            app.act_(None)
+            device = app.device = MagicMock(error=None, link=None)
+            app.tick_(None)
+            with patch("preview.A.NSAlert") as alerts:
+                app.existing.performClick_(None)
+                _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+                confirm(preview.A.NSAlertFirstButtonReturn)
             self.assertTrue(app.controls.valid())
-            app.stopSession_(None)
+            self.assert_button_clickable(app.window.contentView(), app.home)
+            self.assert_button_clickable(app.window.contentView(), app.action)
+            app.stop_button.performClick_(None)
             device.stop.assert_called_once()
             self.assertIsNone(app.controls)
             self.assertIsNone(app.canvas.image())
@@ -312,18 +421,21 @@ class MacTests(unittest.TestCase):
             self.assertIsNone(app.session)
             self.assertEqual(app.welcome.code.stringValue(), "")
             self.assertEqual(app.welcome.destination.stringValue(), "")
-            self.assertEqual(app.welcome.heading.stringValue(), "Preview ended")
-            self.assertEqual(app.welcome.start.title(), "Start Again")
+            self.assertEqual(app.welcome.heading.stringValue(), "BetterMirroring")
+            self.assertEqual(app.welcome.byline.stringValue(), "by Phone Harness")
+            self.assertEqual(app.status.stringValue(), "Preview ended")
+            self.assertEqual(app.welcome.start.title(), "Connect")
             self.assertTrue(app.welcome.start.isEnabled())
             self.assertTrue(app.stop_button.isHidden())
-            app.startSession_(None)
+            app.welcome.start.performClick_(None)
             self.assertEqual(app.welcome.destination.stringValue(), second.name)
             self.assertEqual(app.welcome.code.stringValue(), second.pin)
             self.assertEqual(app.window.title(), "BetterMirroring")
             second.worker.is_alive.return_value = False
             app.tick_(None)
             self.assertIsNone(app.session)
-            self.assertEqual(app.welcome.start.title(), "Start Again")
+            self.assertEqual(app.welcome.start.title(), "Connect")
+            self.assertEqual(app.status.stringValue(), "Preview ended")
 
     def test_settings_contains_the_setup_graphics_without_starting_a_session(self):
         import preview
@@ -334,9 +446,13 @@ class MacTests(unittest.TestCase):
         page = SetupPage.alloc().initWithFrame_(((0, 0), (340, 1)))
         page.build("BetterMirroring ABCD")
         text = " ".join(v.stringValue() for v in page.subviews() if isinstance(v, a.NSTextField))
-        for item in ("Start Session", "Screen Mirroring", "Use Existing Connection",
-                     "Settings → Bluetooth", "Accessibility → Zoom", "1×", "Stop Session"):
+        for item in ("Connect iPhone", "Screen Mirroring", "Choose Bluetooth target",
+                     "Pair for Control → Start Pairing",
+                     "Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices",
+                     "Accessibility → Zoom", "1×", "Check Control", "Enable Control", "Stop Session"):
             self.assertIn(item, text)
+        self.assertNotIn("Settings → Bluetooth", text)
+        self.assertNotIn("PH Keys", text)
         images = [v.image() for v in page.subviews() if isinstance(v, a.NSImageView)]
         self.assertEqual(len(images), 3)
         self.assertTrue(all(image.isValid() for image in images))
@@ -350,6 +466,8 @@ class MacTests(unittest.TestCase):
             a.NSEventTypeKeyDown, (0, 0), a.NSEventModifierFlagOption, 0, 0, None,
             "\x7f", "\x7f", False, 51)
         canvas = MagicMock()
+        canvas.isHiddenOrHasHiddenAncestor.return_value = False
+        canvas.visibleRect.return_value = ((0, 0), (240, 360))
         window = canvas.window.return_value
         window.firstResponder.return_value = canvas
         window.isKeyWindow.return_value = False
@@ -359,6 +477,9 @@ class MacTests(unittest.TestCase):
         self.assertFalse(preview.Canvas.handle_edit(canvas, event))
         canvas.owner.controls.shortcut.assert_not_called()
         window.firstResponder.return_value = canvas
+        canvas.isHiddenOrHasHiddenAncestor.return_value = True
+        self.assertFalse(preview.Canvas.handle_edit(canvas, event))
+        canvas.isHiddenOrHasHiddenAncestor.return_value = False
         self.assertTrue(preview.Canvas.handle_edit(canvas, event))
         canvas.owner.controls.shortcut.assert_called_once_with("option+Backspace")
         canvas.owner.controls = None
@@ -395,7 +516,7 @@ class MacTests(unittest.TestCase):
                     self.assertEqual((packets[1][0], packets[1][2]), expected)
                     self.assertEqual(packets[-1], IDLE)
 
-    def test_window_requires_explicit_control_and_clears_video(self):
+    def test_new_pairing_requires_explicit_control_and_clears_video(self):
         import preview
 
         preview.A.NSApplication.sharedApplication()
@@ -418,15 +539,24 @@ class MacTests(unittest.TestCase):
         self.assertIn("View only", delegate.status.stringValue())
         delegate.canvas.touch(None, "down")
         self.assertIn("Pair for Control", delegate.notice)
-        device = delegate.device = MagicMock(error=None)
+        delegate.tick_(None)
+        self.assertIn("Tap not sent", delegate.status.stringValue())
+        self.assertFalse(delegate.action.isHidden())
+        self.assertFalse(delegate.existing.isHidden())
+        device = delegate.device = MagicMock(error=None, link=None)
         device.ready.return_value = True
         delegate.tick_(None)
-        self.assertEqual(delegate.action.title(), "Enable Control")
+        self.assertEqual(delegate.existing.title(), "Check Control…")
+        self.assertEqual(delegate.action.title(), "Disconnect Input")
         delegate.canvas.touch(None, "down")
-        self.assertIn("Enable Control", delegate.notice)
+        self.assertIn("Check Control", delegate.notice)
         self.assertIsNone(delegate.controls)
         device.send.assert_not_called()
-        delegate.act_(None)
+        with patch("preview.A.NSAlert") as alerts:
+            delegate.existing.performClick_(None)
+            _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            self.assertIsNone(delegate.controls)
+            confirm(preview.A.NSAlertFirstButtonReturn)
         self.assertEqual(delegate.notice, "")
         device.send.assert_not_called()
         self.assertTrue(delegate.controls.valid())
@@ -490,17 +620,21 @@ class MacTests(unittest.TestCase):
         delegate.device.ready.return_value = False
         delegate.pairing_since = time.monotonic()
         delegate.tick_(None)
-        self.assertTrue(delegate.missing.isHidden())
+        self.assertFalse(delegate.missing.isHidden())
+        self.assertEqual(delegate.missing.title(), "Pairing Help…")
         delegate.pairing_since -= 11
         delegate.tick_(None)
+        self.assertEqual(delegate.status.stringValue(), "Pairing…")
+        delegate.pairing_since -= 25
+        delegate.tick_(None)
         self.assertFalse(delegate.missing.isHidden())
-        self.assertIn("Pairing stalled", delegate.missing.title())
-        self.assertEqual(delegate.status.stringValue(), "No Bluetooth input")
+        self.assertEqual(delegate.missing.title(), "Retry or Reconnect…")
+        self.assertEqual(delegate.status.stringValue(), "No input yet")
         with patch.object(preview.A, "NSAlert") as alert:
             delegate.missing_(None)
             message, = alert.new.return_value.setInformativeText_.call_args.args
             self.assertIn("No input subscriptions yet.", message)
-            self.assertIn("AssistiveTouch", message)
+            self.assertIn(preview.PAIRING_PATH, message)
             (_, choose) = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertSecondButtonReturn)
         self.assertIsNone(delegate.device)
@@ -521,15 +655,17 @@ class MacTests(unittest.TestCase):
         delegate.pairing_since = time.monotonic()
         session.screen.video(next(encode([Image.new("RGB", (240, 360), "black")])))
         delegate.tick_(None)
-        self.assertIn(delegate.mac_name, delegate.hint.stringValue())
-        delegate.pairing_since -= 11
+        self.assertIn(preview.PAIRING_TIP, delegate.pair_tip.stringValue())
+        self.assertIn("matching codes", delegate.pair_tip.stringValue())
+        delegate.pairing_since -= 36
         delegate.tick_(None)
-        self.assertIn("No Bluetooth input", delegate.status.stringValue())
+        self.assertEqual(delegate.status.stringValue(), "Live · No input yet")
         self.assertIsNone(delegate.controls)
         delegate.canvas.touch(None, "down")
         delegate.tick_(None)
-        self.assertIn("Tap not sent", delegate.hint.stringValue())
-        self.assertFalse(delegate.hint.isHidden())
+        self.assertIn("Tap not sent", delegate.pair_tip.stringValue())
+        self.assertFalse(delegate.pair_tip.isHidden())
+        self.assertFalse(delegate.missing.isHidden())
         event = MagicMock()
         event.modifierFlags.return_value = 0
         delegate.canvas.keyDown_(event)
@@ -540,6 +676,8 @@ class MacTests(unittest.TestCase):
         self.assertFalse(delegate.missing.isHidden())
         image = delegate.canvas.image()
         with patch.object(preview.A, "NSAlert") as alert, patch.object(preview, "Peripheral") as ble:
+            ble.new.return_value.error = ble.new.return_value.link = None
+            ble.new.return_value.ready.return_value = False
             delegate.missing_(None)
             _, choose = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertFirstButtonReturn + 3)

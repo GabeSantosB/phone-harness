@@ -16,7 +16,7 @@ the helper names and signatures are in the skill (`SKILL.md`, printed by
 | Mode | Needs | Detail |
 | --- | --- | --- |
 | Personal iPhone | macOS 15+, paired iPhone Mirroring (iOS 18+), Accessibility + Screen Recording for the app that runs Python | [setup/ios.md](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md) |
-| Personal iPhone on Windows (experimental) | Bluetooth LE peripheral support, Windows OCR, Screen Mirroring, Accessibility Zoom on at 1× | [Windows setup](https://github.com/phone-harness/phone-harness/blob/main/integrations/wireless-iphone/README.md) |
+| Personal iPhone on Windows (experimental) | Bluetooth LE peripheral support, Windows OCR, Screen Mirroring, Accessibility Zoom on at 1× | [Windows setup](integrations/BetterMirroring/windows/README.md#connect-for-cli-use) |
 | Android on the desk | macOS, Linux or Windows; adb; USB or Wireless debugging | [setup/android.md](https://github.com/phone-harness/phone-harness/blob/main/setup/android.md) |
 | Cloud iPhone | HTTPS only; a signed-in account | [setup/cloud.md](https://github.com/phone-harness/phone-harness/blob/main/setup/cloud.md) |
 | Cloud Android | HTTPS, adb, and outbound TCP to the phone's adb port | [setup/cloud.md](https://github.com/phone-harness/phone-harness/blob/main/setup/cloud.md) |
@@ -136,7 +136,7 @@ Choose `ios` on either OS. Use `phone-harness config set platform ios` to make i
 **Mac** — See [setup/ios.md](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md), then `phone-harness doctor ios`.
 
 **Windows** — Run `phone-harness doctor ios` from Windows. If the hardware checks pass
-and the phone is disconnected, follow the [Windows setup](https://github.com/phone-harness/phone-harness/blob/main/integrations/wireless-iphone/README.md).
+and the phone is disconnected, follow the [Windows setup](integrations/BetterMirroring/windows/README.md#connect-for-cli-use).
 Use `phone-harness iphone start` once per session. The first run uses uv to
 install the receiver dependencies in a separate environment.
 

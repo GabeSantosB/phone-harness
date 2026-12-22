@@ -12,8 +12,7 @@ APP_NAME = "BetterMirroring"
 
 
 class Session:
-    def __init__(self, audio_output="Mute"):
-        self.phone_audio = audio_output == "iPhone"
+    def __init__(self):
         self.screen = Screen()
         self.receiver = None
         self.name = APP_NAME + " " + secrets.token_hex(2).upper()
@@ -37,12 +36,12 @@ class Session:
                     receiver_factory=self.make_receiver, session_timeout=None)
 
     def make_receiver(self, **kwargs):
-        self.receiver = PreviewReceiver(**kwargs, phone_audio=self.phone_audio)
+        self.receiver = PreviewReceiver(**kwargs)
         return self.receiver
 
     def playback_status(self):
         audio = self.receiver and self.receiver.audio
-        track = "Requested iPhone audio" if self.phone_audio else "Audio muted"
+        track = "Audio muted"
         if audio and audio.packets:
             track += f" · {audio.packets:,} audio packets discarded"
         return f"{self.screen.count:,} video frames · {track}"

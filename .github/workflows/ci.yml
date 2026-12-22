@@ -42,7 +42,7 @@ jobs:
       - name: Test the Windows receiver with simulated Bluetooth and video
         run: >-
           uv run --isolated --no-project --python 3.12
-          --with-requirements integrations/wireless-iphone/receiver.py
+          --with-requirements integrations/BetterMirroring/windows/receiver.py
           python -m unittest discover -s wireless_iphone -t tests -v
 
   install:

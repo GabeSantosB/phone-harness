@@ -1,14 +1,15 @@
-# Personal iPhone on Windows
+# BetterMirroring for Windows
 
-The experimental receiver is included with Phone Harness. It reads the
-screen over AirPlay and sends touch and keyboard input over Bluetooth.
-Use a trusted Wi-Fi network. Use the same iPhone for both connections.
-While connected, programs running as your Windows user can read the screen
-and send input. The control endpoint listens only on this PC.
+[All builds and availability](../README.md) · [macOS setup](../mac/README.md)
+
+The experimental Windows build uses the receiver included with Phone Harness.
+It reads the screen over AirPlay and sends touch and keyboard input over
+Bluetooth. Use a trusted Wi-Fi network and the same iPhone for both connections.
 
 ## Phone Harness for Windows
 
-For a single phone-sized window on Windows, install Google Chrome and run
+Install Google Chrome, [uv](https://docs.astral.sh/uv/) and a version of Phone
+Harness that includes the Windows preview. Run this command in PowerShell
 
     phone-harness iphone preview
 
@@ -19,7 +20,8 @@ out of CLI and agent sessions.
 1. On the same trusted Wi-Fi, open Control Center on your unlocked iPhone.
    Tap **Screen Mirroring** and select **Phone Harness** with the PC name.
    If prompted, click **Show AirPlay code** in the window.
-2. For control, connect that same iPhone to the PC in **Settings > Bluetooth**.
+2. For control, the PC needs Bluetooth LE peripheral support. Connect that
+   same iPhone to the PC in **Settings > Bluetooth**.
    Confirm matching codes if asked. Keep it upright with **Settings >
    Accessibility > Zoom** on at 1×.
 3. Click the picture and choose **Enable control**. Click to tap, drag to
@@ -47,6 +49,9 @@ note whether each frame counter advances during the stall. Compare a muted
 clip with sound enabled on the same clip when possible.
 
 ## Connect for CLI use
+
+While connected in CLI mode, programs running as your Windows user can read
+the screen and send input. The control endpoint listens only on this PC.
 
 Run `phone-harness doctor ios` in Windows PowerShell. If the iPhone is
 connected, skip to **Use Phone Harness**. Otherwise check the Windows OCR
@@ -123,7 +128,3 @@ also stops after ten minutes. Bluetooth pairing stays in Windows.
 
 The receiver holds video in memory and discards it on disconnect.
 It does not start a cloud session.
-
-## Better Mirroring for macOS
-
-See [Better Mirroring by Phone Harness](mac/README.md) for a standalone AirPlay window with experimental Bluetooth control.

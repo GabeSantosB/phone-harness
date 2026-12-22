@@ -4,29 +4,52 @@ import time
 
 import CoreBluetooth as CB
 import objc
-from Foundation import NSObject
+from Foundation import NSObject, NSUUID
 
 # Current Time, Battery and Device Information. These are discovery filters,
 # not proof that a returned peer is an iPhone or on a particular account.
 SERVICES = ("1805", "180F", "180A")
 
 
-def paired_names():
-    """Local hints for the picker, never used as authorization to send input."""
+def paired_devices():
     objc.loadBundle("IOBluetooth", {}, bundle_path="/System/Library/Frameworks/IOBluetooth.framework",
                     scan_classes=False)
     devices = objc.lookUpClass("IOBluetoothDevice").pairedDevices() or ()
-    names = Counter((device.name() or "").strip().casefold() for device in devices if device.isPaired())
-    return {name for name, count in names.items() if name and count == 1}
+    return [device for device in devices if device.isPaired()]
+
+
+def paired_names(phones_only=False):
+    """Local hints for discovery, never used as authorization to send input."""
+    try:
+        devices = paired_devices()
+    except (objc.error, AttributeError, ImportError):
+        return set()
+    names = [(device.name() or "").strip().casefold() for device in devices]
+    counts = Counter(names)
+    # Class 2 is a phone. BLE-only links often have no class (0 or 31).
+    return {name for name, device in zip(names, devices) if name and counts[name] == 1
+            and (not phones_only or device.deviceClassMajor() in (0, 2, 31) or "iphone" in name)}
 
 
 class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDelegate")]):
     # The HID service is published asynchronously before start() is called.
     manager = target = failure = None
-    attached = False
+    saved_key = ""
+    attached = requested = input_attached = False
     scanning = nearby = False
+    query = None
     candidates = ()
     note = "Publishing keyboard and touch…"
+
+    @objc.python_method
+    def waiting_for_permission(self, now):
+        if self.failure or not self.manager or self.manager.state() != CB.CBManagerStateUnknown:
+            return False
+        # The video timer ticks at 60 Hz. Avoid polling system privacy services at that rate.
+        if now >= self.permission_check:
+            self.permission_check = now + 1
+            self.permission_pending = CB.CBManager.authorization() == CB.CBManagerAuthorizationNotDetermined
+        return self.permission_pending
 
     @objc.python_method
     def start(self):
@@ -37,6 +60,8 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         self.seen = {}
         self.allowed = set()
         self.note = "Checking active Bluetooth connections…"
+        self.permission_check = 0
+        self.permission_pending = False
         self.check_at = self.deadline = 0
         self.manager = CB.CBCentralManager.alloc().initWithDelegate_queue_options_(
             self, None, {CB.CBCentralManagerOptionShowPowerAlertKey: False})
@@ -49,12 +74,37 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         return self.manager.retrieveConnectedPeripheralsWithServices_(services)
 
     @objc.python_method
+    def saved_peer(self, key):
+        """A known identifier can be offered for selection, even while offline."""
+        identifier = NSUUID.alloc().initWithUUIDString_(key)
+        if not identifier or not self.manager or self.manager.state() != CB.CBManagerStatePoweredOn:
+            return None
+        peers = self.manager.retrievePeripheralsWithIdentifiers_([identifier]) or ()
+        matches = [p for p in peers if p.identifier() == identifier and (p.name() or "").strip()]
+        return matches[0] if len(matches) == 1 else None
+
+    @objc.python_method
+    def reserve_saved(self, peer, key):
+        if not key or self.scanning or self.target or self.failure or self.nearby:
+            return False
+        current = self.saved_peer(key)
+        if (not current or current.identifier() != peer.identifier()
+                or current.name() != peer.name()):
+            return False
+        self.target = current
+        self.saved_key = key
+        self.candidates = []
+        self.deadline = time.monotonic() + 10
+        return True
+
+    @objc.python_method
     def check(self, now):
         if not self.manager or self.failure:
             return
         if self.target is not None:
-            if not self.attached and now >= self.deadline:
-                self.failure = "The iPhone did not respond. No controls were enabled."
+            if not self.attached and not self.input_attached and now >= self.deadline:
+                self.failure = ("The iPhone did not respond. Unlock it and select the Bluetooth target again, "
+                                "or click Pair for Control and follow the AssistiveTouch steps.")
             return
         if self.scanning:
             if now >= self.deadline:
@@ -70,6 +120,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         if self.nearby and now < self.deadline:
             return
         self.nearby = False
+        self.query = None
         if self.manager.state() != CB.CBManagerStatePoweredOn or now < self.check_at:
             return
         self.check_at = now + 2
@@ -83,13 +134,14 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
                      "No named device with a matching live Bluetooth link yet.")
 
     @objc.python_method
-    def find_saved(self):
+    def find_saved(self, phones_only=False, query=None):
         if not self.manager or self.failure or self.target or self.scanning:
             return
         if self.manager.state() != CB.CBManagerStatePoweredOn:
             return
         self.candidates = []
-        self.allowed = paired_names()
+        self.query = query.strip().casefold() if query else None
+        self.allowed = {self.query} if self.query else paired_names(phones_only=phones_only)
         if not self.allowed:
             self.note = "No unambiguous saved Bluetooth names were available."
             return
@@ -110,33 +162,67 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
             self.seen[peer.identifier()] = (name, peer)
 
     @objc.python_method
-    def choose(self, peer, nearby=False):
+    def reserve(self, peer, nearby=False):
+        """Pin a specific CoreBluetooth peer before publishing any input services."""
         if self.target is not None or not self.manager or self.failure:
-            return
-        if self.scanning or self.nearby != nearby:
-            return
+            return False
+        if (self.scanning or self.nearby != nearby or
+                self.manager.state() != CB.CBManagerStatePoweredOn):
+            return False
+        name = (peer.name() or "").strip().casefold()
         if nearby:
-            name = (peer.name() or "").strip().casefold()
             matches = [p for label, p in self.candidates if label.casefold() == name]
-            if (time.monotonic() >= self.deadline or matches != [peer] or name not in paired_names()):
+            allowed = name == self.query if self.query else name in paired_names()
+            if (time.monotonic() >= self.deadline or matches != [peer] or not allowed):
                 self.note = "That selection expired or was ambiguous. Try again."
                 self.candidates = []
-                return
+                return False
         # A system link can disappear while the user is choosing. Never fall
         # back to another device with a similar name or to general discovery.
-        elif not any(p.identifier() == peer.identifier() for p in self.connected()):
-            self.note = "That connection ended. Check again."
-            self.candidates = []
-            return
+        else:
+            matches = {p.identifier() for p in self.connected()
+                       if (p.name() or "").strip().casefold() == name}
+            if not name or matches != {peer.identifier()}:
+                self.note = "That connection ended or became ambiguous. Check again."
+                self.candidates = []
+                return False
         self.target = peer
         self.candidates = []
         self.deadline = time.monotonic() + 10
+        return True
+
+    @objc.python_method
+    def connect(self):
+        if self.requested or self.failure or not self.manager or self.target is None:
+            return
+        self.requested = True
+        self.deadline = time.monotonic() + 10
         self.note = "Connecting to the selected device…"
-        self.manager.connectPeripheral_options_(peer, None)
+        self.manager.connectPeripheral_options_(self.target, None)
+
+    @objc.python_method
+    def choose(self, peer, nearby=False):
+        if self.reserve(peer, nearby):
+            self.connect()
 
     @objc.python_method
     def accepts(self, central):
         return self.target is None or self.target.identifier() == central.identifier()
+
+    @objc.python_method
+    def unambiguous(self, central, video_name):
+        # The paired-phone listener can receive a direct iOS subscription even
+        # when the phone isn't visible as a peripheral. Never silently choose
+        # among several visible links or supersede an active nearby search.
+        if self.nearby or not central:
+            return False
+        names = {p.identifier(): p.name().strip().casefold() for p in self.connected()
+                 if (p.name() or "").strip()}
+        if not names:
+            return True
+        name = names.get(central.identifier())
+        return (len(names) == 1 and bool(name) and
+                (not video_name or video_name.casefold() in ("iphone", name)))
 
     def centralManagerDidUpdateState_(self, manager):
         if manager != self.manager:
@@ -158,7 +244,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
 
     def centralManager_didDisconnectPeripheral_error_(self, manager, peer, error):
         if manager == self.manager and peer == self.target:
-            self.attached = False
+            self.attached = self.input_attached = False
             self.failure = "The selected Bluetooth connection ended."
 
     @objc.python_method
@@ -168,7 +254,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
             manager.setDelegate_(None)
             if self.scanning:
                 manager.stopScan()
-            if self.target is not None and manager.state() == CB.CBManagerStatePoweredOn:
+            if self.requested and self.target is not None and manager.state() == CB.CBManagerStatePoweredOn:
                 # Release the app's local request only. Do not forget the peer.
                 manager.cancelPeripheralConnection_(self.target)
         self.target = None
@@ -176,4 +262,5 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         self.allowed = set()
         self.seen = {}
         self.scanning = self.nearby = False
-        self.attached = False
+        self.query = None
+        self.attached = self.requested = self.input_attached = False

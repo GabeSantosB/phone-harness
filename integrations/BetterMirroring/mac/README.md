@@ -1,0 +1,119 @@
+# BetterMirroring for macOS
+
+[All builds and availability](../README.md) · [Windows setup](../windows/README.md)
+
+Mirror an unlocked iPhone over AirPlay. Add Bluetooth control to click, swipe
+and type. You don't need Developer Mode or an app on the iPhone.
+
+## Set up your iPhone
+
+### 1. Mirror your iPhone
+
+Connect both devices to the same trusted Wi-Fi. Open **BetterMirroring** on
+your Mac and click **Connect iPhone**. Allow Local Network access if asked.
+
+On your unlocked iPhone, open **Control Center → Screen Mirroring**. Choose
+**BetterMirroring** with the four characters shown in the Mac tab. Enter
+the AirPlay code if asked. Mirroring is muted.
+
+<img src="artwork/mirror.svg" width="340" alt="Screen Mirroring in Control Center and the matching BetterMirroring receiver">
+
+For viewing only, you're done. **Already paired?** Click **Choose Bluetooth target…**,
+select this iPhone and go to step 3.
+
+### 2. Pair a new iPhone
+
+1. In this phone's tab, click **Pair for Control → Start Pairing**.
+   Allow Bluetooth access on the Mac if asked.
+2. On this iPhone, open **Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices**.
+3. Tap your Mac's name. Confirm the Bluetooth codes on both devices only if
+   they match. If the Mac prompt is hidden, check behind BetterMirroring.
+   Cancel if either code is missing or they differ.
+
+<img src="artwork/bluetooth.svg" width="340" alt="Your Mac's name under Bluetooth Devices in AssistiveTouch">
+
+### 3. Turn on touch
+
+Open **Settings → Accessibility → Zoom** on the iPhone. Turn Zoom on and
+leave it at **1×**. If the screen enlarges, double-tap with three fingers.
+
+<img src="artwork/zoom.svg" width="340" alt="Zoom enabled at 1× and the three-finger double-tap gesture">
+
+### 4. Check the phone
+
+Keep the iPhone upright. When you see **Input ready**, click **Check Control…**.
+Verify the Bluetooth target and the receiver selected in **Screen Mirroring**
+on that same iPhone. BetterMirroring can't match the two automatically.
+Click **Enable Control** only when you're sure.
+
+Click to tap, drag to swipe or type in a text field. **Home** goes to the
+Home Screen. **Option–Delete** deletes a word in supported fields.
+Paste uses the iPhone's clipboard.
+
+## Save and reconnect
+
+Click **Save Phone** under the picture and give it a label. Next time,
+**Devices → Reconnect** starts a receiver and requests the saved Bluetooth
+connection if you set up control. On that iPhone, select the new receiver in
+**Screen Mirroring**, then use **Check Control…** to verify it again.
+If the saved target is unavailable, you can still watch the screen.
+
+**Devices** shows past configuration under **Setup** and current status under
+**Now**. Saved labels, setup history and confirmed Bluetooth identifiers stay
+on your Mac in `~/Library/Application Support/BetterMirroring/devices.json`.
+Removing a saved phone leaves system pairings alone.
+
+## Multiple local iPhones (experimental)
+
+Click **+** for another tab and repeat the steps above with the second phone.
+Match each phone to its own tab and pair one at a time. Click the **grid**
+to see both. Click a controlled tile to tap or drag. The highlighted tile
+receives typing. A view-only tile opens its tab.
+
+We tested two physical iPhones together and confirmed clicks reached only
+the intended phone. Each needs its own Bluetooth connection and confirmation.
+
+## Stop or restart a session
+
+**Stop Control** frees the Bluetooth target and leaves video running. If
+the target says **In use**, stop control in the indicated tab first.
+The **power button** ends the session. You can reuse that tab for any
+iPhone. Saved phones stay in **Devices**. Closing the window ends all sessions.
+
+## Appearance and audio
+
+Click the gear to open **Settings**. In **Preferences**, choose **System**,
+**Light** or **Dark**. System follows your Mac. **Mute** is the only available
+audio mode. The **Setup** tab has the illustrated guide.
+
+## Open BetterMirroring
+
+Open `~/Applications/BetterMirroring.app`. To build it from source, install
+[uv](https://docs.astral.sh/uv/) and run these commands from the repository root.
+
+```sh
+./integrations/BetterMirroring/mac/build.sh
+open "$HOME/Applications/BetterMirroring.app"
+```
+
+### Reload during local development
+
+Run `./integrations/BetterMirroring/mac/build.sh --watch` to rebuild on changes,
+or use `--reload` for a single update. After signing and self-testing, the
+build reopens the same app and restores the tabs. Active streams end. On
+each iPhone, select its tab's new receiver. Choose the Bluetooth target
+again and verify it. A reload never restores a control assignment.
+
+## Verification
+
+The build runs a bundled `--self-test` that constructs the native window, the
+Bluetooth service and a sample frame without advertising a device. From the
+repo root, run the offline tests on macOS with
+
+```sh
+uv run --isolated --no-project --python 3.12 \
+  --with 'pylibairplay[net]==0.2.0' --with av==19.1.0 --with pillow==13.0.0 \
+  --with aiohttp==3.14.5 --with pyobjc-framework-CoreBluetooth==13.1 \
+  --with pyobjc-framework-Quartz==13.1 \
+  python -m unittest discover -s wireless_iphone -t tests
+```

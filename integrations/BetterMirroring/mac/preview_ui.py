@@ -9,14 +9,10 @@ import objc
 from control_picker import ControlPicker
 
 
-AUDIO_CHOICES = ("iPhone", "Mute")
+PAIRING_TIP = "AssistiveTouch → Devices → Bluetooth Devices"
+PAIRING_PATH = "Settings → Accessibility → Touch → " + PAIRING_TIP
 APPEARANCES = ("System", "Light", "Dark")
 NATIVE_THEMES = (None, A.NSAppearanceNameAqua, A.NSAppearanceNameDarkAqua)
-
-
-def audio_output():
-    choice = F.NSUserDefaults.standardUserDefaults().stringForKey_("BetterMirroringAudio")
-    return choice if choice in AUDIO_CHOICES else "Mute"
 
 
 def appearance_index():
@@ -340,53 +336,31 @@ class SetupPage(SheetBackground):
     @objc.python_method
     def build(self, receiver):
         self.y = 24
-        self.text("1. Start a session", True)
-        self.text("Bluetooth control is optional. Choose later keeps control off until you ask. "
-                  "Choosing a phone targets only Bluetooth input. The app can’t verify which phone sends video.")
-        self.text("Use the same trusted Wi-Fi on both devices. Click Connect iPhone on your Mac, or Connect "
-                  "after a session ends. Allow local network access if prompted. Keep your iPhone unlocked.")
+        self.text("1. Mirror your iPhone", True)
+        self.text("Use the same Wi-Fi. Click Connect iPhone on your Mac. Allow local network access if asked.")
+        self.text("Unlock your iPhone. Open Control Center → Screen Mirroring. Match the four characters "
+                  "in this tab. Enter the AirPlay code if asked.")
+        self.mirror = self.picture("mirror", 148, "Screen Mirroring and the receiver for this tab", receiver)
+        self.text("For viewing only, stop here. Already paired? Click Choose Bluetooth target… and select this iPhone, "
+                  "then go to step 3.")
         self.y += 14
-        self.text("2. Mirror your screen", True)
-        self.text("On iPhone, open Control Center and tap Screen Mirroring. Choose the BetterMirroring "
-                  "name with the four characters shown on your Mac. Enter the AirPlay code if asked.")
-        self.text("After a development reload, select the new receiver shown in each tab. "
-                  "Choose Bluetooth control again if you need it.")
-        self.mirror = self.picture("mirror", 148, "Screen Mirroring in Control Center and the receiver list", receiver)
-        self.text("3. Connect Bluetooth for control", True)
-        self.text("For viewing only, click Save Phone once the picture appears. For control, allow Bluetooth access on your Mac.")
-        self.text("Already paired? Click Choose Bluetooth target and pick your iPhone. "
-                  "Saved targets can be offline. Check the receiver on the iPhone before enabling control.")
-        self.text("If the Bluetooth control menu is empty, unlock your iPhone and click Refresh connections. "
-                  "Or choose Find by iPhone name and enter the name in Settings → General → About → Name.")
-        self.text("For a new phone, click Pair for Control → Start Pairing in its tab. Open Settings → Bluetooth "
-                  "on just that iPhone and tap your Mac or PH Keys. Minimize BetterMirroring if the Mac prompt is hidden.")
-        self.text("Compare the two Bluetooth codes. Cancel if either is missing or they differ. "
-                  "The AirPlay code is separate. Connected on iPhone can appear before input is ready.")
-        self.text("Click Pairing Help to choose a saved target or restart pairing. After a delay the button reads "
-                  "“Retry or Reconnect”. "
-                  "For a selected target, Fix Control retries the same phone. Other tabs can keep mirroring.")
-        self.picture("bluetooth", 93, "Example of PH Keys in Bluetooth settings for a new pairing")
-        self.text("4. Turn on Zoom for touch", True)
-        self.text("On iPhone, open Settings → Accessibility → Zoom. Turn on Zoom and leave it on at 1×. "
-                  "If the screen enlarges, double-tap with three fingers to return to normal size.")
+        self.text("2. Pair a new iPhone", True)
+        self.text("On your Mac, click Pair for Control → Start Pairing. Allow Bluetooth if asked.")
+        self.text(f"On the iPhone you’re pairing, open {PAIRING_PATH}.")
+        self.text("Tap your Mac’s name. Confirm the Bluetooth codes on both devices only if they match.")
+        self.picture("bluetooth", 93, "Tap your Mac under Bluetooth Devices in AssistiveTouch")
+        self.text("3. Turn on touch", True)
+        self.text("On your iPhone, open Settings → Accessibility → Zoom. Turn Zoom on and leave it at 1×. "
+                  "If the screen enlarges, double-tap with three fingers.")
         self.picture("zoom", 104, "Zoom enabled at 1× with the three-finger double-tap gesture")
-        self.text("5. Control your iPhone", True)
-        self.text("Hold your iPhone upright. When Input ready appears, click Check Control. "
-                  "Confirm the phone and receiver, then click Enable Control. "
-                  "Once you see Control on or Control → your phone’s name, click to tap, drag to swipe or type in a text field.")
-        self.text("6. Save your phone", True)
-        self.text("Click Save Phone below the picture. Give it a label, then open Devices to reconnect later. "
-                  "Choose the new receiver on the iPhone. Select the saved Bluetooth target and confirm it again.")
-        self.text("Disconnect Input and Stop Control keep video running. Click the power icon (Stop Session) next to Settings "
-                  "to end both connections and leave BetterMirroring open.")
-        self.text("7. Add another iPhone", True)
-        self.text("Click + to open another tab. Choose a different Bluetooth target for control, then "
-                  "click Connect. On that iPhone, mirror to the new receiver code.")
-        self.text("Open Devices from the list icon. "
-                  "Setup records previous success. Now shows current viewing and control.")
-        self.text("With multiple sessions, use Check Control to confirm the input destination. "
-                  "The grid shows all receivers. Click a controlled picture to tap or type. "
-                  "A view-only picture opens its tab. Multiple Bluetooth links depend on the devices.")
+        self.text("4. Check the phone", True)
+        self.text("Keep your iPhone upright. At Input ready, click Check Control… Verify the Bluetooth target "
+                  "and the receiver in Screen Mirroring on that same phone. Only then click Enable Control.")
+        self.text("Click to tap, drag to swipe or type in a text field.")
+        self.y += 14
+        self.text("More phones", True)
+        self.text("Click Save Phone to reconnect from Devices. Use + for another tab. Pair one phone at a time. "
+                  "The grid shows all tabs. The power button (Stop Session) ends one session.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))
 
 
@@ -414,9 +388,10 @@ class SettingsSheet(A.NSPanel):
         for i, (name, symbol) in enumerate(zip(items, icons)):
             item = session_button(view, name, self, action)
             item.setFont_(A.NSFont.systemFontOfSize_weight_(14, A.NSFontWeightMedium))
-            item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
-            item.setImagePosition_(A.NSImageLeft)
-            item.setImageHugsTitle_(True)
+            if symbol:
+                item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+                item.setImagePosition_(A.NSImageLeft)
+                item.setImageHugsTitle_(True)
             left = round(i * step)
             right = round((i + 1) * step) - gap
             item.setFrame_(((left, y + 35), (right - left, 38)))
@@ -481,8 +456,9 @@ class SettingsSheet(A.NSPanel):
         divider.setBoxType_(A.NSBoxSeparator)
         self.preferences.addSubview_(divider)
         self.outputs, self.note = self.choices(
-            "Audio", AUDIO_CHOICES, ("iphone", "speaker.slash"),
-            AUDIO_CHOICES.index(audio_output()), 184, "changeAudio:", self.audio_note())
+            "Audio", ("Mute", "iPhone · Coming soon"), ("speaker.slash", None),
+            0, 184, None, "All mirroring sessions are muted.")
+        self.outputs[1].setEnabled_(False)
 
         # Leave space outside the text column for an always-visible scroll bar.
         self.guide = A.NSScrollView.alloc().initWithFrame_(((margin, top), (width - margin, height - top)))
@@ -506,23 +482,11 @@ class SettingsSheet(A.NSPanel):
             tab.setFont_(A.NSFont.systemFontOfSize_weight_(14, weight))
             tab.setNeedsDisplay_(True)
 
-    @objc.python_method
-    def audio_note(self):
-        if audio_output() == "iPhone":
-            return "Keep sound on your iPhone next session. If mirroring stops after a minute, try Mute."
-        return "Your next session will be silent. Choose iPhone to try playing sound on your phone."
-
     def changeAppearance_(self, sender):
         index = sender.tag()
         F.NSUserDefaults.standardUserDefaults().setObject_forKey_(APPEARANCES[index], "BetterMirroringAppearance")
         self.select(self.themes, index)
         apply_appearance(index)
-
-    def changeAudio_(self, sender):
-        index = sender.tag()
-        F.NSUserDefaults.standardUserDefaults().setObject_forKey_(AUDIO_CHOICES[index], "BetterMirroringAudio")
-        self.select(self.outputs, index)
-        set_sheet_text(self.note, self.audio_note())
 
     def closeSettings_(self, sender):
         self.sheetParent().endSheet_(self)

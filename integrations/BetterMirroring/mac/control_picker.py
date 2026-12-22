@@ -139,7 +139,7 @@ class ControlPicker(F.NSObject):
         alert.setInformativeText_(
             "Unlock the iPhone and turn on Bluetooth. Enter its exact name from Settings → General → About → Name. "
             "After the eight-second search, choose only your phone. A name alone can’t verify identity.\n\n"
-            "If it stays hidden, click Pair for Control and open Settings → Bluetooth on the iPhone.")
+            "For a new phone, click Pair for Control and follow the AssistiveTouch steps.")
         field = A.NSTextField.alloc().initWithFrame_(((0, 0), (290, 26)))
         field.setPlaceholderString_("iPhone name")
         field.setAccessibilityLabel_("iPhone Bluetooth name")

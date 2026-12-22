@@ -92,7 +92,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         if self.target is not None:
             if not self.attached and not self.input_attached and now >= self.deadline:
                 self.failure = ("The iPhone did not respond. Unlock it and select the Bluetooth target again, "
-                                "or click Pair for Control and open Settings → Bluetooth on that iPhone.")
+                                "or click Pair for Control and follow the AssistiveTouch steps.")
             return
         if self.scanning:
             if now >= self.deadline:

@@ -32,18 +32,15 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"CSeq: 4", head)
         return plistlib.loads(body)["streams"]
 
-    async def test_phone_audio_only_changes_audio_support_in_discovery_and_info(self):
-        default = self.receiver.info_plist()
-        self.assertTrue(default["features"] & Feature.AUDIO)
-        self.receiver.phone_audio = True
-        requested = self.receiver.info_plist()
-        self.assertEqual(requested["features"], default["features"] & ~int(Feature.AUDIO))
-        self.assertEqual(requested["pk"], default["pk"])
+    async def test_muted_receiver_advertises_its_silent_audio_track(self):
+        # Muting accepts and discards the stream. Removing AUDIO would request phone playback.
+        info = self.receiver.info_plist()
+        self.assertTrue(info["features"] & Feature.AUDIO)
         with patch("mac.stream.Announcement") as advert:
             advert.return_value.start = AsyncMock()
             advert.return_value.stop = AsyncMock()
             await self.receiver._publish()
-            self.assertEqual(advert.call_args.args[0].features, requested["features"])
+            self.assertEqual(advert.call_args.args[0].features, info["features"])
             await self.receiver.close()
 
     async def test_real_udp_ports_for_audio_and_repeated_setups(self):

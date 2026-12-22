@@ -20,18 +20,19 @@ from .test_airplay import encode
 
 
 class InputTests(unittest.TestCase):
-    def test_every_sound_choice_keeps_the_original_receiver_and_code(self):
+    def test_muted_session_keeps_the_original_receiver_and_code(self):
         import asyncio
 
-        for choice in ("iPhone", "Mute", "Mac"):  # Includes a previously saved Mac preference.
-            session = Session(audio_output=choice)
-            with self.subTest(choice=choice), patch("session.serve") as serve, patch("session.PreviewReceiver") as rx:
-                asyncio.run(session.receive())
-                serve.assert_awaited_once_with(session.screen, session.listening, name=session.name,
-                                               port=0, receiver_factory=session.make_receiver, session_timeout=None)
-                session.make_receiver(name=session.name, pin="1234")
-                rx.assert_called_once_with(name=session.name, pin="1234", phone_audio=choice == "iPhone")
-                self.assertRegex(session.name, r"^BetterMirroring [0-9A-F]{4}$")
+        session = Session()
+        with patch("session.serve") as serve, patch("session.PreviewReceiver") as rx:
+            asyncio.run(session.receive())
+            serve.assert_awaited_once_with(session.screen, session.listening, name=session.name,
+                                           port=0, receiver_factory=session.make_receiver, session_timeout=None)
+            session.make_receiver(name=session.name, pin="1234")
+            rx.assert_called_once_with(name=session.name, pin="1234")
+            self.assertRegex(session.name, r"^BetterMirroring [0-9A-F]{4}$")
+            rx.return_value.audio.packets = 3
+            self.assertIn("Audio muted · 3 audio packets discarded", session.playback_status())
 
     def test_session_has_no_limit_and_can_stop_during_startup(self):
         import asyncio
@@ -202,8 +203,12 @@ class MacTests(unittest.TestCase):
             with self.subTest(appearance=ui.APPEARANCES[theme]):
                 ui.apply_appearance(theme)
                 self.assert_settings_header_visible(panel)
-                for item in panel.themes + panel.outputs:
+                for item in panel.themes + panel.outputs[:1]:
                     self.assert_button_clickable(panel.contentView(), item)
+                upcoming = panel.outputs[1]
+                self.assertFalse(upcoming.isEnabled())
+                self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), upcoming.frame()))
+                self.assertLessEqual(upcoming.fittingSize().width, upcoming.frame().size.width)
                 self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), panel.note.frame()))
                 panel.tabs[1].performClick_(None)
                 self.assertTrue(panel.preferences.isHidden())
@@ -219,7 +224,7 @@ class MacTests(unittest.TestCase):
                 self.assertTrue(panel.guide.isHidden())
                 self.assertEqual(panel.tabs[0].accessibilityValue(), 1)
 
-    def test_appearance_and_sound_choices_are_remembered(self):
+    def test_appearance_is_remembered(self):
         import preview_ui as ui
 
         a = ui.A
@@ -234,9 +239,6 @@ class MacTests(unittest.TestCase):
                 ((0, 0), (380, 600)), a.NSWindowStyleMaskTitled, a.NSBackingStoreBuffered, False)
             panel.build(None)
             self.assertEqual(ui.appearance_index(), 0)
-            self.assertEqual(ui.audio_output(), "Mute")
-            stored["BetterMirroringAudio"] = "Mac"
-            self.assertEqual(ui.audio_output(), "Mute")
             for index in (1, 2, 0):
                 panel.themes[index].performClick_(None)
                 self.assertEqual(ui.appearance_index(), index)
@@ -244,12 +246,31 @@ class MacTests(unittest.TestCase):
                     self.assertEqual(ui.dark(panel.effectiveAppearance()), index == 2)
                 else:
                     self.assertIsNone(app.appearance())
-            self.assertEqual(ui.AUDIO_CHOICES, ("iPhone", "Mute"))
-            for index in (0, 1):
-                panel.outputs[index].performClick_(None)
-                self.assertEqual(ui.audio_output(), ui.AUDIO_CHOICES[index])
-                self.assertTrue(panel.outputs[index].primary)
-                self.assertEqual(sum(b.primary for b in panel.outputs), 1)
+
+    def test_audio_stays_muted_even_with_a_saved_iphone_choice(self):
+        import preview_ui as ui
+
+        a = ui.A
+        a.NSApplication.sharedApplication()
+        for previous in (None, "Mute", "iPhone", "Mac"):
+            with self.subTest(previous=previous), patch.object(ui.F, "NSUserDefaults") as defaults:
+                values = defaults.standardUserDefaults.return_value
+                values.stringForKey_.side_effect = {"BetterMirroringAudio": previous}.get
+                panel = ui.SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
+                    ((0, 0), (380, 456)), a.NSWindowStyleMaskTitled, a.NSBackingStoreBuffered, False)
+                panel.build(None)
+                mute, upcoming = panel.outputs
+                self.assertEqual(mute.title(), "Mute")
+                self.assertTrue(mute.isEnabled())
+                self.assertEqual(upcoming.title(), "iPhone · Coming soon")
+                self.assertIn("Coming soon", upcoming.accessibilityLabel())
+                self.assertFalse(upcoming.isEnabled())
+                upcoming.performClick_(None)
+                mute.performClick_(None)
+                self.assertTrue(mute.primary)
+                self.assertFalse(upcoming.primary)
+                self.assertIn("Audio muted", Session().playback_status())
+                values.setObject_forKey_.assert_not_called()
 
     def test_rounded_buttons_keep_their_full_click_targets(self):
         import preview
@@ -426,8 +447,12 @@ class MacTests(unittest.TestCase):
         page.build("BetterMirroring ABCD")
         text = " ".join(v.stringValue() for v in page.subviews() if isinstance(v, a.NSTextField))
         for item in ("Connect iPhone", "Screen Mirroring", "Choose Bluetooth target",
-                     "Settings → Bluetooth", "Accessibility → Zoom", "1×", "Stop Session"):
+                     "Pair for Control → Start Pairing",
+                     "Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices",
+                     "Accessibility → Zoom", "1×", "Check Control", "Enable Control", "Stop Session"):
             self.assertIn(item, text)
+        self.assertNotIn("Settings → Bluetooth", text)
+        self.assertNotIn("PH Keys", text)
         images = [v.image() for v in page.subviews() if isinstance(v, a.NSImageView)]
         self.assertEqual(len(images), 3)
         self.assertTrue(all(image.isValid() for image in images))
@@ -609,7 +634,7 @@ class MacTests(unittest.TestCase):
             delegate.missing_(None)
             message, = alert.new.return_value.setInformativeText_.call_args.args
             self.assertIn("No input subscriptions yet.", message)
-            self.assertIn("AssistiveTouch", message)
+            self.assertIn(preview.PAIRING_PATH, message)
             (_, choose) = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertSecondButtonReturn)
         self.assertIsNone(delegate.device)
@@ -630,7 +655,7 @@ class MacTests(unittest.TestCase):
         delegate.pairing_since = time.monotonic()
         session.screen.video(next(encode([Image.new("RGB", (240, 360), "black")])))
         delegate.tick_(None)
-        self.assertIn("Bluetooth", delegate.pair_tip.stringValue())
+        self.assertIn(preview.PAIRING_TIP, delegate.pair_tip.stringValue())
         self.assertIn("matching codes", delegate.pair_tip.stringValue())
         delegate.pairing_since -= 36
         delegate.tick_(None)

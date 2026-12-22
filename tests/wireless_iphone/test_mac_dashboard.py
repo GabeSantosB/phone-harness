@@ -428,7 +428,11 @@ class DashboardTests(unittest.TestCase):
             second.action.performClick_(None)
             sheet = alerts.new.return_value
             self.assertIn("B456", sheet.setMessageText_.call_args.args[0])
-            self.assertIn("cancel", sheet.setInformativeText_.call_args.args[0])
+            message = sheet.setInformativeText_.call_args.args[0]
+            self.assertIn("cancel", message)
+            self.assertIn("Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices", message)
+            self.assertIn(second.mac_name, message)
+            self.assertNotIn("Settings → Bluetooth", message)
             self.assertIsNone(second.device)
             CB.CBPeripheralManager.alloc.assert_not_called()
             _, start = sheet.beginSheetModalForWindow_completionHandler_.call_args.args

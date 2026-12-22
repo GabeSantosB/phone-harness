@@ -6,7 +6,6 @@ import socket
 
 from pylibairplay import Receiver
 from pylibairplay.discovery import ReceiverInfo
-from pylibairplay.features import Feature
 from zeroconf import ServiceInfo
 from zeroconf.asyncio import AsyncZeroconf
 
@@ -60,8 +59,7 @@ class PreviewReceiver(Receiver):
     Its default advertiser also closes zeroconf before the withdrawal completes.
     Keep both adaptations here, away from Windows and the global library state.
     """
-    def __init__(self, *, phone_audio=False, **kwargs):
-        self.phone_audio = phone_audio
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.announcement = None
         self.audio = None
@@ -73,13 +71,6 @@ class PreviewReceiver(Receiver):
         self._video_owner = None
         self._lifecycle = asyncio.Lock()
         self._closing = False
-
-    def info_plist(self):
-        info = super().info_plist()
-        if self.phone_audio:
-            # Keep /info and Bonjour consistent. iOS decides where to play sound.
-            info["features"] &= ~int(Feature.AUDIO)
-        return info
 
     async def serve(self):
         # A sender may provide a display name, or the library may supply

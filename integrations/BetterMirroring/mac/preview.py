@@ -8,14 +8,14 @@ import Foundation as F
 import Quartz as Q
 import objc
 
-from peripheral import Peripheral, LOCAL_NAME
+from peripheral import Peripheral
 from existing import ExistingLink
 from dashboard import Dashboard
 from devices import Phone
 from reload_state import RELOAD_NOTIFICATION, requested, save_if_requested
 from session import APP_NAME, Controls, Session, SPECIAL_KEYS
-from preview_ui import (INK, MUTED, PAPER, SettingsSheet, Welcome, appearance_index, apply_appearance,
-                        artwork, audio_output, button, label, session_button)
+from preview_ui import (INK, MUTED, PAIRING_PATH, PAIRING_TIP, PAPER, SettingsSheet, Welcome,
+                        appearance_index, apply_appearance, artwork, button, label, session_button)
 
 
 def image_for_frame(frame):
@@ -368,11 +368,11 @@ class Preview(F.NSObject):
         reserved = picker.take()
         if self.phone.previous and not self.phone.slot:
             self.phone = Phone()
-        self.session = Session(audio_output=audio_output())
+        self.session = Session()
         if self.dashboard:
             while any(p is not self and p.session and p.session.name == self.session.name
                       for p in self.dashboard.panes):
-                self.session = Session(audio_output=audio_output())
+                self.session = Session()
             self.dashboard.layout()
         self.session.worker.start()
         if reserved:
@@ -579,12 +579,10 @@ class Preview(F.NSObject):
         guide = A.NSAlert.new()
         guide.setMessageText_(f"Bluetooth control for {self.session.name.split()[-1]}")
         guide.setInformativeText_(
-            "Already paired? Choose the Bluetooth target for this receiver. "
-            "Saved phones appear at the top when available.\n\n"
-            f"New phone? Click Start Pairing, then open Settings → Bluetooth on just this iPhone. "
-            f"Tap {self.mac_name} or {LOCAL_NAME}.\n\n"
-            "Check both Bluetooth codes. If either is missing or they differ, cancel. "
-            "The AirPlay code is separate. Minimize BetterMirroring if the Mac prompt is hidden.")
+            f"Click Start Pairing. On this iPhone, open {PAIRING_PATH}.\n\n"
+            f"Tap {self.mac_name}. Compare the Bluetooth codes on both devices. "
+            "If either is missing or they differ, cancel.\n\n"
+            "Already paired? Choose the Bluetooth target for this tab.")
         guide.addButtonWithTitle_("Choose Bluetooth target…").setKeyEquivalent_("")
         guide.addButtonWithTitle_("Cancel").setKeyEquivalent_("\r")
         guide.addButtonWithTitle_("Start Pairing")
@@ -788,9 +786,8 @@ class Preview(F.NSObject):
         sheet = A.NSAlert.new()
         sheet.setMessageText_(f"Finish control for {target.name()}")
         sheet.setInformativeText_(
-            device.progress() + "\n\nUnlock this iPhone and open Settings → Bluetooth. If your Mac appears "
-            "under My Devices, tap it to reconnect. Retry Input checks this target again. "
-            "If you’ve never paired the phone, choose Pair for Control. Video stays on.")
+            device.progress() + "\n\nUnlock this iPhone and click Retry Input. "
+            "For a new phone, click Pair for Control and follow the AssistiveTouch steps.")
         sheet.addButtonWithTitle_("Retry Input")
         sheet.addButtonWithTitle_("Cancel")
         sheet.addButtonWithTitle_("Pair for Control")
@@ -823,12 +820,9 @@ class Preview(F.NSObject):
         sheet.setMessageText_(f"Pairing help · {self.session.name.split()[-1]}")
         sheet.setInformativeText_(
             f"{device.progress()}\n\n"
-            "“Connected” on iPhone can appear before control is ready. If already paired, "
-            "choose the saved Bluetooth target.\n\n"
-            "For new pairing, minimize BetterMirroring to check behind it. Cancel if either "
-            "code is missing or they differ. Dismiss old prompts before restarting.\n\n"
-            f"Mac missing? Look for {self.mac_name} or {LOCAL_NAME} under Settings → Accessibility "
-            "→ Touch → AssistiveTouch → Devices → Bluetooth Devices.")
+            f"On this iPhone, open {PAIRING_PATH}. Tap {self.mac_name}.\n\n"
+            "Check behind this window for the Mac prompt. Confirm only matching Bluetooth codes. "
+            "If you already paired, choose your Bluetooth target and wait for Input ready.")
         sheet.addButtonWithTitle_("Keep Waiting")
         sheet.addButtonWithTitle_("View Only")
         sheet.addButtonWithTitle_("Choose Bluetooth target…")
@@ -936,17 +930,13 @@ class Preview(F.NSObject):
                         status = "Waiting for link…"
             else:
                 title = "Cancel Pairing"
-                mac = self.mac_name if len(self.mac_name) <= 23 else self.mac_name[:22] + "…"
-                hint = (f"iPhone Bluetooth → {mac} or {LOCAL_NAME}\n"
-                        "Check behind this window. Only confirm matching codes.")
+                hint = PAIRING_TIP + "\nTap your Mac. Confirm only matching codes."
                 if self.stalled:
-                    hint = ("Already paired? Use Retry or Reconnect.\n"
-                            "Cancel if either code is missing or the codes differ.")
+                    hint = PAIRING_TIP + "\nCheck behind this window for the Mac prompt."
                 status = self.device.status if self.device.kinds else (
                     "No input yet" if self.stalled else "Pairing…")
                 if self.device.ignored_subscriber is True and not self.device.kinds:
-                    hint = ("Another phone tried to reconnect. Still waiting.\n"
-                            "On this iPhone, open Settings → Bluetooth.")
+                    hint = "Another phone tried to reconnect. Still waiting.\n" + PAIRING_TIP
                 if live:
                     status = "Live · " + status
         if session.stopping:
@@ -978,7 +968,7 @@ class Preview(F.NSObject):
         self.pair_tip.setToolTip_(hint)
         self.hint.setHidden_(bool(pairing or offer or (active and not self.notice)))
         if pairing and not live:
-            self.welcome.guide.setStringValue_("Check both Bluetooth codes. Cancel if they differ.")
+            self.welcome.guide.setStringValue_(PAIRING_TIP)
         if not session.stopping and not self.device:
             self.action.setHidden_(False)
             self.existing.setHidden_(False)

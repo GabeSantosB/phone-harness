@@ -7,6 +7,7 @@ import Foundation as F
 import objc
 
 from control_picker import ControlPicker
+import cloud_client
 
 
 PAIRING_TIP = "AssistiveTouch → Devices → Bluetooth Devices"
@@ -361,8 +362,16 @@ class SetupPage(SheetBackground):
         self.text("Save and reconnect", True)
         self.text("Click Save Phone. Next time, Devices → Reconnect starts a receiver and requests saved "
                   "Bluetooth control. Select the new receiver on your iPhone and check the phone again.")
-        self.text("Use + for another tab. Pair one phone at a time. The grid shows all tabs. Stop Control "
+        self.text("Use + → Local iPhone for another receiver. Pair one phone at a time. The grid shows all tabs. Stop Control "
                   "frees the target. The power button (Stop Session) resets the tab for any iPhone.")
+        self.y += 14
+        self.text("Phone Harness Cloud", True)
+        self.text("Choose + → Cloud Phone. Sign in if prompted. The CLI shares this login. Start a phone "
+                  "or open a running one. Click directly in the blue cloud tab to control it.")
+        self.text("Closing the tab disconnects the viewer. Usage continues until the session expires "
+                  "or you end it with the power button in the tab or Cloud Phones list.")
+        self.text("Use Reconnect to reuse an ended tab. Choose Settings → Cloud to set the default "
+                  "length of new cloud sessions.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))
 
 
@@ -438,13 +447,14 @@ class SettingsSheet(A.NSPanel):
         done.setKeyEquivalent_("\r")
 
         self.tabs = []
-        for index, title in enumerate(("Preferences", "Setup")):
+        titles = ("Preferences", "Cloud", "Setup")
+        for index, title in enumerate(titles):
             tab = SettingsTab.buttonWithTitle_target_action_(title, self, "changeTab:")
             tab.setTag_(index)
             tab.setBordered_(False)
             tab.setAccessibilityRole_(A.NSAccessibilityRadioButtonRole)
             tab.setAccessibilitySubrole_(A.NSAccessibilityTabButtonSubrole)
-            tab.setFrame_(((margin + index * inner / 2, 76), (inner / 2, 42)))
+            tab.setFrame_(((margin + index * inner / len(titles), 76), (inner / len(titles), 42)))
             view.addSubview_(tab)
             self.tabs.append(tab)
 
@@ -462,6 +472,11 @@ class SettingsSheet(A.NSPanel):
             0, 184, None, "All mirroring sessions are muted.")
         self.outputs[1].setEnabled_(False)
 
+        self.cloud_tab = self.tabs[1]
+        self.cloud = SheetBackground.alloc().initWithFrame_(self.preferences.frame())
+        view.addSubview_(self.cloud)
+        self.build_cloud(inner)
+
         # Leave space outside the text column for an always-visible scroll bar.
         self.guide = A.NSScrollView.alloc().initWithFrame_(((margin, top), (width - margin, height - top)))
         self.page = SetupPage.alloc().initWithFrame_(((0, 0), (inner, 1)))
@@ -473,9 +488,86 @@ class SettingsSheet(A.NSPanel):
         view.addSubview_(self.guide)
         self.changeTab_(self.tabs[0])
 
+    @objc.python_method
+    def build_cloud(self, width):
+        self.minutes_changed = False
+        view = self.cloud
+        sheet_text(view, "Default session length", 0, 26, width, 17, A.NSFontWeightSemibold, INK)
+        try:
+            self.cli_minutes, self.cap = cloud_client.duration_limits()
+            minutes = cloud_client.duration()
+        except cloud_client.Problem as error:
+            sheet_text(view, str(error), 0, 61, width)
+            return
+        sheet_text(view, "Applies only to new cloud sessions.", 0, 57, width, color=MUTED)
+        field = self.minutes = A.NSTextField.alloc().initWithFrame_(((0, 98), (88, 34)))
+        field.setControlSize_(A.NSControlSizeLarge)
+        field.setBezelStyle_(A.NSTextFieldRoundedBezel)
+        field.setFont_(A.NSFont.monospacedDigitSystemFontOfSize_weight_(18, A.NSFontWeightMedium))
+        field.setAlignment_(A.NSTextAlignmentCenter)
+        field.setAccessibilityLabel_("Default cloud session length in minutes")
+        field.setStringValue_(str(minutes))
+        field.setDelegate_(self)
+        view.addSubview_(field)
+        sheet_text(view, "minutes", 98, 105, 114, 15, color=INK)
+        self.steps = []
+        for delta, x, symbol in ((-1, width - 90, "minus"), (1, width - 41, "plus")):
+            button = session_button(view, "", self, "changeMinutes:")
+            button.setTag_(delta)
+            button.setFrame_(((x, 98), (41, 34)))
+            button.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+            button.setImagePosition_(A.NSImageOnly)
+            button.setAccessibilityLabel_("Add one minute" if delta == 1 else "Subtract one minute")
+            self.steps.append(button)
+        self.limit = sheet_text(view, "", 0, 145, width, 13, color=MUTED)
+        self.follow = session_button(view, f"Use CLI default ({self.cli_minutes} min)", self, "useDefault:")
+        self.follow.setFrame_(((0, 184), (width, 36)))
+        divider = A.NSBox.alloc().initWithFrame_(((0, 245), (width, 2)))
+        divider.setBoxType_(A.NSBoxSeparator)
+        view.addSubview_(divider)
+        sheet_text(view, "Closing a tab leaves the phone running. Use the power button to end the session early.",
+                   0, 266, width, 13, color=MUTED)
+        self.follow_cli = not F.NSUserDefaults.standardUserDefaults().stringForKey_(cloud_client.MINUTES_KEY)
+        self.update_minutes()
+
+    @objc.python_method
+    def update_minutes(self):
+        text = self.minutes.stringValue().strip()
+        value = int(text) if text.isascii() and text.isdecimal() and len(text) <= 10 else 0
+        valid = 1 <= value <= self.cap
+        self.steps[0].setEnabled_(valid and value > 1)
+        self.steps[1].setEnabled_(valid and value < self.cap)
+        self.follow.setEnabled_(not self.follow_cli)
+        current = "Using CLI default" if self.follow_cli else "BetterMirroring only"
+        help_text = f"{current} · Limit {self.cap} min" if valid else f"Enter a whole number from 1 to {self.cap}."
+        self.limit.setTextColor_(MUTED if valid else A.NSColor.systemRedColor())
+        set_sheet_text(self.limit, help_text)
+        return value if valid else None
+
+    def controlTextDidChange_(self, note):
+        if note.object() == self.minutes:
+            self.minutes_changed = True
+            self.follow_cli = False
+            self.update_minutes()
+
+    def changeMinutes_(self, sender):
+        value = self.update_minutes()
+        if value is not None:
+            self.minutes.setStringValue_(str(value + sender.tag()))
+            self.minutes_changed = True
+            self.follow_cli = False
+            self.update_minutes()
+
+    def useDefault_(self, sender):
+        self.minutes.setStringValue_(str(self.cli_minutes))
+        self.minutes_changed = True
+        self.follow_cli = True
+        self.update_minutes()
+
     def changeTab_(self, sender):
         self.preferences.setHidden_(sender.tag() != 0)
-        self.guide.setHidden_(sender.tag() != 1)
+        self.cloud.setHidden_(sender != self.cloud_tab)
+        self.guide.setHidden_(sender.tag() != 2)
         for tab in self.tabs:
             tab.selected = tab == sender
             tab.setAccessibilityValue_(int(tab.selected))
@@ -491,7 +583,18 @@ class SettingsSheet(A.NSPanel):
         apply_appearance(index)
 
     def closeSettings_(self, sender):
+        if self.minutes_changed:
+            minutes = self.update_minutes()
+            if minutes is None:
+                self.changeTab_(self.cloud_tab)
+                self.minutes.selectText_(None)
+                return
+            defaults = F.NSUserDefaults.standardUserDefaults()
+            if self.follow_cli:
+                defaults.removeObjectForKey_(cloud_client.MINUTES_KEY)
+            else:
+                defaults.setObject_forKey_(str(minutes), cloud_client.MINUTES_KEY)
         self.sheetParent().endSheet_(self)
 
     def cancelOperation_(self, sender):
-        self.closeSettings_(sender)
+        self.sheetParent().endSheet_(self)

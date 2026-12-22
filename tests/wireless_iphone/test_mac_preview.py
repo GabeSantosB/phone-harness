@@ -196,7 +196,7 @@ class MacTests(unittest.TestCase):
         title = next(v for v in header if isinstance(v, a.NSTextField))
         self.assertEqual(title.stringValue(), "Settings\nBetter Mirroring by Phone Harness")
         self.assertAlmostEqual(a.NSMidY(title.frame()), a.NSMidY(logo.frame()), delta=2)
-        self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Setup"])
+        self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Cloud", "Setup"])
         self.assertFalse(panel.preferences.isHidden())
         self.assertTrue(panel.guide.isHidden())
         for theme in (1, 2):
@@ -210,10 +210,18 @@ class MacTests(unittest.TestCase):
                 self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), upcoming.frame()))
                 self.assertLessEqual(upcoming.fittingSize().width, upcoming.frame().size.width)
                 self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), panel.note.frame()))
-                panel.tabs[1].performClick_(None)
+                panel.cloud_tab.performClick_(None)
+                self.assertFalse(panel.cloud.isHidden())
+                self.assertTrue(panel.preferences.isHidden())
+                self.assertTrue(panel.guide.isHidden())
+                for item in panel.cloud.subviews():
+                    self.assertTrue(a.NSContainsRect(panel.cloud.bounds(), item.frame()))
+                self.assert_settings_header_visible(panel)
+                panel.tabs[2].performClick_(None)
+                self.assertTrue(panel.cloud.isHidden())
                 self.assertTrue(panel.preferences.isHidden())
                 self.assertFalse(panel.guide.isHidden())
-                self.assertEqual(panel.tabs[1].accessibilityValue(), 1)
+                self.assertEqual(panel.tabs[2].accessibilityValue(), 1)
                 panel.page.scrollPoint_((0, panel.page.bounds().size.height))
                 bottom = panel.page.visibleRect()
                 self.assertGreater(bottom.origin.y, 0)
@@ -223,6 +231,55 @@ class MacTests(unittest.TestCase):
                 self.assertFalse(panel.preferences.isHidden())
                 self.assertTrue(panel.guide.isHidden())
                 self.assertEqual(panel.tabs[0].accessibilityValue(), 1)
+
+    def test_cloud_duration_saves_only_in_the_app_and_can_follow_cli_again(self):
+        import preview_ui as ui
+        from cloud_client import MINUTES_KEY, duration
+
+        a = ui.A
+        a.NSApplication.sharedApplication()
+        stored = {}
+        self.enterContext(patch("cloud_client.duration_limits", return_value=(15, 30)))
+        defaults = self.enterContext(patch.object(ui.F, "NSUserDefaults")).standardUserDefaults.return_value
+        defaults.stringForKey_.side_effect = stored.get
+        defaults.setObject_forKey_.side_effect = lambda value, key: stored.update({key: value})
+        defaults.removeObjectForKey_.side_effect = stored.pop
+
+        def settings():
+            panel = ui.SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
+                ((0, 0), (380, 456)), a.NSWindowStyleMaskTitled, a.NSBackingStoreBuffered, False)
+            panel.build(None)
+            panel.cloud_tab.performClick_(None)
+            return panel
+
+        def edit(panel, text):
+            panel.minutes.setStringValue_(text)
+            panel.controlTextDidChange_(SimpleNamespace(object=lambda: panel.minutes))
+
+        panel = settings()
+        self.assertEqual(duration(), 15)
+        self.assertEqual(panel.minutes.stringValue(), "15")
+        panel.steps[1].performClick_(None)
+        self.assertEqual(panel.minutes.stringValue(), "16")
+        with patch.object(panel, "sheetParent") as parent:
+            for bad in ("", "0", "-1", "31", "1.5", "not minutes"):
+                edit(panel, bad)
+                panel.closeSettings_(None)
+                self.assertIn("whole number", panel.limit.stringValue())
+                parent.return_value.endSheet_.assert_not_called()
+                self.assertEqual(stored, {})
+            edit(panel, "7")
+            panel.closeSettings_(None)
+            parent.return_value.endSheet_.assert_called_once()
+        self.assertEqual(stored, {MINUTES_KEY: "7"})
+        self.assertEqual(duration(), 7)
+        panel = settings()
+        self.assertEqual(panel.minutes.stringValue(), "7")
+        with patch.object(panel, "sheetParent"):
+            panel.follow.performClick_(None)
+            panel.closeSettings_(None)
+        self.assertEqual(stored, {})
+        self.assertEqual(duration(), 15)
 
     def test_appearance_is_remembered(self):
         import preview_ui as ui

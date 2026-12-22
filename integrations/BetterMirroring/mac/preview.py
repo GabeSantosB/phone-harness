@@ -477,11 +477,12 @@ class Preview(F.NSObject):
         height = min(468, self.window.contentView().bounds().size.height - 24)
         self.setup = SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (380, height)), A.NSWindowStyleMaskTitled, A.NSBackingStoreBuffered, False)
-        self.setup.build(self.session.name if self.session and self.session.pin else None)
+        selected = not self.dashboard or self.dashboard.showing(self)
+        self.setup.build(self.session.name if selected and self.session and self.session.pin else None)
 
         def closed(result):
             self.setup = None
-            if self.controls and (not self.dashboard or not self.dashboard.in_grid):
+            if self.controls and (not self.dashboard or self.dashboard.showing(self)):
                 self.window.makeFirstResponder_(self.canvas)
 
         self.window.beginSheet_completionHandler_(self.setup, closed)
@@ -559,8 +560,7 @@ class Preview(F.NSObject):
                         self.dashboard.book.write()
             self.notice = ""
             self.controls = controls
-            if not self.dashboard or (self.dashboard.current is self and not self.dashboard.in_grid
-                                      and self.dashboard.listing.isHidden()):
+            if not self.dashboard or self.dashboard.showing(self):
                 self.window.makeFirstResponder_(self.canvas)
 
     @objc.python_method
@@ -657,8 +657,7 @@ class Preview(F.NSObject):
 
         def choose(result):
             if (self.device or not self.session.worker.is_alive()
-                    or (self.dashboard and (self.dashboard.current is not self or self.dashboard.in_grid
-                                           or not self.dashboard.listing.isHidden()))):
+                    or (self.dashboard and not self.dashboard.showing(self))):
                 return
             if result == A.NSAlertFirstButtonReturn:
                 self.existing_(None)
@@ -717,8 +716,7 @@ class Preview(F.NSObject):
                     and self.device is device and device.ready() and str(device.peer.identifier()) == key
                     and (not device.link or device.link.target is target)
                     and (not target or (str(target.identifier()) == key and target.name() == name))
-                    and (not self.dashboard or (self.dashboard.current is self and not self.dashboard.in_grid
-                                                and self.dashboard.listing.isHidden()))):
+                    and (not self.dashboard or self.dashboard.showing(self))):
                 self.enable_control()
                 self.tick_(None)
 
@@ -1135,8 +1133,7 @@ class Preview(F.NSObject):
             alert.setMessageText_(f"Control unavailable for {s.name}")
             alert.setInformativeText_(self.device.error)
             self.disconnect()
-            if not self.dashboard or (self.dashboard.current is self and not self.dashboard.in_grid
-                                      and self.dashboard.listing.isHidden()):
+            if not self.dashboard or self.dashboard.showing(self):
                 self.prompt(alert)
             else:
                 self.message("Control unavailable. Check Bluetooth.")

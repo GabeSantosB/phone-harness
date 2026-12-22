@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 root = Path(SPECPATH)
 name = "BetterMirroring"
-a = Analysis([str(root / "preview.py")], pathex=[str(root.parent / "shared")],
+a = Analysis([str(root / "preview.py")], pathex=[str(root.parent / "shared"), str(root.parents[2] / "src")],
              datas=[(str(root / "artwork"), "artwork")],
              hiddenimports=collect_submodules("zeroconf"), excludes=["tkinter"])
 pyz = PYZ(a.pure)

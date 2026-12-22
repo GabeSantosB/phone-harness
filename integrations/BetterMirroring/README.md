@@ -6,7 +6,11 @@ to click, swipe and type. You don't need Developer Mode or an app on the phone.
 ## macOS
 
 Open **BetterMirroring** in Applications or [build it locally](mac/README.md#open-bettermirroring).
-Use the same trusted Wi-Fi on both devices. Mirroring is muted.
+Choose **+ → Cloud Phone** for an assigned cloud iPhone or saved Android.
+[Cloud setup](mac/README.md#cloud-phones) uses the CLI login. Closing a cloud tab
+leaves the session running. Use the power button to end it.
+
+For a local iPhone, use the same trusted Wi-Fi on both devices. Local mirroring is muted.
 
 1. Click **Connect iPhone**. Allow Local Network access if asked.
 2. On the unlocked iPhone, open **Control Center → Screen Mirroring**.

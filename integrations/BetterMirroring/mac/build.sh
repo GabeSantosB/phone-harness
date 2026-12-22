@@ -33,7 +33,7 @@ trap 'exit 1' HUP INT TERM
 
 mkdir "$stage/build"
 sips -s format png integrations/BetterMirroring/mac/icon.svg --out "$stage/build/icon.png"
-uv run --isolated --no-project --python 3.12 --with 'pyinstaller==6.22.3' \
+uv run --isolated --no-project --python 3.12 --with 'pyinstaller==6.22.3' --with 'pyobjc-framework-WebKit==13.1' \
     --with 'pylibairplay[net]==0.2.0' --with av==19.1.0 --with 'pillow==13.0.0' \
     --with 'pyobjc-framework-CoreBluetooth==13.1' --with 'pyobjc-framework-Quartz==13.1' \
     python -m PyInstaller --noconfirm --distpath "$stage" --workpath "$stage/build" \

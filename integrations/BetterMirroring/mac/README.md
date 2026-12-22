@@ -65,7 +65,7 @@ Removing a saved phone leaves system pairings alone.
 
 ## Multiple local iPhones (experimental)
 
-Click **+** for another tab and repeat the steps above with the second phone.
+Click **+ → Local iPhone** and repeat the steps above with the second phone.
 Match each phone to its own tab and pair one at a time. Click the **grid**
 to see both. Click a controlled tile to tap or drag. The highlighted tile
 receives typing. A view-only tile opens its tab.
@@ -73,12 +73,42 @@ receives typing. A view-only tile opens its tab.
 We tested two physical iPhones together and confirmed clicks reached only
 the intended phone. Each needs its own Bluetooth connection and confirmation.
 
-## Stop or restart a session
+## Cloud phones
+
+1. Click **+ → Cloud Phone**. BetterMirroring shares the Phone Harness CLI login
+   on this Mac. If prompted, click **Sign In** and approve the code in your browser.
+2. Choose an assigned iPhone or a saved Android phone. **Open** joins a running
+   session. **Start** shows the duration before you confirm. Cloud sessions can
+   use credits. Each cloud phone reuses its tab across sessions.
+3. Click directly in the blue cloud tab or its grid tile to interact. The secure
+   viewer handles input without AirPlay or Bluetooth. Use the circular arrow
+   to reconnect the viewer if needed.
+
+**×** and quitting the app disconnect the viewer. The session keeps running
+and may continue using credits. To reopen it, choose **+ → Cloud Phone → Open**.
+To end it, click the power button in the tab or the cloud list and confirm.
+This also stops any scripts using that session. Opening a tab leaves the CLI’s
+selected phone unchanged.
+
+**Reconnect** in an ended tab or grid tile checks for a running session on
+that same phone. If one exists, it opens in the same tab. Otherwise,
+BetterMirroring asks before starting a new session.
+
+In **Settings → Cloud**, enter a default length in minutes and click **Done**.
+This affects future BetterMirroring cloud sessions only. **Use CLI default**
+restores the CLI’s `cloud.minutes` setting. The CLI’s `cloud.max_minutes`
+limit applies to either choice.
+
+The app and CLI must use the same configuration directory. Finder launches
+use the default location unless you configure the same environment. Cloud
+viewer links and phone credentials are never saved with the local tabs.
+
+## Stop or restart a local session
 
 **Stop Control** frees the Bluetooth target and leaves video running. If
 the target says **In use**, stop control in the indicated tab first.
 The **power button** ends the session. You can reuse that tab for any
-iPhone. Saved phones stay in **Devices**. Closing the window ends all sessions.
+iPhone. Saved phones stay in **Devices**. Closing the window ends all local sessions.
 
 ## Appearance and audio
 
@@ -100,7 +130,7 @@ open "$HOME/Applications/BetterMirroring.app"
 
 Run `./integrations/BetterMirroring/mac/build.sh --watch` to rebuild on changes,
 or use `--reload` for a single update. After signing and self-testing, the
-build reopens the same app and restores the tabs. Active streams end. On
+build reopens the same app and restores local receiver tabs. Cloud viewers disconnect. On
 each iPhone, select its tab's new receiver. Choose the Bluetooth target
 again and verify it. A reload never restores a control assignment.
 
@@ -114,6 +144,6 @@ repo root, run the offline tests on macOS with
 uv run --isolated --no-project --python 3.12 \
   --with 'pylibairplay[net]==0.2.0' --with av==19.1.0 --with pillow==13.0.0 \
   --with aiohttp==3.14.5 --with pyobjc-framework-CoreBluetooth==13.1 \
-  --with pyobjc-framework-Quartz==13.1 \
+  --with pyobjc-framework-Quartz==13.1 --with pyobjc-framework-WebKit==13.1 \
   python -m unittest discover -s wireless_iphone -t tests
 ```

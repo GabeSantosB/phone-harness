@@ -8,6 +8,7 @@ import objc
 from preview_ui import INK, LINE, MUTED, PAPER, POSITIVE, SOFT, ReceiverCard, button, label, session_button
 from reload_state import parse_layout
 from devices import Devices, PhoneBook
+from cloud_ui import CLOUD, CloudPane, CloudPicker
 
 
 class BoardSurface(A.NSView):
@@ -25,6 +26,7 @@ class ReceiverTab(A.NSView):
     """Draw a raised tab with curved shoulders that meet the content surface."""
     selected = hover = False
     tracking = None
+    cloud = False
 
     def updateTrackingAreas(self):
         objc.super(ReceiverTab, self).updateTrackingAreas()
@@ -66,6 +68,10 @@ class ReceiverTab(A.NSView):
         else:
             LINE.setFill()
             A.NSRectFill(((w - 5, 9), (1, h - 18)))
+        if self.cloud:
+            CLOUD.setFill()
+            A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                ((19, 1), (w - 38, 2)), 1, 1).fill()
 
 
 class GridDocument(A.NSView):
@@ -126,10 +132,14 @@ class Tile:
         self.open.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("arrow.up.right", None))
         self.open.setImagePosition_(A.NSImageRight)
         self.open.setImageHugsTitle_(True)
-        self.canvas = type(pane.canvas).new()
-        self.canvas.owner = pane
-        self.canvas.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
-        self.card.addSubview_(self.canvas)
+        self.header.cloud = isinstance(pane, CloudPane)
+        if self.header.cloud:
+            self.retry = session_button(self.card, "Reconnect", pane, "reconnect:", True)
+        else:
+            self.canvas = type(pane.canvas).new()
+            self.canvas.owner = pane
+            self.canvas.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
+            self.card.addSubview_(self.canvas)
         self.empty = label(self.card, 13, color=MUTED)
         self.status = label(self.card, 12, A.NSFontWeightMedium)
         self.status.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
@@ -142,11 +152,41 @@ class Tile:
     def layout(self, x, y, width, height):
         self.card.setFrame_(((x, y), (width, height)))
         self.open.setFrame_(((12, height - 39), (width - 24, 28)))
-        self.canvas.setFrame_(((10, 36), (width - 20, height - 84)))
+        if self.header.cloud:
+            self.retry.setFrame_(((width / 2 - 58, height / 2 - 18), (116, 36)))
+        else:
+            self.canvas.setFrame_(((10, 36), (width - 20, height - 84)))
         self.empty.setFrame_(((8, height / 2 - 24), (width - 16, 40)))
         self.status.setFrame_(((8, 10), (width - 16, 18)))
 
     def update(self, pane, selected):
+        self.header.selected = selected
+        self.header.setNeedsDisplay_(True)
+        self.tab.setAccessibilityValue_(int(selected))
+        self.tab.setAccessibilitySelected_(selected)
+        self.tab.setFont_(A.NSFont.systemFontOfSize_weight_(12, A.NSFontWeightSemibold if selected else A.NSFontWeightRegular))
+        if self.header.cloud:
+            phone = pane.link.phone
+            name = f"Cloud · {phone.label} · {phone.system}"
+            self.tab.setTitle_(phone.label)
+            self.tab.setAccessibilityLabel_(name)
+            self.tab.setToolTip_(name)
+            self.tab.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("cloud.fill", None))
+            self.tab.setContentTintColor_(CLOUD)
+            self.close.setToolTip_("Close tab" if pane.finished else "Disconnect viewer · Session keeps running")
+            self.close.setAccessibilityLabel_(f"Close {name}" if pane.finished else
+                                              f"Disconnect {name} without ending the session")
+            self.open.setTitle_("☁  " + phone.label)
+            self.open.cell().setLineBreakMode_(A.NSLineBreakByTruncatingTail)
+            self.open.setAccessibilityLabel_(f"Open {name}")
+            self.retry.setHidden_(pane.retry.isHidden())
+            self.retry.setAccessibilityLabel_(f"Reconnect {name}")
+            self.empty.setHidden_(pane.viewer is not None or not pane.retry.isHidden())
+            self.empty.setStringValue_(pane.message.stringValue())
+            self.status.setTextColor_(CLOUD)
+            self.status.setStringValue_(pane.status.stringValue())
+            self.status.setToolTip_(pane.status.stringValue())
+            return
         session = pane.session
         code = session.name.split()[-1] if session else "Setup"
         self.tab.setTitle_(code)
@@ -159,11 +199,6 @@ class Tile:
                 self.tab.setTitle_(f"{code} · {pane.phone.label}")
                 if self.tab.fittingSize().width > self.tab.bounds().size.width:
                     self.tab.setTitle_(code)
-        self.header.selected = selected
-        self.header.setNeedsDisplay_(True)
-        self.tab.setAccessibilityValue_(int(selected))
-        self.tab.setAccessibilitySelected_(selected)
-        self.tab.setFont_(A.NSFont.systemFontOfSize_weight_(12, A.NSFontWeightSemibold if selected else A.NSFontWeightRegular))
         self.tab.setContentTintColor_(INK if selected else MUTED)
         self.tab.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
             "iphone" if session else "plus.rectangle", None))
@@ -185,6 +220,7 @@ class Dashboard(F.NSObject):
     @objc.python_method
     def build(self, first):
         self.window = first.window
+        self.first = first
         self.root = BoardSurface.alloc().initWithFrame_(first.view.bounds())
         self.window.setContentView_(self.root)
         self.tabs = A.NSView.new()
@@ -192,12 +228,20 @@ class Dashboard(F.NSObject):
         self.tiles = GridDocument.new()
         self.grid = scroll_area(self.root, self.tiles)
         self.grid.setHasVerticalScroller_(True)
-        self.plus = icon(self.root, self, "add:", "plus", "Add iPhone")
+        self.plus = icon(self.root, self, "add:", "plus", "Add a local iPhone or cloud phone")
+        self.add_menu = A.NSMenu.new()
+        for title, symbol, action in (("Local iPhone", "iphone", "addLocal:"),
+                                      ("Cloud Phone…", "cloud", "addCloud:")):
+            item = self.add_menu.addItemWithTitle_action_keyEquivalent_(title, action, "")
+            item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+            item.setTarget_(self)
         self.toggle = icon(self.root, self, "toggle:", "square.grid.2x2", "Show all phones")
-        self.directory = icon(self.root, self, "devices:", "list.bullet", "Devices")
+        self.directory = icon(self.root, self, "devices:", "list.bullet", "Local devices")
         self.book = PhoneBook()
         self.listing = Devices.new()
         self.listing.build(self)
+        self.clouds = CloudPicker.new()
+        self.clouds.build(self)
         self.panes = []
         self.in_grid = False
         self.current = first
@@ -208,22 +252,26 @@ class Dashboard(F.NSObject):
             return
         self.release_contacts()
         self.window.makeFirstResponder_(None)
-        if self.current.welcome.picker.timer:
-            self.current.welcome.picker.reset()
-        self.current.last_state = None
+        self.reset_picker()
         self.listing.setHidden_(False)
         self.layout()
 
     @objc.python_method
     def attach(self, pane):
         pane.dashboard = self
-        pane.welcome.picker.saved_choices = pane.saved_choices
-        pane.welcome.picker.assigned_to = pane.assigned_to
+        if not isinstance(pane, CloudPane):
+            pane.welcome.picker.saved_choices = pane.saved_choices
+            pane.welcome.picker.assigned_to = pane.assigned_to
         pane.view.setClipsToBounds_(True)
         self.root.addSubview_(pane.view)
         pane.tile = Tile(self, pane)
         self.panes.append(pane)
         self.show(pane)
+
+    @objc.python_method
+    def showing(self, pane):
+        return (self.current is pane and not self.in_grid
+                and self.listing.isHidden() and self.clouds.isHidden())
 
     @objc.python_method
     def multiple(self):
@@ -236,36 +284,76 @@ class Dashboard(F.NSObject):
                 pane.controls.release()
 
     @objc.python_method
+    def reset_picker(self):
+        if not isinstance(self.current, CloudPane):
+            picker = self.current.welcome.picker
+            if picker.timer:
+                picker.reset()
+            self.current.last_state = None
+
+    @objc.python_method
     def show(self, pane, grid=False):
         self.listing.setHidden_(True)
+        self.clouds.dismiss()
         self.release_contacts()
         self.window.makeFirstResponder_(None)
-        picker = self.current.welcome.picker
-        if picker.timer:
-            picker.reset()
-            self.current.last_state = None
+        self.reset_picker()
         self.current, self.in_grid = pane, grid
         self.layout()
         if not grid:
             pane.tile.header.scrollRectToVisible_(pane.tile.header.bounds())
-            if pane.controls:
+            if isinstance(pane, CloudPane):
+                if pane.viewer:
+                    self.window.makeFirstResponder_(pane.viewer)
+            elif pane.controls:
                 self.window.makeFirstResponder_(pane.canvas)
 
     def add_(self, sender):
         if self.window.attachedSheet():
             return
+        self.release_contacts()
+        self.add_menu.popUpMenuPositioningItem_atLocation_inView_(None, (0, -2), self.plus)
+
+    def addLocal_(self, sender):
         self.show(self.blank_tab())
+
+    def addCloud_(self, sender):
+        self.release_contacts()
+        self.window.makeFirstResponder_(None)
+        self.reset_picker()
+        self.clouds.setHidden_(False)
+        self.layout()
+        self.clouds.refresh_(None)
+
+    @objc.python_method
+    def cloud_tab(self, phone):
+        # A cloud phone keeps its catalog identity across session changes.
+        return next((p for p in self.panes if isinstance(p, CloudPane)
+                     and p.link.phone.key == phone.key), None)
+
+    @objc.python_method
+    def open_cloud(self, phone, minutes):
+        pane = self.cloud_tab(phone)
+        if pane:
+            self.show(pane)
+            if pane.changing or pane.already_open(phone):
+                return
+        else:
+            pane = CloudPane.new()
+            pane.build(self, phone)
+            self.attach(pane)
+        pane.begin(phone, minutes)
 
     @objc.python_method
     def blank_tab(self):
         for pane in self.panes:
-            if pane.session is None and not pane.welcome.picker.selection:
+            if not isinstance(pane, CloudPane) and pane.session is None and not pane.welcome.picker.selection:
                 return pane
         return self.new_tab()
 
     @objc.python_method
     def new_tab(self):
-        pane = type(self.current).new()
+        pane = type(self.first).new()
         pane.make_window(self.window)
         pane.welcome.show(ended=True)
         self.attach(pane)
@@ -296,6 +384,12 @@ class Dashboard(F.NSObject):
         pane = next((p for p in self.panes if sender == p.tile.close), None)
         if not pane or self.window.attachedSheet():
             return
+        if isinstance(pane, CloudPane):
+            if pane.changing and not pane.link.sid and not pane.finished:
+                pane.notice("Waiting for start confirmation…")
+                return
+            self.remove(pane)
+            return
         session = pane.session
         if session and pane.last:
             alert = A.NSAlert.new()
@@ -321,8 +415,13 @@ class Dashboard(F.NSObject):
             pane.stopSession_(None)
             return
         if len(self.panes) == 1:
-            return
-        pane.welcome.picker.reset()
+            if not isinstance(pane, CloudPane):
+                return
+            self.new_tab()
+        if isinstance(pane, CloudPane):
+            pane.shutdown()
+        else:
+            pane.welcome.picker.reset()
         index = self.panes.index(pane)
         self.panes.remove(pane)
         for view in (pane.view, pane.tile.header, pane.tile.card):
@@ -336,19 +435,20 @@ class Dashboard(F.NSObject):
         self.show(self.current, not self.in_grid)
 
     def settings_(self, sender):
-        self.current.settings_(sender)
+        owner = self.first if isinstance(self.current, CloudPane) else self.current
+        owner.settings_(sender)
+        if owner.setup and (isinstance(self.current, CloudPane) or not self.clouds.isHidden()):
+            owner.setup.changeTab_(owner.setup.cloud_tab)
 
     @objc.python_method
     def layout(self):
         w, h = self.root.bounds().size
-        listing = not self.listing.isHidden()
+        listing = not self.listing.isHidden() or not self.clouds.isHidden()
         n = len(self.panes)
-        bar = 42 if n > 1 or self.current.session else 0
-        if not bar:
-            self.in_grid = False
+        bar = 42
         body = ((0, 0), (w, h - bar))
         for control in (self.strip, self.toggle, self.plus, self.directory):
-            control.setHidden_(not bar or listing)
+            control.setHidden_(listing)
         self.directory.setFrame_(((w - 118, h - 37), (32, 32)))
         self.toggle.setFrame_(((w - 80, h - 37), (32, 32)))
         self.toggle.setContentTintColor_(POSITIVE if self.in_grid else INK)
@@ -368,15 +468,19 @@ class Dashboard(F.NSObject):
         self.tiles.setFrameSize_((width, max(height, rows * th + 12)))
         for index, pane in enumerate(self.panes):
             pane.view.setHidden_(listing or self.in_grid or self.current is not pane)
-            pane.devices_button.setHidden_(bool(pane.session))
             pane.view.setFrame_(body)
-            pane.layout()
             tile = pane.tile
             tile.layout_header(index, tab_width)
             tile.layout(12 + index % cols * tw, 12 + index // cols * th, tw - 12, th - 12)
+            pane.layout()
             tile.update(pane, not self.in_grid and pane is self.current)
+            tile.close.setHidden_(n == 1 and not pane.session and not isinstance(pane, CloudPane))
+            if isinstance(pane, CloudPane):
+                continue
             if self.in_grid:
                 tile.canvas.setImage_(pane.canvas.image())
             else:
                 tile.canvas.setImage_(None)
         self.listing.refresh()
+        if not self.clouds.isHidden():
+            self.clouds.resize()

@@ -84,7 +84,7 @@ class DashboardTests(unittest.TestCase):
         self.addCleanup(self.first.applicationWillTerminate_, None)
         self.window = self.first.window
         self.assertFalse(self.window.isVisible())
-        self.assertTrue(self.board.plus.isHidden())
+        self.assertFalse(self.board.plus.isHidden())
         self.start(self.first, "A123", "red")
 
     def start(self, pane, suffix, color):
@@ -98,7 +98,7 @@ class DashboardTests(unittest.TestCase):
         return session
 
     def add_second(self):
-        self.board.plus.performClick_(None)
+        self.board.add_menu.performActionForItemAtIndex_(0)
         second = self.board.current
         self.assertIsNot(second, self.first)
         self.assertEqual(second.welcome.start.title(), "Connect")
@@ -204,8 +204,8 @@ class DashboardTests(unittest.TestCase):
 
     def test_setup_close_and_view_only_grid_click_send_nothing(self):
         board = self.board
-        board.plus.performClick_(None)
-        board.plus.performClick_(None)
+        board.add_menu.performActionForItemAtIndex_(0)
+        board.add_menu.performActionForItemAtIndex_(0)
         self.assertEqual(len(board.panes), 2)
         board.current.tile.close.performClick_(None)
         self.assertEqual(board.panes, [self.first])
@@ -294,7 +294,7 @@ class DashboardTests(unittest.TestCase):
         manager.removeAllServices.assert_not_called()
 
     def add_second_with_control(self):
-        self.board.plus.performClick_(None)
+        self.board.add_menu.performActionForItemAtIndex_(0)
         second = self.board.current
         self.start(second, "B456", "blue")
         self.first.tick_(None)

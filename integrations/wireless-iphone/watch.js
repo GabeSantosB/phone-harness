@@ -380,7 +380,7 @@ function connect(attempt=0) {
       retryTimer = setTimeout(()=>connect(attempt+1),350);
       return;
     }
-    message("Preview closed", "Open the local preview launcher to start again.");
+    message("Preview closed", "Reopen Phone Harness to start again.");
     sessionStorage.removeItem("watch");
   };
 }
@@ -391,6 +391,6 @@ byId("again").onclick = () => {
   }
 };
 window.addEventListener("pagehide",()=>{clearTimeout(retryTimer);release();socket?.close();resetVideo()});
-if (!ticket) message("Open the local preview launcher");
+if (!ticket) message("Open Phone Harness from its shortcut");
 else if (!window.VideoDecoder) message("Open this preview in Chrome", "This browser cannot decode the live stream.");
 else connect();

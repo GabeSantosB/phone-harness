@@ -6,7 +6,7 @@ Use a trusted Wi-Fi network. Use the same iPhone for both connections.
 While connected, programs running as your Windows user can read the screen
 and send input. The control endpoint listens only on this PC.
 
-## Live preview in Chrome
+## Phone Harness for Windows
 
 For a single phone-sized window on Windows, install Google Chrome and run
 

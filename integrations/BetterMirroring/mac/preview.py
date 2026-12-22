@@ -608,6 +608,7 @@ class Preview(F.NSObject):
         self.pairing_since = time.monotonic()
         sharing = self.other_control()
         self.device = Peripheral.new()
+        self.device.pairing_filter = self.allowed_peer
         if sharing:
             self.device.start(sharing=sharing)
         else:
@@ -943,6 +944,9 @@ class Preview(F.NSObject):
                             "Cancel if either code is missing or the codes differ.")
                 status = self.device.status if self.device.kinds else (
                     "No input yet" if self.stalled else "Pairing…")
+                if self.device.ignored_subscriber is True and not self.device.kinds:
+                    hint = ("Another phone tried to reconnect. Still waiting.\n"
+                            "On this iPhone, open Settings → Bluetooth.")
                 if live:
                     status = "Live · " + status
         if session.stopping:
@@ -1081,7 +1085,8 @@ class Preview(F.NSObject):
         self.stalled = bool(self.device and not self.device.ready() and (not link or link.target)
                             and now - self.pairing_since >= (10 if link else 35))
         state = (live, s.stopping, self.last, s.pin, self.notice, bool(self.controls), self.stalled, multiple,
-                 self.device and (self.device.status, self.device.ready()), link and link.note)
+                 self.device and (self.device.status, self.device.ready(), self.device.ignored_subscriber),
+                 link and link.note)
         if self.last_state != state:
             self.update_panel(live)
             self.last_state = state

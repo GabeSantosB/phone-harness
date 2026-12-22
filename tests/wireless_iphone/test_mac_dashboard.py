@@ -630,3 +630,57 @@ class DashboardTests(unittest.TestCase):
             self.assertIsNone(tab.controls)
             self.assertTrue(tab.session.screen.usable())
             pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def test_new_pairing_ignores_offline_saved_phone_before_stopping_advertising(self):
+        from devices import PhoneBook
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        from existing import CB
+        from pathlib import Path
+        import tempfile
+
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.board.book = PhoneBook(Path(folder) / "phones.json")
+        first, other = self.first, self.add_second()
+        first.phone.subscriber = "saved"
+        self.assertTrue(self.board.book.save(first.phone, "First"))
+        first.session.worker.is_alive.return_value = False
+        first.tick_(None)
+        with patch.object(CB, "CBPeripheralManager"), patch("preview.A.NSAlert") as alerts:
+            other.action.performClick_(None)
+            _, start = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            start(self.a.NSAlertThirdButtonReturn)
+            device = other.device
+            manager = device.manager
+            manager.state.return_value = CB.CBManagerStatePoweredOn
+            device.peripheralManagerDidUpdateState_(manager)
+            device.peripheralManager_didAddService_error_(manager, device.service, None)
+            manager.startAdvertising_.assert_called_once()
+
+            def subscribe(key):
+                peer = MagicMock()
+                peer.identifier.return_value = key
+                for kind in (KEYBOARD, TOUCH):
+                    device.peripheralManager_central_didSubscribeToCharacteristic_(
+                        manager, peer, device.inputs[kind])
+                    other.tick_(None)
+            subscribe("saved")
+            manager.stopAdvertising.assert_not_called()
+            self.assertIsNone(device.peer)
+            self.assertFalse(device.ready())
+            self.assertIn("Another phone", other.pair_tip.stringValue())
+            self.assertNotIn("Input ready", other.status.stringValue())
+            self.assertIn("Ignored", device.progress())
+            subscribe("new")
+            self.assertTrue(device.ready())
+            self.assertEqual(device.peer.identifier(), "new")
+            self.assertEqual(other.existing.title(), "Check Control…")
+            self.assertIsNone(other.controls)
+            other.existing.performClick_(None)
+            _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            confirm(self.a.NSAlertFirstButtonReturn)
+            self.assertTrue(other.controls.valid())
+            self.assertIsNone(device.pairing_filter)
+            self.assertEqual(other.phone.subscriber, "new")
+            self.assertEqual(first.phone.subscriber, "saved")
+            manager.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()

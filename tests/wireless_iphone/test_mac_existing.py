@@ -513,3 +513,30 @@ class ExistingTests(unittest.TestCase):
         self.assertTrue(self.device.ready())
         self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
         self.pm.removeAllServices.assert_not_called()
+
+    def test_shared_pairing_ignores_a_third_saved_phone_without_claiming_its_route(self):
+        from peripheral import Peripheral
+        from reports import KEYBOARD
+        from digitizer import TOUCH
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        self.device.finish_pairing()
+        new = Peripheral.new()
+        new.pairing_filter = lambda key: key not in ("A", "other-saved")
+        new.start(sharing=self.device)
+        self.addCleanup(new.stop)
+        saved = self.peer("Other saved", "other-saved")
+        for kind in (KEYBOARD, TOUCH):
+            self.subscribe(kind, saved)
+        self.assertNotIn("other-saved", self.device.routes)
+        self.assertIsNone(new.peer)
+        self.pm.stopAdvertising.assert_not_called()
+        self.assertTrue(self.device.ready())
+        second = self.peer("Second", "B")
+        self.subscribe(KEYBOARD, second)
+        self.subscribe(TOUCH, second)
+        self.assertTrue(new.ready())
+        self.assertIs(new.peer, second)
+        self.assertTrue(self.device.ready())
+        self.assertEqual(set(self.device.routes), {"A", "B"})
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()

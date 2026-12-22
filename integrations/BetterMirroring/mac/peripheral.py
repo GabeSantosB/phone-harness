@@ -65,6 +65,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
     link = publisher = routes = None
     enrolling = None
     pairing = False
+    pairing_filter = None
 
     @objc.python_method
     def start(self, existing=False, reserved=None, sharing=None):
@@ -79,6 +80,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         self.accessed = self.map_requested = False
         self.link = reserved if reserved is not None else ExistingLink.new() if existing else None
         self.pairing = self.link is None
+        self.ignored_subscriber = False
         self.published = False
         self.next_check = 0
         if sharing is not None:
@@ -159,6 +161,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
     @objc.python_method
     def finish_pairing(self):
         # Keep the selected central pinned in routes after confirmation.
+        self.pairing_filter = None
         publisher = self.publisher or self
         if publisher.routes is None:
             publisher.routes = {self.peer.identifier(): self}
@@ -182,6 +185,9 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             channels = [name for kind, name in ((KEYBOARD, "Keyboard"), (TOUCH, "Touch"),
                                                  (POINTER, "Pointer")) if kind in self.kinds]
             return "Subscribed to " + ", ".join(channels) + ". " + self.status
+        if self.ignored_subscriber:
+            return ("Ignored a Bluetooth phone assigned elsewhere. Still waiting for this iPhone. "
+                    "For a saved phone, select its target in Devices.")
         if self.map_requested:
             return "Input layout requested. No input subscriptions yet."
         if self.accessed:
@@ -190,6 +196,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
 
     @objc.python_method
     def stop(self, error=None):
+        self.pairing_filter = None
         self.error = error
         self.kinds.clear()
         self.pending.clear()
@@ -295,15 +302,24 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
     def peripheralManager_central_didSubscribeToCharacteristic_(self, manager, central, char):
         key = central.identifier()
         route = self if self.routes is None else self.routes.get(key)
-        if (not route and self.enrolling and self.enrolling.manager == manager
-                and key not in self.enrolling.preexisting):
+        joining = route is None
+        if joining:
+            if not self.enrolling or key in self.enrolling.preexisting:
+                return
             route = self.enrolling
+        if manager != route.manager:
+            return
+        # The OS can re-subscribe a previously paired phone immediately.
+        # Never let that claim another tab's slot or stop its advertising.
+        if route.pairing_filter and not route.pairing_filter(str(key)):
+            route.ignored_subscriber = True
+            return
+        if joining:
             if route.peer:
                 route.stop("Multiple new devices subscribed. Pair one phone at a time.")
                 return
             self.routes[key] = route
-        if route and manager == route.manager:
-            route.subscribe(manager, central, char)
+        route.subscribe(manager, central, char)
 
     @objc.python_method
     def subscribe(self, manager, central, char):

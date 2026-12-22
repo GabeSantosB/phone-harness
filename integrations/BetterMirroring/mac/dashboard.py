@@ -7,6 +7,7 @@ import objc
 
 from preview_ui import INK, LINE, MUTED, PAPER, POSITIVE, SOFT, ReceiverCard, button, label, session_button
 from reload_state import parse_layout
+from devices import Devices, PhoneBook
 
 
 class BoardSurface(A.NSView):
@@ -149,6 +150,11 @@ class Tile:
         code = session.name.split()[-1] if session else "Setup"
         self.tab.setTitle_(code)
         self.tab.setAccessibilityLabel_(f"Receiver {code}" if session else "Connection setup")
+        if pane.phone.label:
+            self.tab.setToolTip_(pane.phone.title(code))
+            self.tab.setAccessibilityLabel_(pane.phone.title(code))
+            if not session:
+                self.tab.setTitle_(pane.phone.label)
         self.header.selected = selected
         self.header.setNeedsDisplay_(True)
         self.tab.setAccessibilityValue_(int(selected))
@@ -184,10 +190,25 @@ class Dashboard(F.NSObject):
         self.grid.setHasVerticalScroller_(True)
         self.plus = icon(self.root, self, "add:", "plus", "Add iPhone")
         self.toggle = icon(self.root, self, "toggle:", "square.grid.2x2", "Show all phones")
+        self.directory = icon(self.root, self, "devices:", "list.bullet", "Devices")
+        self.book = PhoneBook()
+        self.listing = Devices.new()
+        self.listing.build(self)
         self.panes = []
         self.in_grid = False
         self.current = first
         self.attach(first)
+
+    def devices_(self, sender):
+        if self.window.attachedSheet():
+            return
+        self.release_contacts()
+        self.window.makeFirstResponder_(None)
+        if self.current.welcome.picker.timer:
+            self.current.welcome.picker.reset()
+        self.current.last_state = None
+        self.listing.setHidden_(False)
+        self.layout()
 
     @objc.python_method
     def attach(self, pane):
@@ -210,6 +231,7 @@ class Dashboard(F.NSObject):
 
     @objc.python_method
     def show(self, pane, grid=False):
+        self.listing.setHidden_(True)
         self.release_contacts()
         self.window.makeFirstResponder_(None)
         picker = self.current.welcome.picker
@@ -226,11 +248,15 @@ class Dashboard(F.NSObject):
     def add_(self, sender):
         if self.window.attachedSheet():
             return
+        self.show(self.blank_tab())
+
+    @objc.python_method
+    def blank_tab(self):
         for pane in self.panes:
-            if pane.session is None:
-                self.show(pane)
-                return
-        self.new_tab()
+            if (pane.session is None and not pane.phone.slot and not pane.phone.previous
+                    and not pane.welcome.picker.selection):
+                return pane
+        return self.new_tab()
 
     @objc.python_method
     def new_tab(self):
@@ -248,6 +274,9 @@ class Dashboard(F.NSObject):
         selected, grid, slots = saved
         for i, previous in enumerate(slots):
             pane = self.panes[0] if i == 0 else self.new_tab()
+            previous, _, slot = previous.partition(".")
+            if slot in self.book.saved and all(p.phone.slot != slot for p in self.panes):
+                pane.phone = self.book.saved[slot]
             if previous != "-":
                 # Reopen listeners only. The phone initiates a fresh AirPlay
                 # connection and the user chooses where control goes again.
@@ -310,22 +339,24 @@ class Dashboard(F.NSObject):
     @objc.python_method
     def layout(self):
         w, h = self.root.bounds().size
+        listing = not self.listing.isHidden()
         n = len(self.panes)
         bar = 42 if n > 1 or self.current.session else 0
         if not bar:
             self.in_grid = False
         body = ((0, 0), (w, h - bar))
-        for control in (self.strip, self.toggle, self.plus):
-            control.setHidden_(not bar)
+        for control in (self.strip, self.toggle, self.plus, self.directory):
+            control.setHidden_(not bar or listing)
+        self.directory.setFrame_(((w - 118, h - 37), (32, 32)))
         self.toggle.setFrame_(((w - 80, h - 37), (32, 32)))
         self.toggle.setContentTintColor_(POSITIVE if self.in_grid else INK)
         self.toggle.setToolTip_("Return to tab" if self.in_grid else "Show all phones")
         self.toggle.setAccessibilityLabel_(self.toggle.toolTip())
         self.plus.setFrame_(((w - 42, h - 37), (32, 32)))
-        self.strip.setFrame_(((3, h - bar), (w - 88, bar)))
-        tab_width = max(110, min(160, int((w - 88) / n)))
-        self.tabs.setFrameSize_((max(n * tab_width, w - 88), bar))
-        self.grid.setHidden_(not self.in_grid)
+        self.strip.setFrame_(((3, h - bar), (w - 126, bar)))
+        tab_width = max(110, min(160, int((w - 126) / n)))
+        self.tabs.setFrameSize_((max(n * tab_width, w - 126), bar))
+        self.grid.setHidden_(not self.in_grid or listing)
         self.grid.setFrame_(body)
         width, height = self.grid.contentSize()
         cols = min(n, max(2, int(width // 190)))
@@ -334,7 +365,8 @@ class Dashboard(F.NSObject):
         th = max(248, math.floor((height - 12) / rows))
         self.tiles.setFrameSize_((width, max(height, rows * th + 12)))
         for index, pane in enumerate(self.panes):
-            pane.view.setHidden_(self.in_grid or self.current is not pane)
+            pane.view.setHidden_(listing or self.in_grid or self.current is not pane)
+            pane.devices_button.setHidden_(bool(pane.session))
             pane.view.setFrame_(body)
             pane.layout()
             tile = pane.tile
@@ -345,3 +377,4 @@ class Dashboard(F.NSObject):
                 tile.canvas.setImage_(pane.canvas.image())
             else:
                 tile.canvas.setImage_(None)
+        self.listing.refresh()

@@ -23,7 +23,7 @@ Open **BetterMirroring** from Applications. To build and open it from source, ru
 open "$HOME/Applications/BetterMirroring.app"
 ```
 
-The build updates the same app in `~/Applications`. Click **Start Session**
+The build updates the same app in `~/Applications`. Click **Connect iPhone**
 and allow Local Network access if prompted. The power icon ends a session.
 Click **Connect** for a new name and code. The gear opens
 **Settings** with appearance, audio and an illustrated setup guide.
@@ -48,16 +48,17 @@ minutes and audio is muted. For agent access, see the separate
    **Show AirPlay code** to reveal it. For viewing only, you're done.
 2. For control, connect the **same iPhone** over Bluetooth. Confirm matching
    pairing codes if prompted.
-   - **Mac** — Allow Bluetooth and try **Use Existing Connection** for a saved
-     pairing or shared Apple Account. For a new pairing, click **Pair for
+   - **Mac** — Allow Bluetooth and click **Choose Bluetooth target…** to select
+     a paired phone. For a new pairing, click **Pair for
      Control** and select your Mac or **PH Keys** in **Settings → Bluetooth**.
    - **Windows** — Choose the PC in **Settings → Bluetooth**. The PC needs
      Bluetooth LE peripheral support.
 3. For touch, turn on **Settings → Accessibility → Zoom** and leave it at
    **1×**. Double-tap with three fingers if the screen enlarges. Hold the
-   phone upright. On Mac, **Use Existing Connection** starts control automatically
-   once video and Bluetooth input are ready. For a new Mac pairing, click
-   **Enable Control**. On Windows, click the picture and choose **Enable control**.
+   phone upright. On Mac, verify the Bluetooth target and receiver before
+   enabling control. Click **Save Phone** below the picture to keep its
+   setup in **Devices**. To add another phone, use [Devices → Connect](mac/README.md#multiple-local-iphones-experimental).
+   On Windows, click the picture and choose **Enable control**.
 
 ## Availability
 

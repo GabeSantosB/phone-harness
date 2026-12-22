@@ -14,6 +14,9 @@ class ControlPicker(F.NSObject):
     link = selection = timer = None
     anchor = completion = None
     searching_name = False
+    sheet = None
+    saved_key = ""
+    listen = None
 
     @objc.python_method
     def build(self, button, hint):
@@ -32,11 +35,14 @@ class ControlPicker(F.NSObject):
         self.button.setTitle_(name)
         self.button.setAccessibilityValue_(name)
         self.button.setToolTip_(f"Bluetooth control only · {name}. AirPlay video is selected separately.")
-        self.hint.setStringValue_("Input goes to this phone. Choose video separately." if self.selection
-                                  else "Start AirPlay video separately on your iPhone.")
+        self.hint.setStringValue_("Confirm this target after you start mirroring." if self.selection
+                                  else "Mirror your iPhone, then save it to Devices.")
 
     @objc.python_method
     def reset(self):
+        sheet, self.sheet = self.sheet, None
+        if sheet and sheet.sheetParent():
+            sheet.sheetParent().endSheet_returnCode_(sheet, A.NSAlertSecondButtonReturn)
         if self.timer:
             self.timer.invalidate()
             self.timer = None
@@ -44,14 +50,17 @@ class ControlPicker(F.NSObject):
             self.link.stop()
         self.link = self.selection = None
         self.anchor = self.completion = None
+        self.saved_key = ""
+        self.listen = None
         self.searching_name = False
         self.refresh()
 
     @objc.python_method
-    def present(self, anchor, completion):
+    def present(self, anchor, completion, saved_key="", listen=None):
         self.open_(anchor)
         if self.timer:
             self.anchor, self.completion = anchor, completion
+            self.saved_key, self.listen = saved_key, listen
             anchor.setTitle_("Cancel search")
 
     def open_(self, sender):
@@ -129,8 +138,7 @@ class ControlPicker(F.NSObject):
         alert.setInformativeText_(
             "Unlock the iPhone and turn on Bluetooth. Enter its exact name from Settings → General → About → Name. "
             "After the eight-second search, choose only your phone. A name alone can’t verify identity.\n\n"
-            "If it stays hidden, try Use Existing Connection with one session open. "
-            "For a new pairing, click Pair for Control and open Settings → Bluetooth on the iPhone.")
+            "If it stays hidden, click Pair for Control and open Settings → Bluetooth on the iPhone.")
         field = A.NSTextField.alloc().initWithFrame_(((0, 0), (290, 26)))
         field.setPlaceholderString_("iPhone name")
         field.setAccessibilityLabel_("iPhone Bluetooth name")
@@ -141,8 +149,9 @@ class ControlPicker(F.NSObject):
         self.selection = None
 
         def search(result):
-            if self.link is not link:
+            if self.link is not link or self.sheet is None:
                 return
+            self.sheet = None
             self.searching_name = False
             name = field.stringValue().strip()
             if name and result == A.NSAlertFirstButtonReturn:
@@ -152,6 +161,7 @@ class ControlPicker(F.NSObject):
                     return
             self.finish()
 
+        self.sheet = alert.window()
         alert.beginSheetModalForWindow_completionHandler_(window, search)
         alert.window().makeFirstResponder_(field)
 
@@ -175,6 +185,16 @@ class ControlPicker(F.NSObject):
             item("Turn on Bluetooth and allow BetterMirroring in")
             item("System Settings → Privacy & Security → Bluetooth")
             return menu
+        if self.saved_key and not link.nearby:
+            item("Saved Bluetooth target · availability unknown")
+            peer = link.saved_peer(self.saved_key)
+            if peer:
+                name = peer.name().strip()
+                option = item(f"{name}  (…{self.saved_key[-6:]})", "selectTarget:")
+                option.setRepresentedObject_((name, peer, "saved"))
+            else:
+                item("Saved target unavailable. Unlock the iPhone.")
+            menu.addItem_(A.NSMenuItem.separatorItem())
         # Don't require "iPhone" in the name or a classic Bluetooth pairing.
         # Filter known accessories, but include unclassified live BLE links.
         saved = paired_names(phones_only=True)
@@ -199,7 +219,15 @@ class ControlPicker(F.NSObject):
         if saved:
             item("Find saved phones…", "findSaved:")
         item("Refresh connections", "refreshList:")
+        if self.listen:
+            item("Listen for a paired iPhone…", "listenForPhone:")
         return menu
+
+    def listenForPhone_(self, sender):
+        listen = self.listen
+        self.reset()
+        if listen:
+            listen()
 
     def refreshList_(self, sender):
         if self.link:
@@ -217,7 +245,9 @@ class ControlPicker(F.NSObject):
         reserved = None
         if self.selection:
             name, peer, nearby = self.selection
-            if (name == (peer.name() or "").strip() and self.link.reserve(peer, nearby)):
+            if (name == (peer.name() or "").strip() and
+                    (self.link.reserve_saved(peer, self.saved_key) if nearby == "saved"
+                     else self.link.reserve(peer, nearby))):
                 reserved, self.link = self.link, None
         self.reset()
         return reserved

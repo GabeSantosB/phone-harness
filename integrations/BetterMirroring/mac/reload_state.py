@@ -20,8 +20,10 @@ def requested():
 
 
 def parse_layout(value):
-    # Only the tab positions, view and previously advertised public suffixes.
-    if not re.fullmatch(r"[0-9]{1,4}:[tg]:(?:-|[A-F0-9]{4})(?:,(?:-|[A-F0-9]{4}))*", value):
+    # A saved local slot can follow the previous receiver. Never include
+    # device names, Bluetooth identifiers, permissions or input state.
+    slot = r"(?:-|[A-F0-9]{4})(?:\.[0-9a-f]{12})?"
+    if not re.fullmatch(rf"[0-9]{{1,4}}:[tg]:{slot}(?:,{slot})*", value):
         return None
     position, view, slots = value.split(":")
     slots = slots.split(",")
@@ -49,6 +51,9 @@ def save_if_requested(board):
     if not requested():
         return
     slots = [p.session.name.split()[-1] if p.session and not p.session.stopping else "-" for p in board.panes]
+    for index, pane in enumerate(board.panes):
+        if key := getattr(getattr(pane, "phone", None), "slot", ""):
+            slots[index] += "." + key
     view = "g" if board.in_grid else "t"
     value = f"{board.panes.index(board.current)}:{view}:{','.join(slots)}"
     try:

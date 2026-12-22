@@ -274,7 +274,7 @@ class MacTests(unittest.TestCase):
                 self.assertEqual(app.welcome.heading.stringValue(), "BetterMirroring")
                 self.assertEqual(app.welcome.byline.stringValue(), "by Phone Harness")
                 self.assertEqual(app.welcome.detail.stringValue(), error or "")
-                self.assertEqual(button.title(), "Connect" if ended else "Start Session")
+                self.assertEqual(button.title(), "Connect" if ended else "Connect iPhone")
                 self.assert_button_clickable(root, button)
 
     def test_connection_choices_follow_the_picture_without_covering_it(self):
@@ -321,7 +321,11 @@ class MacTests(unittest.TestCase):
             device = peripheral.new.return_value
             device.error, device.link, device.status = None, None, "Waiting"
             device.ready.return_value = False
-            app.existing.performClick_(None)
+            from existing import CB
+            with patch.object(CB, "CBCentralManager"):
+                app.existing.performClick_(None)
+                device.start.assert_not_called()
+                app.welcome.picker.listenForPhone_(None)
             device.start.assert_called_once_with(existing=True)
             app.action.performClick_(None)  # Cancel the pending request.
             device.stop.assert_called_once()
@@ -338,7 +342,7 @@ class MacTests(unittest.TestCase):
             app.make_window()
             self.assertEqual(app.window.title(), "BetterMirroring")
             self.assertIsNotNone(app.welcome.mark.image())
-            self.assertEqual(app.welcome.start.title(), "Start Session")
+            self.assertEqual(app.welcome.start.title(), "Connect iPhone")
             self.assertEqual(app.status.stringValue(), "No active session")
             self.assertIsNone(app.timer)
             app.act_(None)
@@ -413,7 +417,7 @@ class MacTests(unittest.TestCase):
         page = SetupPage.alloc().initWithFrame_(((0, 0), (340, 1)))
         page.build("BetterMirroring ABCD")
         text = " ".join(v.stringValue() for v in page.subviews() if isinstance(v, a.NSTextField))
-        for item in ("Start Session", "Screen Mirroring", "Use Existing Connection",
+        for item in ("Connect iPhone", "Screen Mirroring", "Choose Bluetooth target",
                      "Settings → Bluetooth", "Accessibility → Zoom", "1×", "Stop Session"):
             self.assertIn(item, text)
         images = [v.image() for v in page.subviews() if isinstance(v, a.NSImageView)]

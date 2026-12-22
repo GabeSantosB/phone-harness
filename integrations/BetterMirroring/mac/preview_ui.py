@@ -124,7 +124,7 @@ class SessionButton(A.NSButton):
     def drawRect_(self, rect):
         # Resolve dynamic colors when drawing, including macOS appearance changes.
         if self.primary:
-            bg, border = (POSITIVE_SOFT, POSITIVE) if self.hover else (INK, INK)
+            bg, border = (POSITIVE_SOFT, POSITIVE) if self.hover else (POSITIVE, POSITIVE)
         else:
             bg, border = (SOFT, INK) if self.hover else (PAPER, LINE)
         shape = button_shape(self.bounds())
@@ -203,9 +203,10 @@ class Welcome(Paper):
         self.byline = label(self.card, 16, A.NSFontWeightMedium, MUTED)
         self.byline.setStringValue_("by Phone Harness")
         self.byline.setFrame_(((0, 116), (360, 24)))
-        self.start = session_button(self.card, "Start Session", owner, "startSession:", primary=True)
+        self.start = session_button(self.card, "Connect iPhone", owner, "startSession:", primary=True)
         self.start.setFrame_(((104, 50), (152, 42)))
-        self.start.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("arrow.right", None))
+        self.start.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("airplayvideo", None))
+        self.start.setToolTip_("Start an AirPlay receiver, then choose it on the iPhone. Bluetooth control is optional.")
         self.start.setImageHugsTitle_(True)
         self.start.setImagePosition_(A.NSImageRight)
         self.control_row = A.NSView.alloc().initWithFrame_(((20, 24), (320, 64)))
@@ -285,7 +286,7 @@ class Welcome(Paper):
         if session:
             self.start.setTitle_("Stopping…" if session.stopping else "Starting…")
         else:
-            self.start.setTitle_("Connect" if ended else "Start Session")
+            self.start.setTitle_("Connect" if ended else "Connect iPhone")
 
 
 class SheetBackground(A.NSView):
@@ -342,7 +343,7 @@ class SetupPage(SheetBackground):
         self.text("1. Start a session", True)
         self.text("Bluetooth control is optional. Choose later keeps control off until you ask. "
                   "Choosing a phone targets only Bluetooth input. The app can’t verify which phone sends video.")
-        self.text("Use the same trusted Wi-Fi on both devices. Click Start Session on your Mac, or Connect "
+        self.text("Use the same trusted Wi-Fi on both devices. Click Connect iPhone on your Mac, or Connect "
                   "after a session ends. Allow local network access if prompted. Keep your iPhone unlocked.")
         self.y += 14
         self.text("2. Mirror your screen", True)
@@ -352,28 +353,34 @@ class SetupPage(SheetBackground):
                   "Choose Bluetooth control again if you need it.")
         self.mirror = self.picture("mirror", 148, "Screen Mirroring in Control Center and the receiver list", receiver)
         self.text("3. Connect Bluetooth for control", True)
-        self.text("For viewing only, skip the remaining steps. For control, allow Bluetooth access on your Mac.")
-        self.text("With one session open, try Use Existing Connection first. If needed, open "
-                  "Connection options → Find Saved Device and choose the iPhone you’re mirroring.")
+        self.text("For viewing only, click Save Phone once the picture appears. For control, allow Bluetooth access on your Mac.")
+        self.text("Click Choose Bluetooth target to select an already paired phone. If needed, "
+                  "try Find saved phones or Listen for a paired iPhone with one receiver open.")
         self.text("If the Bluetooth control menu is empty, unlock your iPhone and click Refresh connections. "
                   "Or choose Find by iPhone name and enter the name in Settings → General → About → Name.")
-        self.text("For a new pairing, keep just one session open and click Pair for Control. On iPhone, open Settings → Bluetooth. "
+        self.text("For a new pairing, open the right receiver tab and click Pair for Control. On iPhone, open Settings → Bluetooth. "
                   "Tap your Mac’s name or PH Keys and confirm the matching codes on both devices.")
+        self.text("Pair one phone at a time. Other phones can keep mirroring. If input is missing, click Fix Control "
+                  "to retry the selected phone or start Bluetooth pairing.")
         self.picture("bluetooth", 93, "Example of PH Keys in Bluetooth settings for a new pairing")
         self.text("4. Turn on Zoom for touch", True)
         self.text("On iPhone, open Settings → Accessibility → Zoom. Turn on Zoom and leave it on at 1×. "
                   "If the screen enlarges, double-tap with three fingers to return to normal size.")
         self.picture("zoom", 104, "Zoom enabled at 1× with the three-finger double-tap gesture")
         self.text("5. Control your iPhone", True)
-        self.text("Hold your iPhone upright. With Use Existing Connection, control starts automatically "
-                  "when video and Bluetooth input are ready. For a new pairing, click Enable Control.")
-        self.text("If Check Control appears, confirm the phone and receiver before enabling input. "
+        self.text("Hold your iPhone upright. Click Check Control or Enable Control for a new pairing. "
+                  "Confirm the phone and receiver before enabling input, even for a saved phone. "
                   "Once you see Control on or Control → your phone’s name, click to tap, drag to swipe or type in a text field.")
+        self.text("6. Save your phone", True)
+        self.text("Click Save Phone below the picture. Give it a label, then open Devices to reconnect later. "
+                  "Choose the new receiver on the iPhone. Select the saved Bluetooth target and confirm it again.")
         self.text("Stop Control keeps video running. Click the power icon (Stop Session) next to Settings "
                   "to end both connections and leave BetterMirroring open.")
-        self.text("6. Add another iPhone", True)
+        self.text("7. Add another iPhone", True)
         self.text("Click + to open another tab. Choose a different Bluetooth target for control, then "
                   "click Connect. On that iPhone, mirror to the new receiver code.")
+        self.text("Open Devices from the list icon. "
+                  "Setup records previous success. Now shows current viewing and control.")
         self.text("With multiple sessions, use Check Control to confirm the input destination. "
                   "The grid shows all receivers. Click a controlled picture to tap or type. "
                   "A view-only picture opens its tab. Multiple Bluetooth links depend on the devices.")

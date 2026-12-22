@@ -72,13 +72,13 @@ and Bluetooth controls. No extra software is required.
 ### 1. Start a session
 
 Use the same trusted Wi-Fi on both devices. Keep the iPhone unlocked.
-Click **Start Session** on the Mac and allow Local Network access if asked.
+Click **Connect iPhone** on the Mac and allow Local Network access if asked.
 The window title stays **BetterMirroring**. The receiver name has a four-character
 suffix so you can pick the right entry if older names are still visible.
 
 #### Optional Bluetooth control target
 
-The **Bluetooth control** menu under **Start Session** or **Connect** chooses
+The **Bluetooth control** menu under **Connect iPhone** or **Connect** chooses
 where clicks and typing go for one session. The iPhone chooses the AirPlay
 video source separately. BetterMirroring cannot verify that the two devices
 are the same. Check the phone before sending input.
@@ -94,11 +94,9 @@ are the same. Check the phone before sending input.
 - Duplicate names are disabled. The Mac checks the selected Bluetooth
   identifier again before connecting. A missing or expired choice leaves
   video available. The app never picks a substitute.
-- A single selected existing link starts control automatically once both
-  input services are subscribed and portrait video is live. When searching
-  by typed name or adding control with several sessions, click **Check
-  Control…** and verify the receiver on the phone first. A matching name
-  cannot prove identity, and AirPlay may supply only a generic name.
+- Every new control connection requires confirmation. Click **Check Control…** and verify the receiver in
+  Screen Mirroring on the selected phone. A matching name cannot prove
+  identity, and AirPlay may supply only a generic name.
 
 ### 2. Mirror your screen
 
@@ -109,7 +107,7 @@ illustration, `XXXX` stands for your session’s four characters. Enter the sepa
 
 <img src="artwork/mirror.svg" width="340" alt="Tap Screen Mirroring, then choose BetterMirroring with the matching four characters">
 
-**For viewing only, you're done.** Video stays in memory. The app has no
+For viewing only, skip to [Save your phone](#6-save-your-phone). Video stays in memory. The app has no
 recording, cloud session or agent control endpoint.
 
 ### 3. Connect Bluetooth for control
@@ -119,10 +117,8 @@ AirPlay. The app cannot verify that they are the same physical device.
 The Bluetooth choices appear below the AirPlay code and move below the
 live picture when mirroring starts.
 
-- **Same Apple Account or saved pairing** — click **Use Existing Connection**.
-  If needed, open **Connection options → Find Saved Device** and choose your
-  iPhone. If no devices appear, **Connection options → Choose Bluetooth
-  target…** also lets you search by name without ending video.
+- **Paired phone** — click **Choose Bluetooth target…** and select the correct
+  phone. Try **Find saved phones…** or **Find by iPhone name…** if needed.
   See the [shared account guide](#if-the-mac-and-iphone-share-an-apple-account).
 - **New pairing** — click **Pair for Control**. On the same iPhone, open
   **Settings → Bluetooth**, tap **PH Keys** or your Mac's name and confirm
@@ -141,9 +137,10 @@ when Zoom is off even if typing works.
 
 ### 5. Control your iPhone
 
-Keep the phone upright and unlocked. In a single session with **Use Existing Connection**,
-control starts automatically once video is live and the phone subscribes to
-both keyboard and touch. For a new pairing, click **Enable Control**.
+Keep the phone upright and unlocked. For a new pairing, click **Enable Control**
+and verify that you just confirmed the codes on this iPhone. For an existing
+link, wait for portrait video and both input subscriptions. Click **Check
+Control…** and check the receiver on that phone before enabling input.
 
 When you see **Control on** or **Control →** your phone’s name, click to tap, drag to swipe, or
 focus a text field and type with a US English keyboard. **Home** sends
@@ -156,24 +153,48 @@ Command to navigate or select text. Command–A/C/X/V and Command–Z/Shift–Z
 act on the phone. Paste uses the iPhone's clipboard. App and system shortcuts
 such as Command–Q, Command–W and Command–Tab stay on the Mac.
 
+### 6. Save your phone
+
+Once you see video, click **Save Phone** under the picture and enter a unique
+label. You can save a view-only phone and configure control later. No phone
+is saved until you choose to save it.
+
+Next time, open **Devices** on the start screen or the list icon beside the
+grid. Choose **Reconnect**, then select the new receiver on your iPhone.
+Click **Choose Bluetooth target…** and pick the saved target if available.
+The Mac looks up the exact previously confirmed Bluetooth identifier.
+A remembered device can be offline. Confirm the target and receiver each time.
+
 ## Multiple local iPhones (experimental)
 
-1. Start the first session as above. Finish setting up control on that
-   phone before adding another.
-2. Click **+** in the upper right. In the new tab, optionally choose a
-   different **Bluetooth control** target and click **Connect**. Open
-   **Screen Mirroring** on the second iPhone and select the new receiver.
-   Each tab shows the last four characters of its own receiver name.
-3. For a view-only tab, **Choose Bluetooth target…** lets you select a
-   phone later. Pair new phones one at a time with a single session open.
-   With multiple sessions, a new control link requires a specific Bluetooth
-   device. Once video and both input subscriptions are ready, click
-   **Check Control…**. Confirm the phone is mirroring to the receiver in the
-   prompt before enabling input. Cancel if you cannot tell. An active
-   control link in another tab stays active.
+1. Click **Devices → Connect** for a fresh receiver, or **+ → Connect**
+   for a new setup tab. Use **Save Phone** after you see the picture.
+2. On that iPhone, open **Control Center → Screen Mirroring**. Choose the
+   receiver matching the four characters on its tab. Repeat for each phone.
+   Only the iPhone can start its video stream.
+3. In each tab, select **Choose Bluetooth target…** for an existing connection
+   or **Pair for Control** for a new phone. Pair one at a time. Other tabs
+   can keep mirroring. On the new phone, open **Settings → Bluetooth**, tap
+   the Mac or **PH Keys** and confirm matching codes on both devices. Set
+   **Accessibility → Zoom** to 1× with Zoom on. Confirm the Bluetooth
+   target and the receiver on that phone before enabling input. Cancel if
+   unsure. iOS may need to reconnect before it subscribes to both reports.
 4. Click the **grid** beside **+** to see the phones together. Click or drag
    directly on a controlled tile. A border shows which tile receives typing.
    Click a view-only picture or **Open** to return to its tab.
+
+**Devices** shows two columns for each phone. **Setup** records whether the
+tab has received video and whether you confirmed a working keyboard and
+touch subscription. It cannot prove that iOS acted on a particular tap.
+**Now** shows the current video and control state. **Reconnect** opens a
+fresh receiver. Verify its suffix on the physical phone each time.
+
+Only **Save Phone** creates an entry. The Mac stores
+labels, setup history and the confirmed CoreBluetooth identifier locally
+in `~/Library/Application Support/BetterMirroring/devices.json`. A saved
+entry neither establishes an AirPlay identity nor proves the device is nearby.
+If the identifier changes, stop the session and use **Remove** in Devices
+before adding the phone again. This leaves system pairings alone.
 
 The Mac shares one Bluetooth input service between distinct subscribers.
 Each action goes to one phone. A second tab cannot reuse a Bluetooth
@@ -186,7 +207,7 @@ behavior still needs verification.
 ## Stop or restart a session
 
 - **Stop Control** releases Bluetooth input while leaving video running.
-  Click **Use Existing Connection** again to resume.
+  Choose the Bluetooth target and confirm again to resume.
 - The **power icon** (Stop Session) beside the gear ends video and control in that tab, clears the picture and code,
   and withdraws the AirPlay receiver. Stopping Screen Mirroring on the phone
   also ends the session. The window stays open and the footer shows **Preview ended**.
@@ -205,8 +226,9 @@ On a Mac and iPhone where confirming a new pairing repeatedly led to a
 disconnect, the saved-device search below opened a connection and the phone
 subscribed to both keyboard and touch. We started Bluetooth before mirroring.
 
-1. Keep the iPhone unlocked nearby. Click **Use Existing Connection** in
-   BetterMirroring. Leave the Mac unselected in the iPhone's Bluetooth settings.
+1. Keep the iPhone unlocked nearby. Select **Choose Bluetooth target…**.
+   If the phone is missing, try **Find saved phones…**. With one receiver,
+   **Listen for a paired iPhone…** also accepts an inbound connection.
    BetterMirroring publishes its input services without advertising a new accessory.
    It can accept input subscriptions arriving on an existing link.
 2. If **Choose your iPhone** appears, pick the phone you recognize and click
@@ -224,11 +246,14 @@ subscribed to both keyboard and touch. We started Bluetooth before mirroring.
 4. **Linked · No input** means the Bluetooth link opened but iOS has not
    subscribed to both reports. **ⓘ Connection details** shows the last observed step.
    Start Screen Mirroring from that iPhone and hold it upright.
-   **Control on** appears automatically when both connections are ready.
+   Confirm the target when both input reports are ready.
+   If **Fix Control…** appears, reconnect the Mac in iPhone Bluetooth settings
+   and try **Retry Input**. This checks the same subscriber again. If you have
+   never paired the phone, use **Pair for Control** instead.
    While connecting, **Stop Waiting** releases the app's request and removes
    its services without forgetting the device. AirPlay stays on.
 
-Device names and peer references are kept in memory only. BetterMirroring does not
+Temporary device choices stay in memory. BetterMirroring does not
 read the Apple Account or access clipboard contents. The optional reconnect
 test relies on iOS exposing a name and accepting input on a Mac-initiated
 link. Either step can fail even when other Continuity features work.
@@ -311,9 +336,9 @@ uv run --isolated --no-project --python 3.12 \
   python -m unittest discover -s wireless_iphone -t tests
 ```
 
-For a hardware check, click **Start Session**, mirror a physical iPhone and
-click **Use Existing Connection**. Verify that **Control on** appears
-automatically once the phone is connected. Click in an empty note, type a
+For a hardware check, click **Connect iPhone**, mirror a physical iPhone and
+click **Choose Bluetooth target…**. Select and confirm the phone and wait
+for control to turn on. Click in an empty note, type a
 short word and drag to scroll a long list. Stop mirroring and verify the
 window clears the picture and no longer sends input. Repeat with Bluetooth
 connected before mirroring.

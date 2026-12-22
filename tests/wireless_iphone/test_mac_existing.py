@@ -231,10 +231,11 @@ class ExistingTests(unittest.TestCase):
         app.session.screen.video(next(encode([Image.new("RGB", size, "red")])))
         app.tick_(None)
 
-    def test_existing_link_starts_control_when_video_arrives(self):
+    def test_previously_confirmed_link_still_requires_review_when_video_arrives(self):
         from digitizer import TOUCH
         from reports import KEYBOARD
         app = self.waiting_window()
+        app.phone.subscriber = "A"
         self.subscribe(KEYBOARD)
         self.subscribe(TOUCH)
         app.tick_(None)
@@ -245,6 +246,12 @@ class ExistingTests(unittest.TestCase):
         self.assertIsNone(app.controls)
         self.assertIn("portrait", app.hint.stringValue())
         self.picture(app)
+        self.assertIsNone(app.controls)
+        import AppKit
+        with patch("preview.A.NSAlert") as alerts:
+            app.existing.performClick_(None)
+            _, accept = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            accept(AppKit.NSAlertFirstButtonReturn)
         self.assertTrue(app.controls.valid())
         self.assertEqual(app.status.stringValue(), "Control on")
         self.assertEqual(app.action.title(), "Stop Control")
@@ -305,6 +312,12 @@ class ExistingTests(unittest.TestCase):
         self.assertIsNone(app.controls)
         self.link.centralManager_didConnectPeripheral_(self.cm, self.phone)
         app.tick_(None)
+        self.assertIsNone(app.controls)
+        with patch("preview.A.NSAlert") as alerts:
+            app.existing.performClick_(None)
+            _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            import AppKit
+            confirm(AppKit.NSAlertFirstButtonReturn)
         self.assertTrue(app.controls.valid())
         self.assertEqual(app.notice, "")
         self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
@@ -365,6 +378,138 @@ class ExistingTests(unittest.TestCase):
             _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertFirstButtonReturn)
             self.cm.connectPeripheral_options_.assert_not_called()
+            # Each sheet completion can only authorize one choice.
+            app.existing_(None)
+            picker, = sheet.setAccessoryView_.call_args.args
+            _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
             picker.selectItemAtIndex_(1)
             choose(preview.A.NSAlertFirstButtonReturn)
             self.cm.connectPeripheral_options_.assert_called_once_with(self.phone, None)
+
+    def test_exact_live_subscriptions_recover_a_missed_callback_and_require_confirmation(self):
+        import AppKit
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.link.choose(self.phone)
+        other = self.peer("Test Phone", "B")
+        chars = self.device.inputs = {KEYBOARD: MagicMock(), TOUCH: MagicMock()}
+        chars[KEYBOARD].subscribedCentrals.return_value = [self.phone]
+        chars[TOUCH].subscribedCentrals.return_value = [other]
+        self.picture(app)
+        self.assertFalse(self.device.ready())
+        self.assertFalse(self.link.input_attached)
+        app.canvas.touch(None, "down")
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        chars[TOUCH].subscribedCentrals.return_value = [other, self.phone]
+        self.device.next_check = 0
+        app.tick_(None)
+        self.assertTrue(self.device.ready())
+        self.assertTrue(self.link.input_attached)
+        self.assertIsNone(app.controls)
+        with patch("preview.A.NSAlert") as alerts:
+            app.existing.performClick_(None)
+            _, answer = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            answer(AppKit.NSAlertFirstButtonReturn)
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        self.assertEqual(app.phone.subscriber, "A")
+        app.controls.contact("down", (55, 100), (110, 200))
+        app.controls.contact("up", (55, 100), (110, 200))
+        reports = self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.call_args_list
+        self.assertTrue(reports)
+        self.assertTrue(all(call.args[2] == [self.phone] for call in reports))
+
+    def test_stalled_target_retries_only_that_link_while_video_stays_live(self):
+        import AppKit
+        app = self.waiting_window()
+        self.link.choose(self.phone)
+        self.link.centralManager_didConnectPeripheral_(self.cm, self.phone)
+        app.pairing_since = time.monotonic() - 12
+        self.picture(app)
+        video = app.session
+        self.assertEqual(app.existing.title(), "Fix Control…")
+        self.assertIsNone(app.controls)
+        with patch("preview.A.NSAlert") as alerts, patch.object(self.cb, "CBPeripheralManager"):
+            app.existing.performClick_(None)
+            _, answer = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            answer(AppKit.NSAlertFirstButtonReturn)
+        self.assertIs(app.session, video)
+        self.assertIsNot(app.device, self.device)
+        self.assertIs(app.device.link.target, self.phone)
+        self.assertFalse(app.device.ready())
+        self.assertTrue(app.needs_check)
+        self.assertTrue(video.screen.usable())
+        self.cm.cancelPeripheralConnection_.assert_not_called()
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def test_ending_receiver_cancels_only_its_own_sheet_and_discards_late_result(self):
+        import AppKit
+        app = self.waiting_window()
+        with patch("preview.A.NSAlert") as alerts:
+            app.existing_(None)
+            sheet = alerts.new.return_value
+            picker, = sheet.setAccessoryView_.call_args.args
+            picker.selectItemAtIndex_(1)
+            _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            real = app.window
+            app.window = MagicMock(wraps=real)
+            app.window.attachedSheet.return_value = sheet.window()
+            app.session.worker.is_alive.return_value = False
+            app.tick_(None)
+            app.window.endSheet_returnCode_.assert_called_once_with(sheet.window(), AppKit.NSAlertSecondButtonReturn)
+            choose(AppKit.NSAlertFirstButtonReturn)
+            self.assertIsNone(app.session_sheet)
+            self.assertIsNone(app.device)
+            self.assertIsNone(app.session)
+            self.cm.connectPeripheral_options_.assert_not_called()
+            app.window = real
+
+    def test_pair_new_phone_on_existing_service_and_keep_first_route(self):
+        from peripheral import Peripheral
+        from reports import KEYBOARD
+        from digitizer import TOUCH
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        self.device.finish_pairing()
+        new = Peripheral.new()
+        new.start(sharing=self.device)
+        self.addCleanup(new.stop)
+        self.pm.startAdvertising_.assert_called_once()
+        self.assertFalse(new.ready())
+        self.subscribe(KEYBOARD)
+        self.assertIsNone(new.peer)
+        other = self.peer("Other", "B")
+        self.subscribe(KEYBOARD, other)
+        self.subscribe(TOUCH, other)
+        self.assertTrue(new.ready())
+        self.assertTrue(self.device.ready())
+        self.assertEqual(new.peer, other)
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        new.finish_pairing()
+        self.device.stop()
+        self.assertTrue(new.ready())
+        self.pm.removeAllServices.assert_not_called()
+
+    def test_pairing_ignores_existing_subscribers_and_rejects_competing_phones(self):
+        from peripheral import Peripheral
+        from reports import KEYBOARD
+        from digitizer import TOUCH
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        existing = self.peer("Already subscribed", "X")
+        self.device.inputs = {KEYBOARD: MagicMock(), TOUCH: MagicMock()}
+        self.device.inputs[KEYBOARD].subscribedCentrals.return_value = [existing]
+        new = Peripheral.new()
+        new.start(sharing=self.device)
+        blocked = Peripheral.new()
+        blocked.start(sharing=self.device)
+        self.assertTrue(blocked.error)
+        self.subscribe(KEYBOARD, existing)
+        self.assertIsNone(new.peer)
+        self.subscribe(KEYBOARD, self.peer("Other", "B"))
+        self.subscribe(TOUCH, self.peer("Other", "C"))
+        self.assertIsNotNone(new.error)
+        self.assertFalse(new.ready())
+        self.assertTrue(self.device.ready())
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        self.pm.removeAllServices.assert_not_called()

@@ -79,17 +79,21 @@ uses AirPlay for viewing and Bluetooth for optional control. Choose the
 <details>
 <summary>Set up BetterMirroring on macOS</summary>
 
-1. Open **BetterMirroring** and click **Start Session**. Connect both devices to the same trusted Wi-Fi.
-2. On the iPhone, open **Control Center → Screen Mirroring**. Choose **BetterMirroring** with the four characters shown on your Mac. Enter the AirPlay code if asked. Stop here for video only.
+1. Open **BetterMirroring** and click **Connect iPhone**. Connect both devices to the same trusted Wi-Fi.
+2. On the iPhone, open **Control Center → Screen Mirroring**. Choose **BetterMirroring** with the four characters shown on your Mac. Enter the AirPlay code if asked. For viewing only, skip to step 6.
 
    <img src="integrations/BetterMirroring/mac/artwork/mirror.svg" width="340" alt="Screen Mirroring in Control Center and the matching BetterMirroring receiver">
 
-3. For control, allow Bluetooth on the Mac and use the same iPhone you’re mirroring. Try **Use Existing Connection** for a saved pairing or shared Apple Account. For a new pairing, click **Pair for Control** and select your Mac or **PH Keys** under **Settings → Bluetooth** on the iPhone. Confirm matching codes.
+3. For control, allow Bluetooth on the Mac and use the same iPhone you’re mirroring. For a paired phone, click **Choose Bluetooth target…** and select it. For a new pairing, click **Pair for Control** and select your Mac or **PH Keys** under **Settings → Bluetooth** on the iPhone. Confirm matching codes.
 4. Turn on **Settings → Accessibility → Zoom** on the iPhone. Leave it enabled at **1×**. If the screen enlarges, double-tap with three fingers.
 
    <img src="integrations/BetterMirroring/mac/artwork/zoom.svg" width="340" alt="Zoom on, with three fingertips showing how to return to 1×">
 
-5. Keep the iPhone unlocked and upright. With **Use Existing Connection**, control starts automatically once video and Bluetooth input are ready. For a new pairing, click **Enable Control**. Click to tap, drag to swipe, or type in a text field.
+5. Keep the iPhone unlocked and upright. Check the Bluetooth target and receiver on the phone before enabling control. Click to tap, drag to swipe, or type in a text field.
+
+6. Click **Save Phone** under the picture and give it a label. Next time, open **Devices → Reconnect**, choose the new receiver on your iPhone and confirm your Bluetooth target again.
+
+For several phones, open **Devices → Connect**. Each phone gets a receiver tab. Pair one phone at a time while other tabs keep mirroring. See the [Mac setup guide](integrations/BetterMirroring/mac/README.md#multiple-local-iphones-experimental).
 
 The power icon (**Stop Session**) turns off the receiver and control. The Mac window stays open without a countdown.
 Click **Connect** for a new receiver. Click the gear in the lower right or press ⌘, to open **Settings**.

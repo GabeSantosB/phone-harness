@@ -105,7 +105,8 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(self.first.session.screen.usable())
         self.start(second, "B456", "blue")
         self.first.tick_(None)
-        self.assertTrue(self.first.action.isHidden())
+        self.assertFalse(self.first.action.isHidden())
+        self.assertEqual(self.first.action.title(), "Pair for Control")
         self.assertIn("Bluetooth target", second.existing.title())
         return second
 
@@ -140,7 +141,7 @@ class DashboardTests(unittest.TestCase):
         board.current.tile.close.performClick_(None)
         self.assertEqual(board.panes, [second])
         second.tick_(None)
-        self.assertEqual(second.existing.title(), "Use Existing Connection")
+        self.assertEqual(second.existing.title(), "Choose Bluetooth target…")
 
     def test_close_inactive_tab_requires_confirmation_and_leaves_current_receiver(self):
         second = self.add_second()
@@ -248,6 +249,11 @@ class DashboardTests(unittest.TestCase):
                 pane.tick_(None)
 
             subscribe(first, a)
+            self.assertIsNone(first.controls)
+            with patch("preview.A.NSAlert") as alerts:
+                first.existing.performClick_(None)
+                _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+                confirm(self.a.NSAlertFirstButtonReturn)
             self.assertTrue(first.controls.valid())
             second = self.add_second_with_control()
             second.use_target(b)
@@ -323,3 +329,119 @@ class DashboardTests(unittest.TestCase):
             self.assertFalse(self.first.tile.card.focused)
         self.board.toggle.performClick_(None)
         self.assertFalse(second.tile.card.focused)
+
+    def test_devices_list_separates_confirmed_history_from_live_status(self):
+        from devices import states, PhoneBook
+        from .test_mac_preview import MacTests
+        from pathlib import Path
+        import tempfile
+        board, first = self.board, self.first
+        with tempfile.TemporaryDirectory() as folder:
+            board.book = PhoneBook(Path(folder) / "test.json")
+            second = self.add_second()
+            self.assertEqual(states(first.phone, first), ("Set up", "Live", "Not set up", "Off"))
+            self.assertTrue(board.book.save(first.phone, "Test phone"))
+            self.assertFalse(board.book.save(second.phone, "test PHONE"))
+            first.phone.subscriber = "permitted"
+            board.book.write()
+            self.assertFalse(first.allowed_peer("another"))
+            self.assertFalse(second.allowed_peer("permitted"))
+            self.window.setContentSize_(self.window.contentMinSize())
+            board.directory.performClick_(None)
+            self.assertFalse(board.listing.isHidden())
+            self.assertTrue(second.view.isHidden())
+            for button in (board.listing.done, board.listing.add, *board.listing.rows.keys()):
+                MacTests().assert_button_clickable(board.root, button)
+            first.session.worker.is_alive.return_value = False
+            first.tick_(None)
+            self.assertFalse(board.listing.isHidden())
+            self.assertEqual(states(first.phone, first), ("Set up", "Offline", "Set up", "Off"))
+            saved = PhoneBook(board.book.path)
+            profile = saved.saved[first.phone.slot]
+            self.assertEqual(profile.label, "Test phone")
+            self.assertEqual(states(profile, None), ("Set up", "Offline", "Set up", "Off"))
+            self.assertNotIn("A123", board.book.path.read_text())
+            self.assertTrue(second.session.screen.usable())
+            board.listing.done.performClick_(None)
+            self.assertIs(board.current, second)
+            self.assertFalse(second.view.isHidden())
+
+    def test_connect_first_then_save_and_reopen_offline_without_input(self):
+        from devices import PhoneBook, states
+        from .test_mac_preview import MacTests
+        from pathlib import Path
+        import tempfile
+        board = self.board
+        with tempfile.TemporaryDirectory() as folder:
+            board.book = PhoneBook(Path(folder) / "test.json")
+            board.directory.performClick_(None)
+            session = Session()
+            session.worker, session.pin = MagicMock(), "0000"
+            with patch("preview.Session", return_value=session), patch("preview.Peripheral") as radio:
+                board.listing.add.performClick_(None)
+                radio.new.assert_not_called()
+            second = board.current
+            self.assertIsNot(self.first, second)
+            self.assertFalse(board.book.saved)
+            self.assertTrue(second.save_button.isHidden())
+            self.assertEqual(states(second.phone, second), ("Not set up", "Waiting", "Not set up", "Off"))
+            session.screen.video(picture("blue"))
+            second.tick_(None)
+            self.window.setContentSize_(self.window.contentMinSize())
+            board.layout()
+            MacTests().assert_button_clickable(board.root, second.save_button)
+            with patch("devices.A.NSAlert") as alerts:
+                second.save_button.performClick_(None)
+                alert = alerts.new.return_value
+                field, = alert.setAccessoryView_.call_args.args
+                field.setStringValue_("Desk 2")
+                _, accept = alert.beginSheetModalForWindow_completionHandler_.call_args.args
+                accept(self.a.NSAlertFirstButtonReturn)
+            self.assertEqual(second.phone.label, "Desk 2")
+            self.assertEqual(len(board.book.saved), 1)
+            self.assertTrue(second.save_button.isHidden())
+            self.assertTrue(self.first.session.screen.usable())
+            self.assertEqual(states(second.phone, second), ("Set up", "Live", "Not set up", "Off"))
+            session.worker.is_alive.return_value = False
+            second.tick_(None)
+            board.devices_(None)
+            reconnect = next(btn for btn in board.listing.rows if btn.title() == "Reconnect")
+            new = Session()
+            new.worker = MagicMock()
+            with patch("preview.Session", return_value=new), patch("preview.Peripheral") as radio:
+                reconnect.performClick_(None)
+                self.assertIs(second.session, new)
+                self.assertEqual(second.phone.label, "Desk 2")
+                radio.new.assert_not_called()
+                self.assertIsNone(second.controls)
+
+    def test_new_pairing_in_second_tab_is_explicit_and_cannot_survive_session_end(self):
+        from peripheral import CB
+        from reports import KEYBOARD
+        from digitizer import TOUCH
+        second = self.add_second()
+        with patch.object(CB, "CBPeripheralManager"), patch("preview.A.NSAlert") as alerts:
+            second.action.performClick_(None)
+            self.assertIn("B456", alerts.new.return_value.setMessageText_.call_args.args[0])
+            device = second.device
+            manager = device.manager
+            manager.state.return_value = CB.CBManagerStatePoweredOn
+            device.peripheralManagerDidUpdateState_(manager)
+            device.peripheralManager_didAddService_error_(manager, device.service, None)
+            peer = MagicMock()
+            peer.identifier.return_value = "new"
+            for kind in (KEYBOARD, TOUCH):
+                device.peripheralManager_central_didSubscribeToCharacteristic_(manager, peer, device.inputs[kind])
+            second.tick_(None)
+            self.assertIsNone(second.controls)
+            second.action.performClick_(None)
+            sheet = alerts.new.return_value
+            _, confirm = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            self.assertIn("B456", sheet.setInformativeText_.call_args.args[0])
+            second.session.worker.is_alive.return_value = False
+            second.tick_(None)
+            confirm(self.a.NSAlertFirstButtonReturn)
+        self.assertIsNone(second.controls)
+        self.assertFalse(second.phone.subscriber)
+        self.assertTrue(self.first.session.screen.usable())
+        manager.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()

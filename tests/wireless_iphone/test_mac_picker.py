@@ -218,15 +218,24 @@ class PickerTests(unittest.TestCase):
             device.peripheralManager_central_didSubscribeToCharacteristic_(pm, self.phone, device.inputs[kind])
             self.app.tick_(None)
         self.assertIsNone(self.app.controls)
-        session.receiver = MagicMock(video_name=name)
+        session.receiver = MagicMock(video_name=name, audio=None)
         session.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
         with patch("preview.A.NSAlert"):
             self.app.tick_(None)
         pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
         return pm
 
-    def test_selected_link_auto_starts_and_targets_only_that_subscriber(self):
+    def test_saved_link_waits_for_confirmation_and_targets_only_that_subscriber(self):
+        self.app.phone.subscriber = "A"
         pm = self.subscribe_and_mirror("Studio iPhone")
+        self.assertIsNone(self.app.controls)
+        self.app.canvas.touch(None, "down")
+        pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        import AppKit
+        with patch("preview.A.NSAlert") as alerts:
+            self.app.existing.performClick_(None)
+            _, accept = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            accept(AppKit.NSAlertFirstButtonReturn)
         self.assertTrue(self.app.controls.valid())
         self.assertIn("Studio iPhone", self.app.status.stringValue())
         self.app.controls.key(0, "a")
@@ -239,3 +248,26 @@ class PickerTests(unittest.TestCase):
         self.assertIsNone(self.app.controls)
         self.assertIsNone(self.app.device)
         self.assertIn("View only", self.app.status.stringValue())
+
+    def test_saved_target_requires_selection_and_same_identifier_on_retrieval(self):
+        from Foundation import NSUUID
+        key = NSUUID.UUID()
+        known = self.peer("My phone", key)
+        impostor = self.peer("My phone", NSUUID.UUID())
+        for current, valid in (([impostor], False), ([known], True)):
+            self.open()
+            self.picker.saved_key = str(key)
+            retrieve = self.manager.retrievePeripheralsWithIdentifiers_
+            retrieve.return_value = [known]
+            menu = self.picker.menu()
+            self.assertIsNone(self.picker.selection)
+            title = f"My phone  (…{str(key)[-6:]})"
+            menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_(title))
+            self.manager.connectPeripheral_options_.assert_not_called()
+            retrieve.return_value = current
+            link = self.picker.take()
+            self.assertEqual(bool(link), valid)
+            if link:
+                self.assertIs(link.target, known)
+                link.stop()
+            self.manager.connectPeripheral_options_.assert_not_called()

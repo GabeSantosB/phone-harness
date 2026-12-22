@@ -362,6 +362,12 @@ class SetupPage(SheetBackground):
         self.text("Once you see Control on, click to tap, drag to swipe or type in a text field.")
         self.text("Stop Control keeps video running. Click the power icon (Stop Session) next to Settings "
                   "to end both connections and leave BetterMirroring open.")
+        self.text("6. Add another iPhone", True)
+        self.text("Click + to open another tab. Choose a different Bluetooth target for control, then "
+                  "click Connect. On that iPhone, mirror to the new receiver code.")
+        self.text("With multiple sessions, use Check Control to confirm the input destination. "
+                  "The grid shows all receivers. Click a controlled picture to tap or type. "
+                  "A view-only picture opens its tab. Multiple Bluetooth links depend on the devices.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))
 
 

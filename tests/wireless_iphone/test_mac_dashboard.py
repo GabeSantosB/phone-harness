@@ -1,0 +1,261 @@
+"""Isolated receiver sockets and offscreen multi-phone windows. No radio or mDNS."""
+from importlib.util import find_spec
+import socket
+import sys
+import time
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from PIL import Image
+
+from . import ROOT
+from .test_airplay import encode
+
+sys.path.insert(0, str(ROOT / "mac"))
+from session import Controls, Session
+
+
+if sys.platform == "darwin" and find_spec("AppKit"):
+    import AppKit as A
+
+    class OffscreenBoardWindow(A.NSWindow):
+        def isKeyWindow(self):
+            return True
+
+
+def picture(color):
+    return next(encode([Image.new("RGB", (240, 480), color)]))
+
+
+class ReceiverTests(unittest.TestCase):
+    def test_independent_listeners_frames_and_shutdown(self):
+        first, second = Session(), Session()
+        with patch("airplay.route", return_value="127.0.0.1"), patch("stream.Announcement") as advert:
+            advert.return_value.start = AsyncMock()
+            advert.return_value.stop = AsyncMock()
+            for session in (first, second):
+                session.worker.start()
+                self.addCleanup(session.stop)
+            deadline = time.monotonic() + 6
+            while not (first.pin and second.pin) and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.assertTrue(first.pin and second.pin)
+            self.assertNotEqual(first.receiver.port, second.receiver.port)
+            self.assertNotEqual(first.receiver.device_id, second.receiver.device_id)
+            for session, color in ((first, "red"), (second, "blue")):
+                sock = socket.create_connection(("127.0.0.1", session.receiver.port), timeout=2)
+                self.addCleanup(sock.close)
+                sock.sendall(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+                self.assertIn(b"RTSP/1.0 200 OK", sock.recv(1024))
+                session.receiver.on_session(None)
+                session.receiver.on_video(picture(color))
+                self.assertTrue(session.screen.usable())
+            self.assertIsNot(first.screen.frame, second.screen.frame)
+            first.stop()
+            self.assertFalse(first.worker.is_alive())
+            self.assertTrue(second.worker.is_alive())
+            self.assertTrue(second.screen.usable())
+            self.assertTrue(second.receiver._server.is_serving())
+            second.stop()
+
+
+@unittest.skipUnless(sys.platform == "darwin" and find_spec("AppKit") and find_spec("CoreBluetooth"),
+                     "macOS dashboard needs PyObjC")
+class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        import preview
+        from dashboard import Dashboard
+        self.a = preview.A
+        self.a.NSApplication.sharedApplication()
+        self.first = preview.Preview.new()
+        with patch.object(preview.A, "NSWindow", OffscreenBoardWindow):
+            self.first.make_window()
+        self.board = Dashboard.new()
+        self.board.build(self.first)
+        self.addCleanup(self.first.applicationWillTerminate_, None)
+        self.window = self.first.window
+        self.assertFalse(self.window.isVisible())
+        self.assertTrue(self.board.plus.isHidden())
+        self.start(self.first, "A123", "red")
+
+    def start(self, pane, suffix, color):
+        session = Session()
+        session.name, session.pin = "BetterMirroring " + suffix, "0000"
+        session.worker = MagicMock()
+        with patch("preview.Session", return_value=session):
+            pane.welcome.start.performClick_(None)
+        session.screen.video(picture(color))
+        pane.tick_(None)
+        return session
+
+    def add_second(self):
+        self.board.plus.performClick_(None)
+        second = self.board.current
+        self.assertIsNot(second, self.first)
+        self.assertEqual(second.welcome.start.title(), "Connect")
+        self.assertTrue(self.first.session.screen.usable())
+        self.start(second, "B456", "blue")
+        self.first.tick_(None)
+        self.assertTrue(self.first.action.isHidden())
+        self.assertIn("Bluetooth target", second.existing.title())
+        return second
+
+    def test_grid_and_tabs_survive_ending_one_session(self):
+        from .test_mac_preview import MacTests
+        from preview_ui import apply_appearance
+        board = self.board
+        second = self.add_second()
+        board.toggle.performClick_(None)
+        self.assertTrue(board.in_grid)
+        for theme in (1, 2):
+            apply_appearance(theme)
+            for size in (self.window.contentMinSize(), (820, 760)):
+                self.window.setContentSize_(size)
+                board.layout()
+                self.assertFalse(self.a.NSIntersectsRect(self.first.tile.card.frame(), second.tile.card.frame()))
+                for pane in board.panes:
+                    self.assertEqual(pane.tile.canvas.image(), pane.canvas.image())
+                    self.assertTrue(pane.view.isHidden())
+                    self.assertEqual(pane.tile.status.stringValue(), "View only")
+                    for button in (pane.tile.tab, pane.tile.open, board.plus, board.toggle):
+                        MacTests().assert_button_clickable(board.root, button)
+        self.first.tile.open.performClick_(None)
+        self.assertFalse(board.in_grid)
+        self.assertEqual(board.current, self.first)
+        self.first.stop_button.performClick_(None)
+        self.first.session.worker.is_alive.return_value = False
+        self.first.tick_(None)
+        self.assertIsNone(self.first.session)
+        self.assertTrue(second.session.screen.usable())
+        self.assertFalse(second.session.stopping)
+        board.close.performClick_(None)
+        self.assertEqual(board.panes, [second])
+        second.tick_(None)
+        self.assertEqual(second.existing.title(), "Use Existing Connection")
+
+    def test_setup_close_and_view_only_grid_click_send_nothing(self):
+        board = self.board
+        board.plus.performClick_(None)
+        board.plus.performClick_(None)
+        self.assertEqual(len(board.panes), 2)
+        board.close.performClick_(None)
+        self.assertEqual(board.panes, [self.first])
+        second = self.add_second()
+        self.first.device = MagicMock(error=None, link=None)
+        self.first.enable_control()
+        board.toggle.performClick_(None)
+        second.tile.canvas.mouseDown_(None)
+        self.assertIs(board.current, second)
+        self.assertFalse(board.in_grid)
+        self.first.device.send.assert_not_called()
+
+    def test_two_targeted_links_require_a_check_then_send_to_distinct_phones(self):
+        from existing import CB, ExistingLink
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+
+        def reserve(name):
+            peer = MagicMock()
+            peer.name.return_value = name
+            peer.identifier.return_value = name
+            link = ExistingLink.new()
+            with patch.object(CB, "CBCentralManager"):
+                link.start()
+            link.manager.state.return_value = CB.CBManagerStatePoweredOn
+            link.manager.retrieveConnectedPeripheralsWithServices_.return_value = [peer]
+            self.assertTrue(link.reserve(peer))
+            return link
+
+        first = self.first
+        a, b = reserve("Studio iPhone"), reserve("Other iPhone")
+        with patch.object(CB, "CBPeripheralManager") as factory:
+            first.use_target(a)
+            publisher = first.device
+            manager = publisher.manager
+            manager.state.return_value = CB.CBManagerStatePoweredOn
+            publisher.peripheralManagerDidUpdateState_(manager)
+            publisher.peripheralManager_didAddService_error_(manager, publisher.service, None)
+
+            def subscribe(pane, link):
+                link.centralManager_didConnectPeripheral_(link.manager, link.target)
+                for kind in (KEYBOARD, TOUCH):
+                    publisher.peripheralManager_central_didSubscribeToCharacteristic_(
+                        manager, link.target, publisher.inputs[kind])
+                pane.tick_(None)
+
+            subscribe(first, a)
+            self.assertTrue(first.controls.valid())
+            second = self.add_second_with_control()
+            second.use_target(b)
+            subscribe(second, b)
+            factory.alloc.assert_called_once()
+        self.assertIsNone(second.controls)
+        self.assertTrue(first.controls.valid())
+        self.assertEqual(second.existing.title(), "Check Control…")
+        with patch("preview.A.NSAlert") as alerts:
+            second.existing.performClick_(None)
+            sheet = alerts.new.return_value
+            _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            answer(self.a.NSAlertSecondButtonReturn)
+            self.assertIsNone(second.controls)
+            second.existing.performClick_(None)
+            _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            answer(self.a.NSAlertFirstButtonReturn)
+        self.assertTrue(second.controls.valid())
+        self.board.toggle.performClick_(None)
+        send = manager.updateValue_forCharacteristic_onSubscribedCentrals_
+        send.assert_not_called()
+        for pane, target in ((second, b.target), (first, a.target)):
+            canvas = pane.tile.canvas
+            w, h = canvas.bounds().size
+            event = MagicMock()
+            event.locationInWindow.return_value = canvas.convertPoint_toView_((w / 2, h / 2), None)
+            canvas.mouseDown_(event)
+            canvas.mouseUp_(event)
+            self.assertGreaterEqual(send.call_count, 2)
+            self.assertTrue(all(call.args[2] == [target] for call in send.call_args_list))
+            send.reset_mock()
+        first.stopSession_(None)
+        self.assertTrue(second.controls.valid())
+        manager.removeAllServices.assert_not_called()
+
+    def add_second_with_control(self):
+        self.board.plus.performClick_(None)
+        second = self.board.current
+        self.start(second, "B456", "blue")
+        self.first.tick_(None)
+        return second
+
+    def test_grid_input_and_focus_are_local_to_the_clicked_tile(self):
+        from reports import KEYBOARD
+        from digitizer import TOUCH
+        second = self.add_second()
+        for pane in (self.first, second):
+            pane.device = MagicMock(error=None, link=None)
+            pane.controls = Controls(pane.device, pane.session.screen, pane.last)
+        self.board.toggle.performClick_(None)
+        one, two = self.first.tile.canvas, second.tile.canvas
+        key = MagicMock()
+        key.modifierFlags.return_value = 0
+        key.keyCode.return_value = 0
+        key.characters.return_value = "a"
+        with self.subTest("first responder"):
+            self.window.makeFirstResponder_(one)
+            one.keyDown_(key)
+            two.keyDown_(key)
+            self.assertEqual(self.first.device.send.call_count, 2)
+            self.assertEqual(self.first.device.send.call_args.args[0], KEYBOARD)
+            second.device.send.assert_not_called()
+            self.first.controls.contact("down", (80, 150), (160, 300))
+            self.window.makeFirstResponder_(two)
+            self.assertIsNone(self.first.controls.point)
+            self.assertEqual(self.first.device.send.call_args.args[0], TOUCH)
+            self.first.device.send.reset_mock()
+            one.keyDown_(key)
+            two.keyDown_(key)
+            self.first.device.send.assert_not_called()
+            self.assertEqual(second.device.send.call_count, 2)
+            self.assertTrue(second.tile.card.focused)
+            self.assertFalse(self.first.tile.card.focused)
+        self.board.toggle.performClick_(None)
+        self.assertFalse(second.tile.card.focused)

@@ -9,6 +9,7 @@ import objc
 
 from peripheral import Peripheral, LOCAL_NAME
 from existing import ExistingLink
+from dashboard import Dashboard
 from session import APP_NAME, Controls, Session, SPECIAL_KEYS
 from preview_ui import (INK, MUTED, PAPER, SettingsSheet, Welcome, appearance_index, apply_appearance,
                         artwork, audio_output, button, label, session_button)
@@ -54,15 +55,35 @@ class Canvas(A.NSImageView):
         return True
 
     @objc.python_method
+    def highlight(self, focused):
+        if self.owner.dashboard and self is self.owner.tile.canvas:
+            self.owner.tile.card.focused = focused
+            self.owner.tile.card.setNeedsDisplay_(True)
+
+    def becomeFirstResponder(self):
+        accepted = objc.super(Canvas, self).becomeFirstResponder()
+        self.highlight(accepted)
+        return accepted
+
+    def resignFirstResponder(self):
+        self.highlight(False)
+        if self.owner.controls:
+            self.owner.controls.release()
+        return objc.super(Canvas, self).resignFirstResponder()
+
+    @objc.python_method
     def touch(self, event, phase):
         if phase == "down" and not self.owner.controls:
             self.owner.input_blocked("Tap")
             return
-        if self.owner.controls and self.window().isKeyWindow():
+        if self.owner.controls and self.window().isKeyWindow() and not self.isHiddenOrHasHiddenAncestor():
             point = self.convertPoint_fromView_(event.locationInWindow(), None)
             self.owner.controls.contact(phase, point, self.bounds().size)
 
     def mouseDown_(self, event):
+        if self.owner.dashboard and self.owner.dashboard.in_grid and not self.owner.controls:
+            self.owner.dashboard.show(self.owner)
+            return
         self.window().makeFirstResponder_(self)
         self.touch(event, "down")
 
@@ -75,7 +96,8 @@ class Canvas(A.NSImageView):
     @objc.python_method
     def handle_edit(self, event):
         window = self.window()
-        if (not self.owner.controls or not window or not window.isKeyWindow()
+        if (not self.owner.controls or not window or not window.isKeyWindow() or self.isHiddenOrHasHiddenAncestor()
+                or A.NSIsEmptyRect(self.visibleRect())
                 or window.firstResponder() != self):
             return False
         combo = editing_shortcut(event)
@@ -97,7 +119,8 @@ class Canvas(A.NSImageView):
         if not self.owner.controls:
             self.owner.input_blocked("Key")
             return
-        if self.window().isKeyWindow():
+        if (self.window().isKeyWindow() and self.window().firstResponder() == self
+                and not self.isHiddenOrHasHiddenAncestor() and not A.NSIsEmptyRect(self.visibleRect())):
             try:
                 self.owner.controls.key(event.keyCode(), event.characters() or "")
             except ValueError:
@@ -121,15 +144,29 @@ def menu(owner):
 
 
 class Preview(F.NSObject):
+    dashboard = None
+    needs_check = False
+
     def applicationDidFinishLaunching_(self, note):
         apply_appearance(appearance_index())
         self.make_window()
-        menu(self)
+        Dashboard.new().build(self)
+        menu(self.dashboard)
         self.window.makeKeyAndOrderFront_(None)
         A.NSApp.activateIgnoringOtherApps_(True)
 
     @objc.python_method
-    def make_window(self):
+    def make_window(self, window=None):
+        if window is None:
+            self.create_window()
+            self.view = self.window.contentView()
+        else:
+            self.window = window
+            self.view = A.NSView.alloc().initWithFrame_(window.contentView().bounds())
+        self.build_view(self.view)
+
+    @objc.python_method
+    def create_window(self):
         height = min(842, A.NSScreen.mainScreen().visibleFrame().size.height - 90)
         style = (A.NSWindowStyleMaskTitled | A.NSWindowStyleMaskResizable |
                  A.NSWindowStyleMaskMiniaturizable | A.NSWindowStyleMaskClosable)
@@ -140,7 +177,10 @@ class Preview(F.NSObject):
         self.window.setReleasedWhenClosed_(False)
         self.window.setContentMinSize_((382, 480))
         self.window.center()
-        view = self.window.contentView()
+        self.window.setDelegate_(self)
+
+    @objc.python_method
+    def build_view(self, view):
         # Keep the branded grid behind the entire aspect-fit video. The canvas
         # retains its original bounds for the touch coordinate transform.
         self.welcome = Welcome.alloc().initWithFrame_(view.bounds())
@@ -190,17 +230,20 @@ class Preview(F.NSObject):
         self.device = self.controls = None
         self.stalled = False
         self.pairing_since = 0
-        self.window.setDelegate_(self)
         self.idle()
 
     def windowDidResize_(self, note):
+        if self.dashboard:
+            self.dashboard.release_contacts()
+            self.dashboard.layout()
+            return
         self.layout()
         if self.controls:
             self.controls.release()
 
     @objc.python_method
     def layout(self):
-        w, h = self.window.contentView().bounds().size
+        w, h = self.view.bounds().size
         live = not self.canvas.isHidden()
         footer = 88 if live else 50
         body = ((0, footer), (w, h - footer))
@@ -218,7 +261,7 @@ class Preview(F.NSObject):
         info_x = min(18 + self.status.intrinsicContentSize().width, status_end + 2)
         self.details_button.setFrame_(((info_x, y + 1), (26, 30)))
         # Move the same controls below the video when it replaces the receiver card.
-        parent = self.window.contentView() if live else self.welcome.fields
+        parent = self.view if live else self.welcome.fields
         if self.actions.superview() != parent:
             parent.addSubview_(self.actions)
         width = parent.bounds().size.width - 32
@@ -234,6 +277,8 @@ class Preview(F.NSObject):
         for item in (self.existing, self.hint, self.missing):
             item.setFrame_(first)
         self.action.setFrame_(second)
+        if self.action.isHidden() and not self.existing.isHidden():
+            self.existing.setFrame_(((0, 0 if live else 23), (width, 32 if live else 38)))
         font = A.NSFont.systemFontOfSize_weight_(13 if live else 14, A.NSFontWeightMedium)
         self.action.setFont_(font)
         self.existing.setFont_(font)
@@ -244,6 +289,7 @@ class Preview(F.NSObject):
             self.timer.invalidate()
             self.timer = None
         ended = self.session is not None
+        self.welcome.picker.reset()
         self.session = self.last = self.last_state = self.displayed = None
         self.notice, self.until = "", 0
         self.canvas.setImage_(None)
@@ -259,6 +305,8 @@ class Preview(F.NSObject):
         if self.setup:
             self.setup.page.mirror.setImage_(artwork("mirror"))
         self.layout()
+        if self.dashboard:
+            self.dashboard.layout()
 
     def startSession_(self, sender):
         if self.session:
@@ -267,10 +315,14 @@ class Preview(F.NSObject):
         selected = bool(picker.selection)
         reserved = picker.take()
         self.session = Session(audio_output=audio_output())
+        if self.dashboard:
+            while any(p is not self and p.session and p.session.name == self.session.name
+                      for p in self.dashboard.panes):
+                self.session = Session(audio_output=audio_output())
+            self.dashboard.layout()
         self.session.worker.start()
         if reserved:
-            self.device = Peripheral.new()
-            self.device.start(reserved=reserved)
+            self.use_target(reserved)
         elif selected:
             self.message("Target unavailable. View only.")
         self.timer = F.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
@@ -287,7 +339,9 @@ class Preview(F.NSObject):
     def settings_(self, sender):
         if self.window.attachedSheet():
             return
-        if self.controls:
+        if self.dashboard:
+            self.dashboard.release_contacts()
+        elif self.controls:
             self.controls.release()
         height = min(468, self.window.contentView().bounds().size.height - 24)
         self.setup = SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -296,7 +350,7 @@ class Preview(F.NSObject):
 
         def closed(result):
             self.setup = None
-            if self.controls:
+            if self.controls and (not self.dashboard or not self.dashboard.in_grid):
                 self.window.makeFirstResponder_(self.canvas)
 
         self.window.beginSheet_completionHandler_(self.setup, closed)
@@ -318,12 +372,16 @@ class Preview(F.NSObject):
         # the HID subscriptions. Never queue a gesture for a later session.
         if not self.last:
             return
-        if not self.device:
+        if not self.device and self.dashboard and self.dashboard.multiple():
+            reason = "Choose a Bluetooth target."
+        elif not self.device:
             reason = "Use Existing Connection or Pair for Control."
         elif not self.device.ready():
             reason = "Waiting for Bluetooth input."
         elif self.last[0] >= self.last[1]:
             reason = "Rotate the iPhone to portrait."
+        elif self.needs_check:
+            reason = "Click Check Control first."
         elif self.existing_link():
             reason = "Waiting for control to start."
         else:
@@ -332,6 +390,9 @@ class Preview(F.NSObject):
 
     @objc.python_method
     def disconnect(self):
+        self.needs_check = False
+        if self.dashboard and self.window.firstResponder() == self.tile.canvas:
+            self.window.makeFirstResponder_(None)
         if self.controls:
             self.controls.release()
             self.controls = None
@@ -345,7 +406,18 @@ class Preview(F.NSObject):
         if controls.valid():
             self.notice = ""
             self.controls = controls
-            self.window.makeFirstResponder_(self.canvas)
+            if not self.dashboard or (self.dashboard.current is self and not self.dashboard.in_grid):
+                self.window.makeFirstResponder_(self.canvas)
+
+    @objc.python_method
+    def use_target(self, reserved):
+        self.device = Peripheral.new()
+        sharing = None
+        if self.dashboard:
+            others = [p.device for p in self.dashboard.panes if p is not self and p.device]
+            sharing = next((d for d in others if d.ready()), others[0] if others else None)
+            self.needs_check = self.dashboard.multiple()
+        self.device.start(reserved=reserved, sharing=sharing)
 
     def act_(self, sender):
         if not self.session or self.session.stopping or not self.session.worker.is_alive():
@@ -354,7 +426,8 @@ class Preview(F.NSObject):
         if self.controls or self.existing_link() or (self.device and not self.device.ready()):
             self.disconnect()
         elif not self.device:
-            self.start_pairing()
+            if not self.dashboard or not self.dashboard.multiple():
+                self.start_pairing()
         else:
             self.enable_control()
         self.tick_(None)
@@ -370,18 +443,62 @@ class Preview(F.NSObject):
         self.device = Peripheral.new()
         self.device.start()
 
+    @objc.python_method
+    def check_control(self, device):
+        session = self.session
+        if not self.last or not device.link or not device.link.target:
+            return
+        target = device.link.target
+        alert = A.NSAlert.new()
+        alert.setMessageText_(f"Send input to {target.name()}?")
+        alert.setInformativeText_(
+            f"Check that this phone is mirroring to {session.name}. "
+            "BetterMirroring can’t verify that Bluetooth and AirPlay use the same phone.")
+        alert.addButtonWithTitle_("Enable Control")
+        alert.addButtonWithTitle_("Cancel")
+
+        def confirm(result):
+            if (result == A.NSAlertFirstButtonReturn and self.session is session and not session.stopping
+                    and self.device is device and device.ready() and device.link.target is target
+                    and self.dashboard.current is self and not self.dashboard.in_grid):
+                self.enable_control()
+                self.tick_(None)
+
+        alert.beginSheetModalForWindow_completionHandler_(self.window, confirm)
+
     def existing_(self, sender):
         if self.controls or not self.session or self.session.stopping or not self.session.worker.is_alive():
             return
         device = self.device
         if not device:
             self.notice = ""
+            if self.dashboard and self.dashboard.multiple():
+                session = self.session
+
+                def picked(reserved, selected):
+                    self.last_state = None
+                    if self.session is not session or session.stopping or self.device:
+                        if reserved:
+                            reserved.stop()
+                        return
+                    if reserved:
+                        self.use_target(reserved)
+                    elif selected:
+                        self.message("Target unavailable. View only.")
+                    self.tick_(None)
+
+                self.welcome.picker.present(self.existing, picked)
+                self.last_state = None
+                return
             self.pairing_since = time.monotonic()
             self.device = Peripheral.new()
             self.device.start(existing=True)
             self.tick_(None)
             return
         link = device.link
+        if self.needs_check and device.ready():
+            self.check_control(device)
+            return
         if not link or device.ready():
             return
         sheet = A.NSAlert.new()
@@ -574,9 +691,23 @@ class Preview(F.NSObject):
                                 "Choose your iPhone" if link.candidates and not self.device.peer
                                 else "Connection options")
         self.existing.setHidden_(not offer)
+        self.existing.setToolTip_("Use the mirrored iPhone’s Bluetooth connection. Control starts automatically."
+                                  if not link else "Bluetooth connection options")
         self.missing.setHidden_(not self.stalled)
         self.hint.setHidden_(bool(self.stalled or offer or (active and not self.notice)))
+        if not session.stopping and not self.device and self.dashboard and self.dashboard.multiple():
+            self.action.setHidden_(True)
+            self.existing.setTitle_("Cancel search" if self.welcome.picker.timer else "Choose Bluetooth target…")
+            self.existing.setToolTip_("Choose the Bluetooth input destination for this receiver.")
+        elif (self.needs_check and not active and link and link.target and self.device.ready()
+              and live and self.last[0] < self.last[1] and not session.stopping):
+            self.existing.setTitle_("Check Control…")
+            self.existing.setToolTip_("Confirm the input destination before controlling this phone.")
+            self.existing.setHidden_(False)
+            self.hint.setHidden_(True)
         self.layout()
+        if self.dashboard:
+            self.tile.update(self, self.dashboard.current is self and not self.dashboard.in_grid)
 
     def tick_(self, timer):
         s = self.session
@@ -592,14 +723,25 @@ class Preview(F.NSObject):
         if not live:
             if self.last:
                 self.canvas.setImage_(None)
+                if self.dashboard:
+                    self.tile.canvas.setImage_(None)
                 self.last = None
                 self.disconnect()
             self.displayed = None
         elif self.displayed is not frame:
             self.canvas.setImage_(image_for_frame(frame))
+            if self.dashboard and self.dashboard.in_grid:
+                self.tile.canvas.setImage_(self.canvas.image())
             self.displayed = frame
             self.last = (frame.width, frame.height)
         link = self.existing_link()
+        multiple = bool(self.dashboard and self.dashboard.multiple())
+        if multiple and self.device and not self.controls and not self.device.error:
+            self.needs_check = True
+            if not link or not link.target:
+                self.disconnect()
+                link = None
+                self.message("Select a Bluetooth target.")
         if live and link and link.target:
             video = getattr(s.receiver, "video_name", None)
             target = (link.target.name() or "").strip().casefold()
@@ -612,7 +754,7 @@ class Preview(F.NSObject):
                 self.device.stop(link.failure)
         if self.device and self.device.error:
             alert = A.NSAlert.new()
-            alert.setMessageText_("Control unavailable")
+            alert.setMessageText_(f"Control unavailable for {s.name}")
             alert.setInformativeText_(self.device.error)
             self.disconnect()
             alert.beginSheetModalForWindow_completionHandler_(self.window, None)
@@ -621,27 +763,34 @@ class Preview(F.NSObject):
         # Use Existing Connection opts in for this link only. Either the
         # picture or the HID subscriptions can arrive first.
         link = self.existing_link()
-        if (live and link and not self.controls and self.last[0] < self.last[1]
+        if (live and link and not self.controls and not self.needs_check and self.last[0] < self.last[1]
                 and self.device.ready() and not self.window.attachedSheet()):
             self.enable_control()
         if now > self.until:
             self.notice = ""
         self.stalled = bool(self.device and not link and not self.device.ready()
                             and now - self.pairing_since >= 10 and not self.notice)
-        state = (live, s.stopping, self.last, s.pin, self.notice, bool(self.controls), self.stalled,
+        state = (live, s.stopping, self.last, s.pin, self.notice, bool(self.controls), self.stalled, multiple,
                  self.device and (self.device.status, self.device.ready()), link and link.note)
         if self.last_state != state:
             self.update_panel(live)
             self.last_state = state
 
     def windowDidResignKey_(self, note):
-        if self.controls:
+        if self.dashboard:
+            self.dashboard.release_contacts()
+        elif self.controls:
             self.controls.release()
 
     def windowWillClose_(self, note):
         A.NSApp.terminate_(None)
 
     def applicationWillTerminate_(self, note):
+        for pane in self.dashboard.panes if self.dashboard else [self]:
+            pane.shutdown()
+
+    @objc.python_method
+    def shutdown(self):
         if self.timer:
             self.timer.invalidate()
         self.welcome.picker.reset()
@@ -662,6 +811,7 @@ if __name__ == "__main__":
         image_for_frame(av.VideoFrame(390, 844, "yuv420p"))
         preview = Preview.new()
         preview.make_window()
+        Dashboard.new().build(preview)
         if preview.window.title() != APP_NAME or preview.session is not None:
             raise RuntimeError("Invalid startup state")
         for asset in ("mirror", "zoom", "bluetooth"):

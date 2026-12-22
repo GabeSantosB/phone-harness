@@ -72,7 +72,7 @@ are the same. Check the phone before sending input.
 - Duplicate names are disabled. The Mac checks the selected Bluetooth
   identifier again before connecting. A missing or expired choice leaves
   video available. The app never picks a substitute.
-- With a valid selection, control starts automatically once the selected
+- In a single session, control starts automatically once the selected
   phone subscribes to both input services and portrait video is live.
   Conflicting reported names stop control. A matching name is no proof of
   identity, and AirPlay may supply only a generic name.
@@ -116,7 +116,7 @@ when Zoom is off even if typing works.
 
 ### 5. Control your iPhone
 
-Keep the phone upright and unlocked. With **Use Existing Connection**,
+Keep the phone upright and unlocked. In a single session with **Use Existing Connection**,
 control starts automatically once video is live and the phone subscribes to
 both keyboard and touch. For a new pairing, click **Enable Control**.
 
@@ -131,17 +131,45 @@ Command to navigate or select text. Command–A/C/X/V and Command–Z/Shift–Z
 act on the phone. Paste uses the iPhone's clipboard. App and system shortcuts
 such as Command–Q, Command–W and Command–Tab stay on the Mac.
 
+## Multiple local iPhones (experimental)
+
+1. Start the first session as above. Finish setting up control on that
+   phone before adding another.
+2. Click **+** in the upper right. In the new tab, optionally choose a
+   different **Bluetooth control** target and click **Connect**. Open
+   **Screen Mirroring** on the second iPhone and select the new receiver.
+   Each tab shows the last four characters of its own receiver name.
+3. For a view-only tab, **Choose Bluetooth target…** lets you select a
+   phone later. Pair new phones one at a time with a single session open.
+   With multiple sessions, a new control link requires a specific Bluetooth
+   device. Once video and both input subscriptions are ready, click
+   **Check Control…**. Confirm the phone is mirroring to the receiver in the
+   prompt before enabling input. Cancel if you cannot tell. An active
+   control link in another tab stays active.
+4. Click the **grid** beside **+** to see the phones together. Click or drag
+   directly on a controlled tile. A border shows which tile receives typing.
+   Click a view-only picture or **Open** to return to its tab.
+
+The Mac shares one Bluetooth input service between distinct subscribers.
+Each action goes to one phone. A second tab cannot reuse a Bluetooth
+subscriber already assigned to another tab. A phone that does not subscribe
+to both reports stays view-only. Multiple real phones may not subscribe
+concurrently on every Mac or iOS version. Simultaneous listeners and
+simulated input routing have been tested locally. Multi-iPhone hardware
+behavior still needs verification.
+
 ## Stop or restart a session
 
 - **Stop Control** releases Bluetooth input while leaving video running.
   Click **Use Existing Connection** again to resume.
-- The **power icon** (Stop Session) beside the gear ends video and control, clears the picture and code,
+- The **power icon** (Stop Session) beside the gear ends video and control in that tab, clears the picture and code,
   and withdraws the AirPlay receiver. Stopping Screen Mirroring on the phone
   also ends the session. The window stays open and the footer shows **Preview ended**.
 - **Connect** creates a fresh receiver name and code in the same window.
   Select the new receiver on the iPhone. The devices may remember their
   Bluetooth pairing.
-- Closing the window quits the app. The macOS build has no session countdown.
+- The **×** in the toolbar closes an unused setup tab. Closing the Mac window
+  quits the app and ends all sessions. The macOS build has no session countdown.
 
 ## If the Mac and iPhone share an Apple Account
 

@@ -12,6 +12,7 @@ from existing import ExistingLink, paired_names
 
 class ControlPicker(F.NSObject):
     link = selection = timer = None
+    anchor = completion = None
 
     @objc.python_method
     def build(self, button, hint):
@@ -41,7 +42,15 @@ class ControlPicker(F.NSObject):
         if self.link:
             self.link.stop()
         self.link = self.selection = None
+        self.anchor = self.completion = None
         self.refresh()
+
+    @objc.python_method
+    def present(self, anchor, completion):
+        self.open_(anchor)
+        if self.timer:
+            self.anchor, self.completion = anchor, completion
+            anchor.setTitle_("Cancel search")
 
     def open_(self, sender):
         # Only an explicit click may ask for Bluetooth access. No HID service,
@@ -78,12 +87,17 @@ class ControlPicker(F.NSObject):
         self.timer.invalidate()
         self.timer = None
         self.refresh()
-        window = self.button.window()
-        if window and window.isKeyWindow() and not window.attachedSheet():
+        anchor = self.anchor or self.button
+        window = anchor.window()
+        if window and window.isKeyWindow() and not window.attachedSheet() and not anchor.isHiddenOrHasHiddenAncestor():
             menu = self.menu()
             menu.popUpMenuPositioningItem_atLocation_inView_(
-                None, (0, self.button.bounds().size.height + 4), self.button)
-        if not self.timer and not self.selection:
+                None, (0, anchor.bounds().size.height + 4), anchor)
+        if not self.timer and self.completion:
+            done = self.completion
+            selected = bool(self.selection)
+            done(self.take(), selected)
+        elif not self.timer and not self.selection:
             self.reset()
 
     def findSaved_(self, sender):

@@ -91,6 +91,67 @@ class ExistingTests(unittest.TestCase):
         self.assertTrue(self.device.ready())
         self.cm.connectPeripheral_options_.assert_not_called()
 
+    def second_route(self, phone):
+        from existing import ExistingLink
+        from peripheral import Peripheral
+        link = ExistingLink.new()
+        with patch.object(self.cb, "CBCentralManager"):
+            link.start()
+        manager = link.manager
+        manager.state.return_value = self.cb.CBManagerStatePoweredOn
+        manager.retrieveConnectedPeripheralsWithServices_.return_value = [phone]
+        self.assertTrue(link.reserve(phone))
+        route = Peripheral.new()
+        route.start(reserved=link, sharing=self.device)
+        self.addCleanup(route.stop)
+        link.centralManager_didConnectPeripheral_(manager, phone)
+        return route
+
+    def test_shared_hid_isolates_subscribers_queues_and_shutdown(self):
+        from digitizer import TOUCH, EMPTY
+        from reports import KEYBOARD, IDLE
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        second = self.peer("Work", "B")
+        other = self.second_route(second)
+        self.assertFalse(other.ready())
+        self.subscribe(KEYBOARD, second)
+        self.subscribe(TOUCH, self.peer("Unknown", "C"))
+        self.assertFalse(other.ready())
+        self.subscribe(TOUCH, second)
+        self.assertTrue(other.ready())
+        send = self.pm.updateValue_forCharacteristic_onSubscribedCentrals_
+        send.side_effect = [False, True, True, True]
+        self.device.send(KEYBOARD, IDLE)
+        other.send(TOUCH, EMPTY)
+        self.device.peripheralManagerIsReadyToUpdateSubscribers_(self.pm)
+        self.assertEqual([call.args[2] for call in send.call_args_list],
+                         [[self.phone], [second], [self.phone]])
+        self.device.stop()
+        self.pm.removeAllServices.assert_not_called()
+        self.assertTrue(other.ready())
+        other.send(KEYBOARD, IDLE)
+        send.assert_called_with(IDLE, self.device.inputs[KEYBOARD], [second])
+        other.stop()
+        self.pm.removeAllServices.assert_called_once()
+
+    def test_shared_hid_rejects_duplicate_and_releases_only_departing_phone(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        duplicate = self.second_route(self.phone)
+        self.assertIn("already in use", duplicate.error)
+        second = self.peer("Work", "B")
+        other = self.second_route(second)
+        self.subscribe(KEYBOARD, second)
+        self.subscribe(TOUCH, second)
+        self.device.peripheralManager_central_didUnsubscribeFromCharacteristic_(
+            self.pm, second, self.device.inputs[TOUCH])
+        self.assertFalse(other.ready())
+        self.assertTrue(self.device.ready())
+        self.pm.removeAllServices.assert_not_called()
+
     def test_mismatched_subscriber_stops_and_releases_only_our_request(self):
         from reports import KEYBOARD
         self.link.choose(self.phone)

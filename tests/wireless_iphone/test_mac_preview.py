@@ -429,6 +429,8 @@ class MacTests(unittest.TestCase):
             a.NSEventTypeKeyDown, (0, 0), a.NSEventModifierFlagOption, 0, 0, None,
             "\x7f", "\x7f", False, 51)
         canvas = MagicMock()
+        canvas.isHiddenOrHasHiddenAncestor.return_value = False
+        canvas.visibleRect.return_value = ((0, 0), (240, 360))
         window = canvas.window.return_value
         window.firstResponder.return_value = canvas
         window.isKeyWindow.return_value = False
@@ -438,6 +440,9 @@ class MacTests(unittest.TestCase):
         self.assertFalse(preview.Canvas.handle_edit(canvas, event))
         canvas.owner.controls.shortcut.assert_not_called()
         window.firstResponder.return_value = canvas
+        canvas.isHiddenOrHasHiddenAncestor.return_value = True
+        self.assertFalse(preview.Canvas.handle_edit(canvas, event))
+        canvas.isHiddenOrHasHiddenAncestor.return_value = False
         self.assertTrue(preview.Canvas.handle_edit(canvas, event))
         canvas.owner.controls.shortcut.assert_called_once_with("option+Backspace")
         canvas.owner.controls = None

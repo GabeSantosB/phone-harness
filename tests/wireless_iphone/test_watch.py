@@ -13,16 +13,17 @@ import av
 from aiohttp import WSMsgType
 from watch import Watch, chrome_path
 from digitizer import TOUCH, EMPTY
-from reports import KEYBOARD, IDLE, key_report
+from reports import HOME, KEYBOARD, IDLE, key_report, keys
 from pylibairplay import Codec
 
 
 class FakeKeyboard:
-    def __init__(self, *, touch):
+    def __init__(self, *, touch, home=False):
         self.touch = touch
         self.active_id = None
         self.sent = []
         self.peers = {"one"}
+        self.home_peers = {"one"} if home else set()
         self.stopped = asyncio.Event()
 
     async def create(self):
@@ -32,7 +33,7 @@ class FakeKeyboard:
         pass
 
     def clients(self):
-        return {KEYBOARD: self.peers, TOUCH: self.peers}
+        return {KEYBOARD: self.peers, TOUCH: self.peers, HOME: self.home_peers}
 
     async def send(self, rid, report):
         self.sent.append((rid, report))
@@ -180,6 +181,7 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         await ws.send_json({"type":"enable","width":270,"height":540})
         second = (await ws.receive_json())["grant"]
         self.assertNotEqual(grant, second)
+        await ws.send_json({"type":"home","grant":grant})
         await ws.send_json({"type":"key","key":"x","grant":grant})
         await ws.send_json({"type":"key","key":"B","grant":second})
         self.assertEqual((await ws.receive_json())["ack"], second)
@@ -191,6 +193,40 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.device.stopped.wait(),2)
         self.assertEqual(len(self.device.sent), 2)
 
+    async def test_home_without_subscription_uses_command_h(self):
+        ws, grant = await self.active_view()
+        self.device.home_peers.clear()
+        await ws.send_json({"type":"home", "grant":grant})
+        self.assertEqual((await ws.receive_json(timeout=3))["ack"], grant)
+        self.assertEqual(self.device.sent, [(KEYBOARD, report) for report in keys("cmd+h")])
+        await ws.close()
+
+    async def test_home_delivery_error_releases_without_second_attempt(self):
+        ws, grant = await self.active_view()
+        send = self.device.send
+
+        async def fail_after_press(rid, report):
+            await send(rid, report)
+            if rid == HOME and report == b"\x01":
+                raise OSError("Delivery uncertain")
+
+        self.device.send = fail_after_press
+        await ws.send_json({"type":"home", "grant":grant})
+        self.assertIsNone((await ws.receive_json(timeout=3))["grant"])
+        self.assertEqual(self.device.sent, [(HOME, b"\x01"), (HOME, b"\x00")])
+        await ws.close()
+
+    async def test_home_during_drag_releases_touch_without_navigation(self):
+        ws, grant = await self.active_view()
+        await ws.send_json({"type":"touch","phase":"down","x":135,"y":270,
+                            "width":270,"height":540,"grant":grant})
+        self.assertEqual((await ws.receive_json(timeout=2))["ack"], grant)
+        await ws.send_json({"type":"home", "grant":grant})
+        self.assertIsNone((await ws.receive_json(timeout=2))["grant"])
+        self.assertEqual(self.device.sent[-1], (TOUCH, EMPTY))
+        self.assertTrue(all(rid == TOUCH for rid, _ in self.device.sent))
+        await ws.close()
+
     async def test_expired_picture_releases_contact(self):
         ws, grant = await self.active_view()
         await ws.send_json({"type":"touch","phase":"down","x":135,"y":270,
@@ -201,7 +237,7 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.device.sent[-1], (TOUCH,EMPTY))
         await ws.close()
 
-    async def test_chrome_gestures(self):
+    async def chrome_gestures(self, actions):
         # The browser runs only against this synthetic receiver. No real
         # Bluetooth or host input is involved.
         self.fake_radio()
@@ -225,6 +261,16 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
           byId("enable").click();
           await wait(()=>grant);
           const done = ()=>!queue.length && !inFlight;
+        """ + actions + """
+          window.dispatchEvent(new Event("blur"));
+        }
+        exercise();
+        """
+        await self.test_chrome_first_frame()
+        return self.device.sent
+
+    async def test_chrome_gestures(self):
+        sent = await self.chrome_gestures("""
           point("pointerdown",.5,.5);
           point("pointerup",.5,.5);
           await wait(done);
@@ -236,12 +282,7 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
           await wait(done);
           point("pointerdown",.5,.5);
           await wait(done);
-          window.dispatchEvent(new Event("blur"));
-        }
-        exercise();
-        """
-        await self.test_chrome_first_frame()
-        sent = self.device.sent
+        """)
         self.assertEqual([r for i,r in sent if i==KEYBOARD],
                          [key_report("A"),IDLE,key_report("?"),IDLE,key_report("Enter"),IDLE])
         points = [struct.unpack_from("<HH",r,2) for i,r in sent if i==TOUCH and r[0]==1]
@@ -250,6 +291,70 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
             self.assertAlmostEqual(x,5000,delta=60)
             self.assertAlmostEqual(y,expected,delta=60)
         self.assertEqual(sent.count((TOUCH, EMPTY)),3)
+
+    async def test_chrome_home_indicator(self):
+        sent = await self.chrome_gestures("""
+          const drag = async (x, y, toX, toY) => {
+            point("pointerdown",x,y);
+            point("pointermove",x+.001,y-.001);
+            point("pointermove",toX,toY);
+            point("pointerup",toX,toY);
+            await wait(done);
+          };
+          await drag(.5,.985,.51,.75);  // Up from the visible bar.
+          await drag(.5,.985,.8,.98);   // Horizontal app switch.
+          await drag(.5,.985,.5,.999);  // Down.
+          await drag(.1,.985,.1,.75);   // Beside the bar.
+          await drag(.5,.955,.5,.75);   // Scroll above the bar.
+          point("pointerdown",.1,.985); // Ordinary taps beside and above the bar.
+          point("pointerup",.1,.985);
+          await wait(done);
+          point("pointerdown",.5,.96);
+          point("pointerup",.5,.96);
+          await wait(done);
+          point("pointerdown",.5,.985);
+          point("pointerup",.5,.70);    // Fast swipe with no intermediate move.
+          await wait(done);
+          point("pointerdown",.5,.985);
+          await new Promise(resolve => setTimeout(resolve, 550));
+          point("pointerup",.5,.70);    // A hold has already started in place.
+          await wait(done);
+          point("pointerdown",.5,.985); // Blur must discard the pending contact.
+        """)
+        gestures = []
+        points = []
+        for rid, report in sent:
+            self.assertEqual(rid, TOUCH)
+            if report == EMPTY:
+                gestures.append(points)
+                points = []
+            elif report[0]:
+                points.append(struct.unpack_from("<HH", report, 2))
+        self.assertFalse(points)
+        edge = round(10000 * 539 / 540)
+        starts = [edge, 9850, 9850, 9850, 9550, 9850, 9600, edge, 9850]
+        self.assertEqual(len(gestures), len(starts))
+        for gesture, start in zip(gestures, starts):
+            self.assertAlmostEqual(gesture[0][1], start, delta=30)
+        self.assertAlmostEqual(gestures[0][0][0], 5000, delta=30)
+        self.assertAlmostEqual(gestures[0][-1][1], 7500, delta=30)
+        self.assertEqual(len(gestures[5]), 1)
+        self.assertEqual(len(gestures[6]), 1)
+
+    async def test_chrome_home_click_sends_one_button_press_per_release(self):
+        sent = await self.chrome_gestures("""
+          point("pointerdown",.5,.985);
+          point("pointermove",.501,.984);
+          await new Promise(resolve => setTimeout(resolve, 270));
+          point("pointerup",.501,.984);
+          await wait(done);
+          point("pointerdown",.5,.999);
+          point("pointerup",.5,.999);
+          await wait(done);
+          point("pointerdown",.5,.985); // A cancelled click must never fire.
+          point("pointercancel",.5,.985);
+        """)
+        self.assertEqual(sent, [(HOME, b"\x01"), (HOME, b"\x00")] * 2)
 
     async def test_chrome_native_keyframe(self):
         self.direct = True

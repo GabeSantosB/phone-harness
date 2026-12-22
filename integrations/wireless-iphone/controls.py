@@ -6,7 +6,7 @@ import time
 
 from live import LiveSession
 from phone_ops import Phone
-from reports import connected
+from reports import HOME, connected
 
 
 class Controls:
@@ -73,7 +73,7 @@ class Controls:
 
     async def run(self):
         try:
-            self.device = self.make_device(touch=True)
+            self.device = self.make_device(touch=True, home=True)
             await self.device.create()
             await self.device.advertise()
             self.live = LiveSession(Phone(self.device, self.screen), self.ready, lambda: False)
@@ -89,6 +89,20 @@ class Controls:
                     await self.disarm()
                     await self.update(status)
             await asyncio.sleep(.2)
+
+    async def press_home(self):
+        if self.live.busy:
+            raise ValueError("Cannot press Home during a touch.")
+        # Older pairings may have subscribed only to keyboard and touch.
+        # Choose once: retrying an uncertain press could open the app switcher.
+        if self.device.active_id not in self.device.clients().get(HOME, {}):
+            await self.live.phone.op("nav.home")  # Command+H
+            return
+        try:
+            await self.device.send(HOME, b"\x01")
+            await asyncio.sleep(.06)
+        finally:
+            await self.device.send(HOME, b"\x00")
 
     async def handle(self, event, displayed):
         # Each activation is scoped to this stream, this size and the original
@@ -112,12 +126,13 @@ class Controls:
                 return
             if not self.grant or event.get("grant") != self.grant:
                 return
-            if status != "ready" or self.size != self.dimensions():
+            if not displayed or status != "ready" or self.size != self.dimensions():
                 await self.disarm()
                 await self.update(status)
                 return
             try:
-                await asyncio.wait_for(self.live.input(event), 2)
+                action = self.press_home() if kind == "home" else self.live.input(event)
+                await asyncio.wait_for(action, 2)
             except Exception:
                 await self.disarm()
                 await self.update(self.status())

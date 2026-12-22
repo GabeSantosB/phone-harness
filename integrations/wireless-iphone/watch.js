@@ -12,6 +12,8 @@ let displayed = false;
 let statsTimer, drawn = 0, decodeErrors = 0;
 const dialog = byId("control");
 let link = "starting", grant, enabling = false, finger, inFlight, ackTimer, fitTimer;
+let pendingHome, homeTimer;
+const homeClickMs = 450;
 const queue = [];
 
 function send(event) {
@@ -65,6 +67,8 @@ function askControl() {
 function release(notify = true) {
   const wasActive = grant || enabling;
   clearTimeout(ackTimer);
+  clearTimeout(homeTimer);
+  pendingHome = null;
   queue.length = 0;
   inFlight = grant = null;
   enabling = false;
@@ -128,6 +132,42 @@ function touch(ev, phase) {
   return {type:"touch",phase,width,height,
           x:Math.max(0, Math.min(width-1, x)),y:Math.max(0, Math.min(height-1, y))};
 }
+
+// Only defer the first contact in the Home bar area. A quick click sends
+// Home on release, while movement or a long hold starts a real touch.
+function startContact(point, time) {
+  const {x, y, width, height} = point;
+  if (y < height * .975 || Math.abs(x - width / 2) > width * .22) {
+    return input(point);
+  }
+  pendingHome = {start:point, time};
+  homeTimer = setTimeout(() => {
+    pendingHome = null;
+    input(point);
+  }, homeClickMs);
+}
+
+function continueContact(point, time) {
+  if (!point) return release();
+  if (pendingHome) {
+    const {start, time:began} = pendingHome;
+    const dx = Math.abs(point.x - start.x);
+    const up = start.y - point.y;
+    const threshold = start.height * .006;
+    const stationary = Math.max(dx, Math.abs(up)) < threshold;
+    if (point.phase === "move" && stationary) return;
+    clearTimeout(homeTimer);
+    pendingHome = null;
+    if (point.phase === "up" && stationary && time - began < homeClickMs) {
+      return input({type:"home"});
+    }
+    // iOS expects a manual upward swipe to begin at the bottom edge.
+    if (up >= threshold && up > 1.25 * dx) start.y = start.height - 1;
+    input(start);
+  }
+  input(point);
+}
+
 screenView.onpointerdown = ev => {
   if (ev.button !== 0 || !ev.isPrimary || finger != null) return;
   const point = touch(ev, "down");
@@ -137,16 +177,16 @@ screenView.onpointerdown = ev => {
   ev.preventDefault();
   finger = ev.pointerId;
   screenView.setPointerCapture(finger);
-  input(point);
+  startContact(point, ev.timeStamp);
 };
 screenView.onclick = ev => { if (!grant && touch(ev, "down")) askControl(); };
 screenView.onpointermove = ev => {
-  if (ev.pointerId === finger) input(touch(ev,"move"));
+  if (ev.pointerId === finger) continueContact(touch(ev,"move"), ev.timeStamp);
 };
 screenView.onpointerup = ev => {
   if (ev.pointerId !== finger) return;
   finger = null;
-  input(touch(ev,"up"));
+  continueContact(touch(ev,"up"), ev.timeStamp);
 };
 screenView.onpointercancel = screenView.onlostpointercapture = ev => {
   if (ev.pointerId === finger) release();

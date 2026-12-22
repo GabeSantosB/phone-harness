@@ -134,7 +134,7 @@ class Watch:
                             notice(f"Preview frames decoded={screen.count} drawn={drawn} "
                                    f"receiver_errors={screen.errors} browser_errors={errors} "
                                    f"audio_packets={screen.audio_packets}")
-                        elif event.get("type") in ("enable", "release", "touch", "key"):
+                        elif event.get("type") in ("enable", "release", "touch", "key", "home"):
                             await controls.handle(event, shown)
                         else:
                             return None

@@ -4,6 +4,7 @@ import time
 from datetime import datetime
 
 import AppKit as A
+import CoreBluetooth as CB
 import Foundation as F
 import Quartz as Q
 import objc
@@ -195,6 +196,8 @@ class Preview(F.NSObject):
     def build_view(self, view):
         self.phone = Phone()
         self.pending_phone = None
+        self.lookup = None
+        self.awaiting_permission = False
         self.session_sheet = None
         self.pair_help = None
         self.last_input = None
@@ -322,7 +325,9 @@ class Preview(F.NSObject):
             self.timer = None
         ended = self.session is not None
         if ended:
-            self.phone.previous = self.session.name.split()[-1]
+            # The book owns history. An idle tab never owns a Bluetooth ID.
+            self.disconnect()
+            self.phone = Phone()
         reason = getattr(self.session.receiver, "end_reason", None) if ended and not self.session.stopping else None
         self.end_report = None
         if ended and isinstance(reason, str) and reason:
@@ -360,14 +365,50 @@ class Preview(F.NSObject):
                 self.dashboard.remove(self)
             self.dashboard.layout()
 
+    @objc.python_method
+    def reconnect(self, phone):
+        """Only an explicit Devices → Reconnect may look up a saved control target."""
+        if self.session or self.dashboard.book.saved.get(phone.slot) is not phone:
+            return
+        self.welcome.picker.reset()
+        if not phone.subscriber:
+            self.phone = phone
+        elif phone.subscriber in self.saved_choices():
+            self.pending_phone = phone
+            self.lookup = ExistingLink.new()
+            self.lookup.start()
+            self.lookup_until = time.monotonic() + 10
+        else:
+            return
+        self.startSession_(None)
+
+    @objc.python_method
+    def resolve_target(self, now):
+        link, profile = self.lookup, self.pending_phone
+        # A system permission sheet can outlive the Bluetooth startup timeout.
+        # Only pause while that choice is outstanding, never for a missing peer.
+        self.awaiting_permission = link.waiting_for_permission(now)
+        if self.awaiting_permission:
+            self.lookup_until = now + 10
+            return
+        if not link.failure and link.manager.state() == CB.CBManagerStateUnknown and now < self.lookup_until:
+            return
+        self.lookup = None
+        key = profile.subscriber
+        peer = link.saved_peer(key) if not link.failure and self.allowed_peer(key) else None
+        if peer and link.reserve_saved(peer, key):
+            self.use_target(link)
+        else:
+            link.stop()
+            self.pending_phone = None
+            self.message("Saved target unavailable. View only.")
+
     def startSession_(self, sender):
         if self.session:
             return
         picker = self.welcome.picker
         selected = bool(picker.selection)
         reserved = picker.take()
-        if self.phone.previous and not self.phone.slot:
-            self.phone = Phone()
         self.session = Session()
         if self.dashboard:
             while any(p is not self and p.session and p.session.name == self.session.name
@@ -462,7 +503,9 @@ class Preview(F.NSObject):
         # the HID subscriptions. Never queue a gesture for a later session.
         if not self.last:
             return
-        if not self.device:
+        if self.lookup:
+            reason = "Waiting for the saved iPhone."
+        elif not self.device:
             reason = "Choose a Bluetooth target or Pair for Control."
         elif not self.device.ready():
             reason = ("Waiting for Bluetooth input." if self.existing_link() else
@@ -476,6 +519,11 @@ class Preview(F.NSObject):
     @objc.python_method
     def disconnect(self):
         self.dismiss_prompt()
+        self.last_state = None
+        self.awaiting_permission = False
+        if self.lookup:
+            self.lookup.stop()
+            self.lookup = None
         self.pending_phone = None
         self.checked_direct = None
         if self.dashboard and self.window.firstResponder() == self.tile.canvas:
@@ -488,6 +536,10 @@ class Preview(F.NSObject):
             self.last_input = f"{path} · {self.device.error or self.device.progress()}"
             self.device.stop()
             self.device = None
+        if self.phone.subscriber:
+            # Stopping input releases this association without erasing the
+            # saved profile or stopping the AirPlay stream.
+            self.phone = Phone(viewed=bool(self.last))
 
     @objc.python_method
     def enable_control(self):
@@ -512,18 +564,32 @@ class Preview(F.NSObject):
                 self.window.makeFirstResponder_(self.canvas)
 
     @objc.python_method
+    def assigned_to(self, key):
+        """Return the other receiver with a pending or confirmed claim, if any."""
+        if self.dashboard:
+            for tab in self.dashboard.panes:
+                if tab is self or not tab.session:
+                    continue
+                link = tab.existing_link()
+                if (tab.phone.subscriber == key
+                        or (tab.pending_phone and tab.pending_phone.subscriber == key)
+                        or (link and link.target and str(link.target.identifier()) == key)
+                        or (tab.device and tab.device.peer and str(tab.device.peer.identifier()) == key)):
+                    return tab.session.name.split()[-1]
+        return None
+
+    @objc.python_method
     def saved_choices(self):
         if self.phone.subscriber:
             return {self.phone.subscriber: self.phone.label}
         if not self.dashboard or self.phone.slot:
             return {}
         return {p.subscriber: p.label for p in self.dashboard.book.saved.values()
-                if p.subscriber and not any(tab.phone is p or tab.pending_phone is p
-                                             for tab in self.dashboard.panes if tab is not self)}
+                if p.subscriber and not self.assigned_to(p.subscriber)}
 
     @objc.python_method
     def allowed_peer(self, key):
-        if not key or (self.phone.subscriber and self.phone.subscriber != key):
+        if not key or self.assigned_to(key) or (self.phone.subscriber and self.phone.subscriber != key):
             return False
         if self.pending_phone:
             profile = self.pending_phone
@@ -550,7 +616,9 @@ class Preview(F.NSObject):
         if not self.allowed_peer(key):
             self.pending_phone = None
             reserved.stop()
-            self.message("Check the saved phone in Devices.")
+            owner = self.assigned_to(key)
+            self.message(f"In use on {owner}. Stop control there first." if owner else
+                         "Choose the saved Bluetooth target.")
             return
         self.device = Peripheral.new()
         self.pairing_since = time.monotonic()
@@ -560,7 +628,7 @@ class Preview(F.NSObject):
         if not self.session or self.session.stopping or not self.session.worker.is_alive():
             return
         self.notice = ""
-        if self.device:
+        if self.device or self.lookup:
             self.disconnect()
         else:
             self.welcome.picker.reset()
@@ -668,7 +736,8 @@ class Preview(F.NSObject):
                      if p.identifier() == key and p.name()), None)
 
     def existing_(self, sender):
-        if self.controls or not self.session or self.session.stopping or not self.session.worker.is_alive():
+        if (self.controls or self.lookup or not self.session or self.session.stopping
+                or not self.session.worker.is_alive()):
             return
         device = self.device
         if not device:
@@ -974,7 +1043,16 @@ class Preview(F.NSObject):
         self.hint.setHidden_(bool(pairing or offer or (live and waiting_for_target) or (active and not self.notice)))
         if pairing and not live:
             self.welcome.guide.setStringValue_(PAIRING_TIP)
-        if not session.stopping and not self.device:
+        if self.lookup:
+            message = ("Allow Bluetooth on Mac" if self.awaiting_permission else
+                       f"Connecting to {self.pending_phone.label}…")
+            self.status.setStringValue_(message)
+            self.status.setToolTip_(message)
+            self.existing.setHidden_(True)
+            self.hint.setHidden_(True)
+            self.action.setTitle_("Stop Waiting")
+            self.action.setImage_(None)
+        elif not session.stopping and not self.device:
             self.action.setHidden_(False)
             self.existing.setHidden_(False)
             self.hint.setHidden_(True)
@@ -1006,10 +1084,14 @@ class Preview(F.NSObject):
         if not s:
             return
         if not s.worker.is_alive():
-            self.disconnect()
             self.idle(None if s.stopping else s.error)
             return
         now = time.monotonic()
+        if self.lookup:
+            if s.stopping:
+                self.disconnect()
+            else:
+                self.resolve_target(now)
         frame = s.screen.frame
         live = not s.stopping and frame is not None and s.screen.usable()
         if not live:
@@ -1080,6 +1162,7 @@ class Preview(F.NSObject):
         self.stalled = bool(self.device and not self.device.ready() and (not link or link.target)
                             and now - self.pairing_since >= (10 if link else 35))
         state = (live, s.stopping, self.last, s.pin, self.notice, bool(self.controls), self.stalled, multiple,
+                 self.awaiting_permission,
                  self.device and (self.device.status, self.device.ready(), self.device.ignored_subscriber),
                  link and link.note)
         if self.last_state != state:

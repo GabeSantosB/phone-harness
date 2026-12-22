@@ -347,6 +347,7 @@ class DashboardTests(unittest.TestCase):
             self.assertTrue(board.book.save(first.phone, "Test phone"))
             self.assertFalse(board.book.save(second.phone, "test PHONE"))
             first.phone.subscriber = "permitted"
+            saved_phone = first.phone
             board.book.write()
             self.assertFalse(first.allowed_peer("another"))
             self.assertFalse(second.allowed_peer("permitted"))
@@ -359,9 +360,12 @@ class DashboardTests(unittest.TestCase):
             first.session.worker.is_alive.return_value = False
             first.tick_(None)
             self.assertFalse(board.listing.isHidden())
-            self.assertEqual(states(first.phone, first), ("Set up", "Offline", "Set up", "Off"))
+            self.assertEqual(states(first.phone, first), ("Not set up", "Offline", "Not set up", "Off"))
+            self.assertEqual(states(saved_phone, None), ("Set up", "Offline", "Set up", "Off"))
+            self.assertEqual(second.saved_choices(), {"permitted": "Test phone"})
+            self.assertIn((saved_phone, None), board.listing.rows.values())
             saved = PhoneBook(board.book.path)
-            profile = saved.saved[first.phone.slot]
+            profile = saved.saved[saved_phone.slot]
             self.assertEqual(profile.label, "Test phone")
             self.assertEqual(states(profile, None), ("Set up", "Offline", "Set up", "Off"))
             self.assertNotIn("A123", board.book.path.read_text())
@@ -648,6 +652,7 @@ class DashboardTests(unittest.TestCase):
         first, other = self.first, self.add_second()
         first.phone.subscriber = "saved"
         self.assertTrue(self.board.book.save(first.phone, "First"))
+        saved = first.phone
         first.session.worker.is_alive.return_value = False
         first.tick_(None)
         with patch.object(CB, "CBPeripheralManager"), patch("preview.A.NSAlert") as alerts:
@@ -686,5 +691,213 @@ class DashboardTests(unittest.TestCase):
             self.assertTrue(other.controls.valid())
             self.assertIsNone(device.pairing_filter)
             self.assertEqual(other.phone.subscriber, "new")
-            self.assertEqual(first.phone.subscriber, "saved")
+            self.assertFalse(first.phone.subscriber)
+            self.assertIs(self.board.book.saved[saved.slot], saved)
+            self.assertEqual(saved.subscriber, "saved")
             manager.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def saved_target(self):
+        from devices import Phone, PhoneBook
+        from existing import CB
+        from Foundation import NSUUID
+        from pathlib import Path
+        import tempfile
+
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.board.book = PhoneBook(Path(folder) / "test.json")
+        key = NSUUID.UUID()
+        profile = Phone(viewed=True, subscriber=str(key))
+        self.assertTrue(self.board.book.save(profile, "Desk"))
+        peer = MagicMock()
+        peer.identifier.return_value = key
+        peer.name.return_value = "Work phone"
+        self.enterContext(patch("control_picker.paired_names", return_value=set()))
+        self.enterContext(patch.object(CB, "CBPeripheralManager"))
+        central = self.enterContext(patch.object(CB, "CBCentralManager"))
+        cm = central.alloc.return_value.initWithDelegate_queue_options_.return_value
+        cm.state.return_value = CB.CBManagerStateUnknown
+        return profile, peer
+
+    def control_menu(self, tab, peer):
+        from existing import CB
+        self.board.show(tab)
+        tab.existing.performClick_(None)
+        picker = tab.welcome.picker
+        picker.timer.invalidate()
+        picker.timer = None
+        cm = picker.link.manager
+        cm.state.return_value = CB.CBManagerStatePoweredOn
+        cm.retrieveConnectedPeripheralsWithServices_.return_value = [peer]
+        cm.retrievePeripheralsWithIdentifiers_.return_value = [peer]
+        picker.link.check(time.monotonic())
+        menu = picker.menu()
+        self.addCleanup(picker.reset)
+        return picker, menu
+
+    def test_ending_saved_session_frees_its_target_for_another_live_receiver(self):
+        first, other = self.first, self.add_second()
+        profile, peer = self.saved_target()
+        first.phone = profile
+        active = other.session
+        picker, menu = self.control_menu(other, peer)
+        blocked = menu.itemWithTitle_("Work phone · In use on A123")
+        self.assertIsNotNone(blocked)
+        self.assertFalse(blocked.isEnabled())
+        self.assertIsNone(menu.itemWithTitle_("Work phone"))
+        picker.reset()
+        first.session.worker.is_alive.return_value = False
+        first.tick_(None)
+        self.assertIsNone(first.tile.tab.toolTip())
+        self.assertEqual(first.tile.tab.title(), "Setup")
+        self.assertIs(other.session, active)
+        self.assertTrue(active.screen.usable())
+        picker, menu = self.control_menu(other, peer)
+        title = f"Desk · Work phone  (…{profile.subscriber[-6:]})"
+        self.assertTrue(menu.itemWithTitle_(title).isEnabled())
+        menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_(title))
+        picker.finish()
+        self.assertIs(other.pending_phone, profile)
+        self.assertIsNone(other.controls)
+        self.assertIs(other.session, active)
+        self.assertEqual(first.assigned_to(profile.subscriber), "B456")
+        self.board.show(first)
+        self.start(first, "C789", "green")
+        self.assertIsNone(first.device)
+        self.assertFalse(first.phone.slot)
+        self.assertTrue(first.allowed_peer("different"))
+        self.assertFalse(first.allowed_peer(profile.subscriber))
+        self.assertIsNone(first.controls)
+
+    def begin_reconnect(self, profile):
+        from existing import CB
+        first = self.first
+        first.session.worker.is_alive.return_value = False
+        first.tick_(None)
+        self.board.devices_(None)
+        session = Session()
+        session.worker, session.pin = MagicMock(), "0000"
+        with patch("preview.Session", return_value=session), patch.object(CB, "CBManager") as api:
+            api.authorization.return_value = CB.CBManagerAuthorizationNotDetermined
+            next(btn for btn in self.board.listing.rows if btn.title() == "Reconnect").performClick_(None)
+        self.assertIs(first.session, session)
+        self.assertIs(first.pending_phone, profile)
+        self.assertIsNone(first.controls)
+        cm = first.lookup.manager
+        cm.state.return_value = CB.CBManagerStatePoweredOn
+        return cm
+
+    def test_reconnect_looks_up_only_saved_id_and_requires_this_receivers_confirmation(self):
+        from existing import CB
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        first, other = self.first, self.add_second()
+        profile, peer = self.saved_target()
+        original = self.board.book.path.read_bytes()
+        cm = self.begin_reconnect(profile)
+        self.assertFalse(other.saved_choices())
+        cm.retrievePeripheralsWithIdentifiers_.return_value = [peer]
+        first.tick_(None)
+        self.assertIsNone(first.lookup)
+        self.assertIs(first.pending_phone, profile)
+        device = first.device
+        pm = device.manager
+        pm.state.return_value = CB.CBManagerStatePoweredOn
+        device.peripheralManagerDidUpdateState_(pm)
+        device.peripheralManager_didAddService_error_(pm, device.service, None)
+        cm.connectPeripheral_options_.assert_called_once_with(peer, None)
+        pm.startAdvertising_.assert_not_called()
+        device.link.centralManager_didConnectPeripheral_(cm, peer)
+        for kind in (KEYBOARD, TOUCH):
+            device.peripheralManager_central_didSubscribeToCharacteristic_(pm, peer, device.inputs[kind])
+        first.tick_(None)
+        self.assertTrue(device.ready())
+        self.assertIsNone(first.controls)
+        session = first.session
+        session.screen.video(picture("red"))
+        first.tick_(None)
+        self.assertIsNone(first.controls)
+        self.assertIsNot(first.phone, profile)
+        self.board.devices_(None)
+        self.assertEqual(sum(1 for phone, _ in self.board.listing.rows.values() if phone is profile), 1)
+        self.board.listing.done.performClick_(None)
+        with patch("preview.A.NSAlert") as alerts:
+            first.existing.performClick_(None)
+            sheet = alerts.new.return_value
+            self.assertIn(session.name, sheet.setInformativeText_.call_args.args[0])
+            self.assertIn(profile.label, sheet.setInformativeText_.call_args.args[0])
+            _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            answer(self.a.NSAlertFirstButtonReturn)
+        self.assertIs(first.phone, profile)
+        self.assertTrue(first.controls.valid())
+        self.assertIn(profile.label, first.tile.tab.title())
+        pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        first.action.performClick_(None)
+        self.assertIsNone(first.controls)
+        self.assertFalse(first.phone.subscriber)
+        self.assertIs(first.session, session)
+        self.assertTrue(session.screen.usable())
+        self.assertIn(profile.subscriber, other.saved_choices())
+        self.assertEqual(self.board.book.path.read_bytes(), original)
+        cm.cancelPeripheralConnection_.assert_called_once_with(peer)
+
+    def test_missing_saved_id_stays_view_only_even_when_the_name_matches(self):
+        from Foundation import NSUUID
+        profile, peer = self.saved_target()
+        cm = self.begin_reconnect(profile)
+        peer.identifier.return_value = NSUUID.UUID()
+        cm.retrievePeripheralsWithIdentifiers_.return_value = [peer]
+        cm.retrieveConnectedPeripheralsWithServices_.return_value = [peer]
+        self.first.tick_(None)
+        self.assertIsNone(self.first.device)
+        self.assertIsNone(self.first.pending_phone)
+        self.assertIn("unavailable", self.first.notice)
+        cm.connectPeripheral_options_.assert_not_called()
+        cm.scanForPeripheralsWithServices_options_.assert_not_called()
+        self.assertIn(profile.subscriber, self.first.saved_choices())
+
+    def test_reconnect_waits_for_permission_but_times_out_if_bluetooth_hangs_afterward(self):
+        from existing import CB
+        first = self.first
+        profile, _ = self.saved_target()
+        with patch.object(CB, "CBManager") as api:
+            api.authorization.return_value = CB.CBManagerAuthorizationNotDetermined
+            cm = self.begin_reconnect(profile)
+            cm.state.return_value = CB.CBManagerStateUnknown
+            first.lookup_until = time.monotonic() - 90
+            first.tick_(None)
+            self.assertIsNotNone(first.lookup)
+            self.assertEqual(first.status.stringValue(), "Allow Bluetooth on Mac")
+            self.assertEqual(first.action.title(), "Stop Waiting")
+            api.authorization.return_value = CB.CBManagerAuthorizationAllowedAlways
+            first.lookup.permission_check = 0
+            first.tick_(None)
+            self.assertIsNotNone(first.lookup)
+            first.lookup_until = time.monotonic() - 1
+            first.tick_(None)
+            self.assertIsNone(first.lookup)
+            self.assertIsNone(first.pending_phone)
+            cm.connectPeripheral_options_.assert_not_called()
+
+    def test_late_lookup_after_cancel_or_tab_reuse_does_not_attach(self):
+        from existing import CB
+        first = self.first
+        profile, peer = self.saved_target()
+        cm = self.begin_reconnect(profile)
+        cm.state.return_value = CB.CBManagerStateUnknown
+        link = first.lookup
+        self.assertEqual(first.action.title(), "Stop Waiting")
+        first.action.performClick_(None)
+        self.assertEqual(first.action.title(), "Pair for Control")
+        self.assertIsNone(first.pending_phone)
+        self.assertIsNone(first.lookup)
+        first.session.worker.is_alive.return_value = False
+        first.tick_(None)
+        self.start(first, "C789", "blue")
+        cm.state.return_value = CB.CBManagerStatePoweredOn
+        link.centralManagerDidUpdateState_(cm)
+        link.centralManager_didConnectPeripheral_(cm, peer)
+        first.tick_(None)
+        self.assertFalse(first.phone.subscriber)
+        self.assertIsNone(first.controls)
+        self.assertIsNone(first.device)
+        cm.connectPeripheral_options_.assert_not_called()

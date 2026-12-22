@@ -116,6 +116,7 @@ class Tile:
         self.tab.setAccessibilityRole_(A.NSAccessibilityRadioButtonRole)
         self.tab.setImagePosition_(A.NSImageLeft)
         self.tab.setImageHugsTitle_(True)
+        self.tab.cell().setLineBreakMode_(A.NSLineBreakByTruncatingTail)
         self.close = icon(self.header, board, "closeTab:", "xmark", "Close tab")
         self.close.setSymbolConfiguration_(
             A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(10, A.NSFontWeightMedium))
@@ -150,11 +151,14 @@ class Tile:
         code = session.name.split()[-1] if session else "Setup"
         self.tab.setTitle_(code)
         self.tab.setAccessibilityLabel_(f"Receiver {code}" if session else "Connection setup")
+        self.tab.setToolTip_(None)
         if pane.phone.label:
             self.tab.setToolTip_(pane.phone.title(code))
             self.tab.setAccessibilityLabel_(pane.phone.title(code))
-            if not session:
-                self.tab.setTitle_(pane.phone.label)
+            if pane.controls:
+                self.tab.setTitle_(f"{code} · {pane.phone.label}")
+                if self.tab.fittingSize().width > self.tab.bounds().size.width:
+                    self.tab.setTitle_(code)
         self.header.selected = selected
         self.header.setNeedsDisplay_(True)
         self.tab.setAccessibilityValue_(int(selected))
@@ -214,6 +218,7 @@ class Dashboard(F.NSObject):
     def attach(self, pane):
         pane.dashboard = self
         pane.welcome.picker.saved_choices = pane.saved_choices
+        pane.welcome.picker.assigned_to = pane.assigned_to
         pane.view.setClipsToBounds_(True)
         self.root.addSubview_(pane.view)
         pane.tile = Tile(self, pane)
@@ -254,8 +259,7 @@ class Dashboard(F.NSObject):
     @objc.python_method
     def blank_tab(self):
         for pane in self.panes:
-            if (pane.session is None and not pane.phone.slot and not pane.phone.previous
-                    and not pane.welcome.picker.selection):
+            if pane.session is None and not pane.welcome.picker.selection:
                 return pane
         return self.new_tab()
 
@@ -275,9 +279,6 @@ class Dashboard(F.NSObject):
         selected, grid, slots = saved
         for i, previous in enumerate(slots):
             pane = self.panes[0] if i == 0 else self.new_tab()
-            previous, _, slot = previous.partition(".")
-            if slot in self.book.saved and all(p.phone.slot != slot for p in self.panes):
-                pane.phone = self.book.saved[slot]
             if previous != "-":
                 # Reopen listeners only. The phone initiates a fresh AirPlay
                 # connection and the user chooses where control goes again.

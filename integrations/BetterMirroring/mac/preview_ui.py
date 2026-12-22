@@ -358,9 +358,11 @@ class SetupPage(SheetBackground):
                   "and the receiver in Screen Mirroring on that same phone. Only then click Enable Control.")
         self.text("Click to tap, drag to swipe or type in a text field.")
         self.y += 14
-        self.text("More phones", True)
-        self.text("Click Save Phone to reconnect from Devices. Use + for another tab. Pair one phone at a time. "
-                  "The grid shows all tabs. The power button (Stop Session) ends one session.")
+        self.text("Save and reconnect", True)
+        self.text("Click Save Phone. Next time, Devices → Reconnect starts a receiver and requests saved "
+                  "Bluetooth control. Select the new receiver on your iPhone and check the phone again.")
+        self.text("Use + for another tab. Pair one phone at a time. The grid shows all tabs. Stop Control "
+                  "frees the target. The power button (Stop Session) resets the tab for any iPhone.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))
 
 

@@ -17,6 +17,7 @@ class ControlPicker(F.NSObject):
     sheet = None
     saved_key = ""
     saved_choices = None
+    assigned_to = None
     listen = None
 
     @objc.python_method
@@ -92,6 +93,10 @@ class ControlPicker(F.NSObject):
         link = self.link
         now = time.monotonic()
         link.check(now)
+        if not link.scanning and link.waiting_for_permission(now):
+            self.hint.setStringValue_("Allow Bluetooth access on your Mac.")
+            self.timeout = now + 10
+            return
         if not link.failure and (link.scanning or link.manager.state() == CB.CBManagerStateUnknown):
             if now < self.timeout:
                 if not link.scanning and now > self.timeout - 9:
@@ -218,6 +223,10 @@ class ControlPicker(F.NSObject):
         elif not offered:
             item("No nearby match. Keep iPhone unlocked." if link.nearby else "No connected devices found")
         for name, peer in visible:
+            owner = self.assigned_to and self.assigned_to(str(peer.identifier()))
+            if owner:
+                item(f"{name} · In use on {owner}")
+                continue
             if counts[name.casefold()] != 1:
                 item(f"{name} (duplicate name)")
                 continue

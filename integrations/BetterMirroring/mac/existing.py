@@ -42,6 +42,16 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
     note = "Publishing keyboard and touch…"
 
     @objc.python_method
+    def waiting_for_permission(self, now):
+        if self.failure or not self.manager or self.manager.state() != CB.CBManagerStateUnknown:
+            return False
+        # The video timer ticks at 60 Hz. Avoid polling system privacy services at that rate.
+        if now >= self.permission_check:
+            self.permission_check = now + 1
+            self.permission_pending = CB.CBManager.authorization() == CB.CBManagerAuthorizationNotDetermined
+        return self.permission_pending
+
+    @objc.python_method
     def start(self):
         self.target = None
         self.attached = False
@@ -50,6 +60,8 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         self.seen = {}
         self.allowed = set()
         self.note = "Checking active Bluetooth connections…"
+        self.permission_check = 0
+        self.permission_pending = False
         self.check_at = self.deadline = 0
         self.manager = CB.CBCentralManager.alloc().initWithDelegate_queue_options_(
             self, None, {CB.CBCentralManagerOptionShowPowerAlertKey: False})

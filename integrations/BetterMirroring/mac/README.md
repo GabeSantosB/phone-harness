@@ -53,8 +53,10 @@ Paste uses the iPhone's clipboard.
 ## Save and reconnect
 
 Click **Save Phone** under the picture and give it a label. Next time,
-open **Devices → Reconnect**. Select the new receiver in **Screen Mirroring**
-on the iPhone. For control, choose its Bluetooth target and verify it again.
+**Devices → Reconnect** starts a receiver and requests the saved Bluetooth
+connection if you set up control. On that iPhone, select the new receiver in
+**Screen Mirroring**, then use **Check Control…** to verify it again.
+If the saved target is unavailable, you can still watch the screen.
 
 **Devices** shows past configuration under **Setup** and current status under
 **Now**. Saved labels, setup history and confirmed Bluetooth identifiers stay
@@ -73,9 +75,10 @@ the intended phone. Each needs its own Bluetooth connection and confirmation.
 
 ## Stop or restart a session
 
-**Stop Control** leaves video running. The **power button** ends that tab's
-session. Click **Connect** to start again and choose the new receiver on the
-iPhone. Closing the window ends all sessions.
+**Stop Control** frees the Bluetooth target and leaves video running. If
+the target says **In use**, stop control in the indicated tab first.
+The **power button** ends the session. You can reuse that tab for any
+iPhone. Saved phones stay in **Devices**. Closing the window ends all sessions.
 
 ## Appearance and audio
 
@@ -98,7 +101,8 @@ open "$HOME/Applications/BetterMirroring.app"
 Run `./integrations/BetterMirroring/mac/build.sh --watch` to rebuild on changes,
 or use `--reload` for a single update. After signing and self-testing, the
 build reopens the same app and restores the tabs. Active streams end. On
-each iPhone, select its tab's new receiver, then verify control again.
+each iPhone, select its tab's new receiver. Choose the Bluetooth target
+again and verify it. A reload never restores a control assignment.
 
 ## Verification
 

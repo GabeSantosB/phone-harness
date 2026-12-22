@@ -17,8 +17,8 @@ from dev_watch import changes
 class ReloadTests(unittest.TestCase):
     def test_only_explicit_reload_gets_layout_and_never_pins_or_targets(self):
         session = SimpleNamespace(name="BetterMirroring A123", pin="1234", stopping=False)
-        first = SimpleNamespace(session=session, device="test phone")
-        setup = SimpleNamespace(session=None)
+        first = SimpleNamespace(session=session, device="test phone", phone=SimpleNamespace(slot="aa88bb99cc11"))
+        setup = SimpleNamespace(session=None, phone=SimpleNamespace(slot="bb99cc11dd22"))
         board = SimpleNamespace(panes=[first, setup], current=setup, in_grid=False)
         with tempfile.TemporaryDirectory() as folder, patch("reload_state.tempfile.gettempdir", return_value=folder):
             path = reload_state.request_path(os.getpid())
@@ -31,6 +31,8 @@ class ReloadTests(unittest.TestCase):
                 self.assertFalse(reload_state.requested())
                 self.assertEqual(path.read_text(), "1:t:A123,-")
                 self.assertEqual(reload_state.parse_layout(path.read_text()), (1, False, ["A123", "-"]))
+                self.assertEqual(reload_state.parse_layout("1:t:A123.aa88bb99cc11,-.bb99cc11dd22"),
+                                 (1, False, ["A123", "-"]))
             self.assertFalse(path.exists())
             path.symlink_to(Path(folder) / "missing")
             self.assertFalse(reload_state.requested())

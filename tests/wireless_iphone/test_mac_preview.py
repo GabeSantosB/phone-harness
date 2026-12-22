@@ -262,7 +262,7 @@ class MacTests(unittest.TestCase):
         app.layout()
         root = app.window.contentView()
         button = app.welcome.start
-        for item in (button, app.stop_button, app.action, app.home, app.existing):
+        for item in (button, app.action, app.home, app.existing):
             shape = button_shape(item.bounds())
             w, h = item.bounds().size
             self.assertTrue(shape.containsPoint_((w / 2, h / 2)))
@@ -276,6 +276,58 @@ class MacTests(unittest.TestCase):
                 self.assertEqual(app.welcome.detail.stringValue(), error or "")
                 self.assertEqual(button.title(), "Connect" if ended else "Start Session")
                 self.assert_button_clickable(root, button)
+
+    def test_connection_choices_follow_the_picture_without_covering_it(self):
+        import preview
+
+        a = preview.A
+        a.NSApplication.sharedApplication()
+        app = preview.Preview.new()
+        app.make_window()
+        root = app.window.contentView()
+        power = app.stop_button
+        self.assertEqual(power.title(), "")
+        self.assertEqual(power.imagePosition(), a.NSImageOnly)
+        self.assertIsNotNone(power.image())
+        self.assertEqual(power.accessibilityLabel(), "Stop Session")
+        self.assertEqual(power.toolTip(), "Stop Session")
+        self.assertTrue(power.isHidden())
+        app.session = s = Session()
+        s.name, s.pin, s.worker = "BetterMirroring DEMO", "0000", MagicMock()
+        self.addCleanup(app.idle)
+        app.tick_(None)
+        for live in (False, True, False):
+            if live:
+                s.screen.video(next(encode([Image.new("RGB", (240, 360), "red")])))
+            else:
+                s.screen.frame = None
+            app.tick_(None)
+            for size in (app.window.contentMinSize(), (414, 842)):
+                app.window.setContentSize_(size)
+                app.layout()
+                with self.subTest(live=live, size=size):
+                    self.assert_button_clickable(root, power)
+                    self.assertFalse(a.NSIntersectsRect(power.frame(), app.settings_button.frame()))
+                    for choice in (app.existing, app.action):
+                        self.assert_button_clickable(root, choice)
+                        self.assertEqual(choice.isDescendantOf_(app.welcome.fields), not live)
+                        if live:
+                            frame = choice.convertRect_toView_(choice.bounds(), root)
+                            self.assertFalse(a.NSIntersectsRect(frame, app.canvas.frame()))
+                    if not live:
+                        self.assertTrue(a.NSContainsRect(app.welcome.bounds(), app.welcome.card.frame()))
+                        self.assertGreater(a.NSMinY(app.existing.frame()), a.NSMaxY(app.action.frame()))
+        with patch("preview.Peripheral") as peripheral:
+            device = peripheral.new.return_value
+            device.error, device.link, device.status = None, None, "Waiting"
+            device.ready.return_value = False
+            app.existing.performClick_(None)
+            device.start.assert_called_once_with(existing=True)
+            app.action.performClick_(None)  # Cancel the pending request.
+            device.stop.assert_called_once()
+            app.action.performClick_(None)
+            device.start.assert_called_with()
+            app.disconnect()
 
     def test_manual_start_stop_and_restart_without_a_radio(self):
         import preview

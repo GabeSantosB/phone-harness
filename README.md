@@ -91,7 +91,7 @@ uses AirPlay for viewing and Bluetooth for optional control. Choose the
 
 5. Keep the iPhone unlocked and upright. Verify the same phone is connected over AirPlay and Bluetooth, then click **Enable Control**. Click to tap, drag to swipe, or type in a text field.
 
-**Stop Session** turns off the receiver and control. The Mac window stays open without a countdown.
+The power icon (**Stop Session**) turns off the receiver and control. The Mac window stays open without a countdown.
 Click **Connect** for a new receiver. Click the gear in the lower right or press ⌘, to open **Settings**.
 **Setup** has the illustrated guide. **Preferences** has System, Light and Dark appearances and
 [audio options](integrations/BetterMirroring/mac/README.md#appearance-and-audio).

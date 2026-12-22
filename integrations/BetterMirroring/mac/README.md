@@ -16,12 +16,13 @@ iPhone](#set-up-your-iphone). To build from a repository checkout, install
 
 ```sh
 ./integrations/BetterMirroring/mac/build.sh
-open "dist/BetterMirroring.app"
+open "$HOME/Applications/BetterMirroring.app"
 ```
 
-The first build downloads dependencies and produces a standalone, ad hoc
-signed app for this Mac. Drag **BetterMirroring.app** to Applications to open
-it later without a terminal. The app opens idle. Click the gear in the lower
+The build downloads dependencies, signs the app locally and runs a self-test.
+Each update replaces the same copy in `~/Applications`. If BetterMirroring is
+running, the installer waits for you to quit so you can finish your session.
+The app opens idle. Click the gear in the lower
 right or press ⌘, to open **Settings**. The **Setup** tab has the illustrated
 guide, available before and during a session.
 
@@ -69,8 +70,8 @@ recording, cloud session or agent control endpoint.
 
 ### 3. Connect Bluetooth for control
 
-Allow Bluetooth access on your Mac. You can do this before or after starting
-Screen Mirroring.
+Allow Bluetooth access on your Mac. The Bluetooth choices appear below the
+AirPlay code and move below the live picture when mirroring starts.
 
 - **Same Apple Account or saved pairing** — click **Use Existing Connection**.
   If needed, open **Connection options → Find Saved Device** and choose your
@@ -108,7 +109,7 @@ such as Command–Q, Command–W and Command–Tab stay on the Mac.
 ## Stop or restart a session
 
 - **Stop Control** releases Bluetooth input while leaving video running.
-- **Stop Session** ends video and control, clears the picture and code,
+- The **power icon** (Stop Session) beside the gear ends video and control, clears the picture and code,
   and withdraws the AirPlay receiver. Stopping Screen Mirroring on the phone
   also ends the session. The window stays open and the footer shows **Preview ended**.
 - **Connect** creates a fresh receiver name and code in the same window.

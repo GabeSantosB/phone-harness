@@ -157,20 +157,25 @@ class Preview(F.NSObject):
         self.status = label(view, 12, A.NSFontWeightMedium, MUTED)
         self.status.setAlignment_(A.NSTextAlignmentLeft)
         self.status.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
-        self.hint = label(view, 12, color=MUTED)
-        self.hint.setAlignment_(A.NSTextAlignmentLeft)
-        self.action = session_button(view, "Pair for Control", self, "act:")
-        self.home = session_button(view, "Home", self, "home:")
+        self.actions = A.NSView.new()
+        self.hint = label(self.actions, 12, color=MUTED)
+        self.action = session_button(self.actions, "Pair for Control", self, "act:")
+        self.home = session_button(self.actions, "Home", self, "home:")
         self.mac_name = F.NSHost.currentHost().localizedName() or "this Mac"
-        self.missing = button(view, "Pairing stalled or Mac missing?   ›", self, "missing:")
+        self.missing = button(self.actions, "Pairing stalled or Mac missing?   ›", self, "missing:")
         self.missing.setBordered_(False)
         self.missing.setContentTintColor_(A.NSColor.systemBlueColor())
-        self.existing = session_button(view, "Use Existing Connection", self, "existing:")
+        self.existing = session_button(self.actions, "Use Existing Connection", self, "existing:", primary=True)
         self.existing.setToolTip_("Connect without advertising a new keyboard")
-        self.stop_button = session_button(view, "Stop Session", self, "stopSession:")
+        self.existing.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("link", None))
+        for item in (self.existing, self.action):
+            item.setImagePosition_(A.NSImageLeft)
+            item.setImageHugsTitle_(True)
+        self.stop_button = button(view, "", self, "stopSession:")
         self.settings_button = button(view, "", self, "settings:")
         self.details_button = button(view, "", self, "details:")
-        for item, symbol, text in ((self.settings_button, "gearshape", "Settings"),
+        for item, symbol, text in ((self.stop_button, "power", "Stop Session"),
+                                   (self.settings_button, "gearshape", "Settings"),
                                    (self.details_button, "info.circle", "Connection details")):
             item.setBordered_(False)
             item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
@@ -178,6 +183,9 @@ class Preview(F.NSObject):
             item.setContentTintColor_(INK)
             item.setAccessibilityLabel_(text)
             item.setToolTip_(text)
+        self.stop_button.setContentTintColor_(A.NSColor.systemRedColor())
+        self.stop_button.setSymbolConfiguration_(
+            A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(16, A.NSFontWeightMedium))
         self.session = self.timer = self.setup = None
         self.device = self.controls = None
         self.stalled = False
@@ -193,26 +201,42 @@ class Preview(F.NSObject):
     @objc.python_method
     def layout(self):
         w, h = self.window.contentView().bounds().size
-        footer = 88 if self.session else 50
+        live = not self.canvas.isHidden()
+        footer = 88 if live else 50
         body = ((0, footer), (w, h - footer))
         self.canvas.setFrame_(body)
         self.welcome.setFrame_(body)
-        self.welcome.card.setFrameOrigin_((round((w - 360) / 2), round((h - footer - 300) / 2)))
+        self.welcome.layout_card()
         self.divider.setFrame_(((0, footer - 1), (w, 2)))
         y = footer - 40
         gear_x = w - 44
-        stop_x = gear_x - 10 - 105
+        stop_x = gear_x - 46
         self.settings_button.setFrame_(((gear_x, y), (32, 32)))
-        self.stop_button.setFrame_(((stop_x, y), (105, 31)))
+        self.stop_button.setFrame_(((stop_x, y), (32, 32)))
         status_end = stop_x - 36 if self.session else gear_x - 8
         self.status.setFrame_(((16, y + 7), (status_end - 16, 18)))
         info_x = min(18 + self.status.intrinsicContentSize().width, status_end + 2)
         self.details_button.setFrame_(((info_x, y + 1), (26, 30)))
-        self.action.setFrame_(((w - 153, 10), (137, 32)))
-        self.home.setFrame_(((16, 10), (82, 32)))
-        self.hint.setFrame_(((16, 6), (w - 174, 35)))
-        self.missing.setFrame_(((10, 8), (w - 164, 32)))
-        self.existing.setFrame_(((16, 10), (w - 178, 32)))
+        # Move the same controls below the video when it replaces the receiver card.
+        parent = self.window.contentView() if live else self.welcome.fields
+        if self.actions.superview() != parent:
+            parent.addSubview_(self.actions)
+        width = parent.bounds().size.width - 32
+        self.actions.setFrame_(((16, 10 if live else 16), (width, 32 if live else 84)))
+        if live:
+            first = ((0, 0), (width - 146, 32))
+            second = ((width - 137, 0), (137, 32))
+        else:
+            first = ((0, 46), (width, 38))
+            second = ((0, 0), (width, 38))
+        self.hint.setAlignment_(A.NSTextAlignmentLeft if live else A.NSTextAlignmentCenter)
+        self.home.setFrame_(((0, 0), (82, 32)))
+        for item in (self.existing, self.hint, self.missing):
+            item.setFrame_(first)
+        self.action.setFrame_(second)
+        font = A.NSFont.systemFontOfSize_weight_(13 if live else 14, A.NSFontWeightMedium)
+        self.action.setFont_(font)
+        self.existing.setFont_(font)
 
     @objc.python_method
     def idle(self, error=None):
@@ -500,6 +524,8 @@ class Preview(F.NSObject):
         if session.stopping:
             status = "Stopping…"
         self.action.setTitle_(title)
+        self.action.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
+            "plus.circle", None) if not self.device else None)
         self.status.setStringValue_(status)
         self.hint.setStringValue_(self.notice or hint)
         offer = (not session.stopping and not self.notice and

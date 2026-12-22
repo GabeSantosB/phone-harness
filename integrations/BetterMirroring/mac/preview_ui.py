@@ -208,14 +208,36 @@ class Welcome(Paper):
         self.start.setImagePosition_(A.NSImageRight)
         self.detail = label(self.card, 14, color=MUTED)
         self.detail.setFrame_(((2, 0), (356, 41)))
-        self.fields = ReceiverCard.alloc().initWithFrame_(((22, 0), (316, 96)))
+        self.fields = ReceiverCard.alloc().initWithFrame_(((22, 0), (316, 236)))
         self.card.addSubview_(self.fields)
-        rule = A.NSBox.alloc().initWithFrame_(((16, 47), (284, 2)))
-        rule.setBoxType_(A.NSBoxSeparator)
-        self.fields.addSubview_(rule)
-        self.destination = self.row("Receiver", 62)
-        self.code = self.row("AirPlay code", 14)
+        for y in (187, 139):
+            rule = A.NSBox.alloc().initWithFrame_(((16, y), (284, 2)))
+            rule.setBoxType_(A.NSBoxSeparator)
+            self.fields.addSubview_(rule)
+        self.destination = self.row("Receiver", 202)
+        self.code = self.row("AirPlay code", 154)
         self.code.setFont_(A.NSFont.monospacedSystemFontOfSize_weight_(17, A.NSFontWeightSemibold))
+        heading = label(self.fields, 13, A.NSFontWeightSemibold)
+        heading.setStringValue_("Bluetooth control")
+        heading.setAlignment_(A.NSTextAlignmentLeft)
+        heading.setFrame_(((17, 107), (176, 20)))
+        optional = label(self.fields, 12, color=MUTED)
+        optional.setStringValue_("Optional")
+        optional.setAlignment_(A.NSTextAlignmentRight)
+        optional.setFrame_(((200, 107), (99, 20)))
+
+    @objc.python_method
+    def layout_card(self):
+        w, h = self.bounds().size
+        # Keep the receiver, code and both Bluetooth actions together, even at 382 × 480.
+        waiting = not self.fields.isHidden()
+        offset = self.fields.frame().size.height - 96 if waiting else 0
+        mark_size = min(112, h - 188 - offset - 32) if waiting else 112
+        height = 188 + offset + mark_size
+        self.card.setFrame_(((round((w - 360) / 2), round((h - height) / 2)), (360, height)))
+        self.mark.setFrame_(((round((360 - mark_size) / 2), 188 + offset), (mark_size, mark_size)))
+        self.heading.setFrameOrigin_((0, 138 + offset))
+        self.byline.setFrameOrigin_((0, 116 + offset))
 
     @objc.python_method
     def row(self, title, y):
@@ -318,8 +340,8 @@ class SetupPage(SheetBackground):
         self.text("5. Enable control", True)
         self.text("Hold your iPhone upright. Check that video and Bluetooth use the same phone, then "
                   "click Enable Control. Click to tap, drag to swipe or type in a text field.")
-        self.text("Stop Control keeps video running. Stop Session ends both connections and leaves "
-                  "BetterMirroring open.")
+        self.text("Stop Control keeps video running. Click the power icon (Stop Session) next to Settings "
+                  "to end both connections and leave BetterMirroring open.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))
 
 

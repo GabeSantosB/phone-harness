@@ -20,11 +20,12 @@ Open **BetterMirroring** from Applications. To build and open it from source, ru
 
 ```sh
 ./integrations/BetterMirroring/mac/build.sh
-open "dist/BetterMirroring.app"
+open "$HOME/Applications/BetterMirroring.app"
 ```
 
-Click **Start Session** and allow Local Network access if prompted. After a
-session ends, click **Connect** for a new name and code. The gear opens
+The build updates the same app in `~/Applications`. Click **Start Session**
+and allow Local Network access if prompted. The power icon ends a session.
+Click **Connect** for a new name and code. The gear opens
 **Settings** with appearance, audio and an illustrated setup guide.
 
 ### Windows

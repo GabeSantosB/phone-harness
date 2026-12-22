@@ -46,7 +46,8 @@ jobs:
           python -m unittest discover -s wireless_iphone -t tests -v
 
   macos-bettermirroring:
-    runs-on: macos-latest
+    # Use Intel for PRs to avoid the arm64 runner backlog. Test Apple Silicon on main.
+    runs-on: &macos-runner ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, *macos-runner]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

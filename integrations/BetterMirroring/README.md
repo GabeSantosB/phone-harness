@@ -6,7 +6,8 @@ to click, swipe and type. You don't need Developer Mode or an app on the phone.
 ## macOS
 
 Open **BetterMirroring** in Applications or [build it locally](mac/README.md#open-bettermirroring).
-Choose **+ → Cloud Phone** for an assigned cloud iPhone or saved Android.
+Click **+** to set up a new local iPhone, open a saved one, or choose a cloud
+iPhone or Android. Android offers **Saved** and **Temporary** when available.
 [Cloud setup](mac/README.md#cloud-phones) uses the CLI login. Closing a cloud tab
 leaves the session running. Use the power button to end it.
 

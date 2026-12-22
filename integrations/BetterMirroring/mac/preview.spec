@@ -5,7 +5,7 @@ from PyInstaller.utils.hooks import collect_submodules
 root = Path(SPECPATH)
 name = "BetterMirroring"
 a = Analysis([str(root / "preview.py")], pathex=[str(root.parent / "shared"), str(root.parents[2] / "src")],
-             datas=[(str(root / "artwork"), "artwork")],
+             datas=[(str(root / "artwork"), "artwork"), (str(root / "cloud_viewer.js"), ".")],
              hiddenimports=collect_submodules("zeroconf"), excludes=["tkinter"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=name, console=False)

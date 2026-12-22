@@ -33,17 +33,60 @@ class CloudTests(unittest.TestCase):
         self.token = self.enterContext(patch.object(api, "account_token", return_value="private"))
         self.identity = self.enterContext(patch.object(api, "account", return_value=(self.me, "private")))
         self.http = self.enterContext(patch.object(api.cloud, "_api"))
-        self.enterContext(patch.object(api, "duration", return_value=15))
+        self.duration = self.enterContext(patch.object(api, "duration", return_value=15))
 
-    def test_only_assigned_and_saved_phones(self):
-        self.assertEqual([p.id for p in api.catalog()[1]], ["studio", "saved"])
+    def test_only_catalog_choices_including_empty_saved_profile(self):
+        self.http.return_value = []
+        ios, saved, temporary = api.catalog()[1]
+        self.assertEqual([p.id for p in (ios, saved, temporary)], ["studio", "saved", ""])
+        self.assertEqual((saved.label, temporary.label), ("Android", "Android"))
+        self.assertEqual((saved.detail, temporary.detail), ("Saved", "Temporary"))
+        self.assertNotEqual(saved.key, temporary.key)
         self.me["available"][1]["state"] = "empty"
         self.me["available"][2].update(state="resetting", session=None)
         rows = api.catalog()[1]
-        self.assertEqual(len(rows), 1)
         self.assertFalse(rows[0].available)
+        self.assertTrue(rows[1].available)
         self.me["available"] = []
         self.assertFalse(api.catalog()[1])
+
+    def test_temporary_start_has_no_profile_and_cannot_control_or_end_saved_session(self):
+        self.http.side_effect = [[], [], {"id": "abc"}]
+        link = api.Connection(api.catalog()[1][-1])
+        link.open(15)
+        self.assertEqual(self.http.call_args.args, ("POST", "/sessions", {
+            "platform": "android", "kind": "emulator", "timeout_seconds": 900}))
+        self.assertEqual(link.sid, "abc")
+        for session in [info(), info(platform="android", kind="emulator", device_id=None, profile="saved"),
+                        info(platform="android", kind="emulator", device_id=None, profile=None, profile_id="other"),
+                        info(platform="android", kind="emulator", device_id=None)]:
+            self.http.side_effect = [session, session]
+            with self.assertRaises(api.Problem):
+                link.check(True)
+            with self.assertRaises(api.Problem):
+                link.end()
+            self.assertEqual(self.http.call_args.args, ("GET", "/sessions/abc"))
+
+    def test_temporary_sessions_reopen_by_id_and_do_not_duplicate_on_stale_start(self):
+        running = info(platform="android", kind="emulator", device_id=None, profile=None)
+        self.http.return_value = []
+        fresh = api.catalog()[1][-1]
+        self.http.return_value = [info(), dict(running, profile="saved"), running, dict(running, id="second")]
+        ios, saved, first, second = api.catalog()[1]
+        self.assertEqual((first.sid, second.sid), ("abc", "second"))
+        with self.assertRaises(api.Problem):
+            api.Connection(fresh).open(15)
+        link = api.Connection(first)
+        link.open(None)
+        self.assertTrue(all(c.args == ("GET", "/sessions") for c in self.http.call_args_list))
+        self.http.return_value = running
+        self.assertEqual(link.check(False), running["expires_at"])
+
+    def test_session_lookup_failure_disables_temporary_start_only(self):
+        self.http.side_effect = TimeoutError()
+        ios, saved, temporary = api.catalog()[1]
+        self.assertTrue(ios.available and saved.available)
+        self.assertFalse(temporary.available)
 
     def test_explicit_start_by_device_or_profile_id_never_attaches_cli(self):
         self.identity.return_value = (account(), "private")
@@ -88,6 +131,59 @@ class CloudTests(unittest.TestCase):
                                  dict(url=url, expires_at=time.time()+100)]
         self.assertEqual(link.check(True).url, url)
 
+    def test_phone_buttons_only_post_named_offers_to_this_session(self):
+        self.link.open(None)
+        self.http.return_value = {"ops": ["nav.home", "input.keys", "device.rotate", "raw", "nav.home"]}
+        buttons = self.link.buttons(time.time() + 50)
+        self.assertEqual(buttons.offered, {"nav.home", "device.rotate"})
+        self.assertNotIn("private", repr(buttons))
+        self.http.assert_called_once_with("GET", "/sessions/abc/ops", token="private", timeout=10)
+        for op in ("nav.back", "input.keys", "device.lock", "raw", "device.rotate"):
+            with self.assertRaises(api.Problem):
+                buttons.press(op)
+        self.http.assert_called_once()
+        self.http.return_value = {"result": None}
+        buttons.press("nav.home")
+        self.assertEqual(self.http.call_args.args, ("POST", "/sessions/abc/op", {"op": "nav.home", "kw": {}}))
+        buttons.press("device.rotate", "landscape_left")
+        self.assertEqual(self.http.call_args.args[2]["kw"], {"to": "landscape_left"})
+        self.assertGreater(self.http.call_args.kwargs["timeout"], 200)
+        self.http.reset_mock()
+        self.http.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            buttons.press("nav.home")
+        self.http.assert_called_once()
+
+    def test_controls_fail_closed_on_malformed_catalog_account_change_and_expiry(self):
+        self.link.open(None)
+        for bad in ({}, {"ops": "nav.home"}, {"ops": ["nav.home", None]}):
+            self.http.return_value = bad
+            with self.assertRaises(api.Problem):
+                self.link.buttons(time.time() + 50)
+        self.http.return_value = {"ops": ["nav.home"]}
+        buttons = self.link.buttons(time.time() + 50)
+        self.http.reset_mock()
+        with self.assertRaises(api.Problem):
+            replace(buttons, expires=time.time()-5).press("nav.home")
+        self.token.return_value = "changed"
+        self.identity.return_value = (dict(self.me, uid="another"), "changed")
+        with self.assertRaises(api.Problem):
+            buttons.press("nav.home")
+        self.http.assert_not_called()
+
+    def test_screenshot_only_accepts_api_png(self):
+        import base64
+        self.link.open(None)
+        self.http.return_value = {"ops": ["screen.capture"]}
+        buttons = self.link.buttons(time.time()+60)
+        for result in [None, {"png_b64": "bad!"}, {"png_b64": "YWJj"}]:
+            self.http.return_value = {"result": result}
+            with self.assertRaises(api.Problem):
+                buttons.press("screen.capture")
+        png = b"\x89PNG\r\n\x1a\nexample"
+        self.http.return_value = {"result": {"png_b64": base64.b64encode(png).decode()}}
+        self.assertEqual(buttons.press("screen.capture"), png)
+
     def test_no_input_or_end_on_mismatch(self):
         self.http.return_value = info(device_id="different")
         for operation in (self.link.end, lambda: self.link.check(True)):
@@ -118,10 +214,24 @@ class CloudTests(unittest.TestCase):
 
     def test_preparing_and_reconnecting_never_issue_a_viewer(self):
         self.http.side_effect = [info(state="provisioning"), info(reconnecting=True), info(close_requested=1)]
-        self.assertIsNone(self.link.check(True))
-        self.assertIsNone(self.link.check(True))
+        self.assertEqual(self.link.check(True).text, "Starting…")
+        self.assertEqual(self.link.check(True).text, "Reconnecting…")
         with self.assertRaises(api.Ended):
             self.link.check(True)
+        self.assertTrue(all(c.args == ("GET", "/sessions/abc") for c in self.http.call_args_list))
+
+    def test_startup_estimates_use_progress_only_and_never_hold_at_zero(self):
+        for progress, expected in [
+                ({"phase": "queued", "queue_position": 2, "eta_seconds": 74}, "#2 in queue · About 1m 14s left"),
+                ({"phase": "queued", "queue_position": 1}, "#1 in queue · 13s elapsed"),
+                ({"phase": "booting", "eta_seconds": 31}, "Starting… · About 31s left"),
+                ({"eta_seconds": 0}, "Still starting… · 13s elapsed"),
+                ({"still_starting": True, "eta_seconds": 12}, "Still starting… · 13s elapsed"),
+                ({"eta_seconds": True}, "Starting… · 13s elapsed"),
+                ({"eta_seconds": -7}, "Starting… · 13s elapsed"),
+                (None, "Starting… · 13s elapsed")]:
+            self.http.return_value = info(state="provisioning", progress=progress, age_s=13)
+            self.assertEqual(self.link.check(True).text, expected)
         self.assertTrue(all(c.args == ("GET", "/sessions/abc") for c in self.http.call_args_list))
 
     def test_session_deadline_is_distinct_from_expiring_viewer(self):
@@ -132,6 +242,55 @@ class CloudTests(unittest.TestCase):
         self.http.return_value = info(expires_at=None)
         with self.assertRaisesRegex(api.Problem, "Missing session"):
             self.link.check(True)
+
+    def test_cli_default_is_independent_of_the_cli_start_cap(self):
+        with patch.object(api.cloud.config, "get", return_value=120) as config:
+            self.assertEqual(api.cli_minutes(), 120)
+            config.assert_called_once_with("cloud.minutes")
+        for value in [None, True, -5, 0, 2.5, "1e3", "0", "9" * 5000]:
+            self.assertIsNone(api.parse_minutes(value))
+        self.assertEqual(api.parse_minutes(" 90 "), 90)
+
+    def test_confirmed_long_request_and_api_deadline_for_all_phone_types(self):
+        me = account()
+        self.identity.return_value = (me, "private")
+        self.duration.return_value = 90
+        for phone in api.phones(me):
+            with self.subTest(phone=phone.detail):
+                self.http.reset_mock()
+                link = api.Connection(phone)
+                ready = info(platform=phone.platform, kind="device" if phone.platform == "ios" else "emulator",
+                             device_id=phone.id if phone.platform == "ios" else None,
+                             profile=phone.id if phone.platform == "android" and not phone.temporary else None)
+                self.http.side_effect = ([[]] if phone.temporary else []) + [{"id": "abc"}, ready]
+                link.open(90)
+                self.assertEqual(self.http.call_args.args[:2], ("POST", "/sessions"))
+                self.assertEqual(self.http.call_args.args[2]["timeout_seconds"], 5400)
+                self.assertEqual(link.check(False), ready["expires_at"])
+
+    def test_server_decline_does_not_retry_or_shorten(self):
+        self.identity.return_value = (account(), "private")
+        self.duration.return_value = 120
+        for status, error, guidance in [
+            (400, "bad request", "Check the phone"),
+            (400, "This provider does not support the requested session timeout", "Choose fewer minutes"),
+            (422, "invalid duration", "Choose fewer minutes"),
+        ]:
+            with self.subTest(error=error):
+                self.http.reset_mock()
+                self.http.side_effect = api.cloud.CloudError(status, {"error": error})
+                link = api.Connection(api.phones(account())[0])
+                with self.assertRaisesRegex(api.Problem, guidance + ".*Settings → Cloud"):
+                    link.open(120)
+                self.http.assert_called_once()
+                self.assertEqual(self.http.call_args.args[2]["timeout_seconds"], 7200)
+                self.assertIsNone(link.sid)
+
+    def test_open_running_session_ignores_new_default(self):
+        self.duration.side_effect = AssertionError("must not change an existing session")
+        self.link.open(None)
+        self.http.assert_not_called()
+        self.assertEqual(self.link.sid, "abc")
 
     def test_confirmed_duration_cannot_change_before_start(self):
         self.identity.return_value = (account(), "private")
@@ -193,7 +352,7 @@ class CloudWindowTests(unittest.TestCase):
         self.catalog = self.enterContext(patch.object(api, "catalog", return_value=(
             self.me["email"], api.phones(self.me), 15)))
         self.enterContext(patch.object(api, "account_token", return_value="private"))
-        self.check = self.enterContext(patch.object(api.Connection, "check", return_value=None))
+        self.check = self.enterContext(patch.object(api.Connection, "check", return_value=api.Loading("Starting…")))
         self.http = self.enterContext(patch.object(api.cloud, "_api"))
         self.enterContext(patch.object(api, "account", return_value=(self.me, "private")))
 
@@ -207,12 +366,13 @@ class CloudWindowTests(unittest.TestCase):
     def test_plus_mixed_tabs_and_disconnect_keeps_session(self):
         b = self.board
         self.assertFalse(b.plus.isHidden())
-        self.assertEqual([i.title() for i in b.add_menu.itemArray()], ["Local iPhone", "Cloud Phone…"])
-        b.add_menu.performActionForItemAtIndex_(1)
-        self.pump(lambda: bool(b.clouds.rows))
+        b.plus.performClick_(None)
+        self.assertFalse(b.chooser.isHidden())
+        self.assertEqual(b.panes, [self.first])
+        self.pump(lambda: bool(b.chooser.rows))
         self.assertTrue(self.first.view.isHidden())
-        self.assertEqual(len(b.clouds.rows), 3)
-        button = next(btn for btn in b.clouds.rows if btn.title() == "Open")
+        self.assertEqual(len(b.chooser.rows), 4)
+        button = next(btn for btn in b.chooser.rows if btn.title() == "Open")
         button.performClick_(None)
         pane = b.current
         self.assertIsNone(pane.device)
@@ -224,8 +384,31 @@ class CloudWindowTests(unittest.TestCase):
         self.assertTrue(b.in_grid)
         pane.tile.open.performClick_(None)
         self.assertIs(b.current, pane)
+        for _ in range(3):
+            b.plus.performClick_(None)
+            self.assertFalse(b.chooser.isHidden())
+            self.assertTrue(b.listing.isHidden())
+            b.chooser.done.performClick_(None)
+            self.assertIs(b.current, pane)
+            self.assertEqual(b.panes, [self.first, pane])
         pane.tile.close.performClick_(None)
         self.assertEqual(b.panes, [self.first])
+        self.http.assert_not_called()
+
+    def test_plus_offers_local_setup_while_cloud_loads_and_ignores_late_reply(self):
+        b = self.board
+        with patch("cloud_ui.background") as jobs:
+            b.plus.performClick_(None)
+            for _ in range(10):
+                b.add_(None)
+            jobs.assert_called_once()
+            self.assertTrue(b.chooser.new_local.isEnabled())
+            b.chooser.new_local.performClick_(None)
+            jobs.call_args.args[1](self.catalog.return_value, None)
+        self.assertTrue(b.chooser.isHidden())
+        self.assertFalse(b.chooser.rows)
+        self.assertEqual(b.panes, [self.first])
+        self.assertIsNone(self.first.session)
         self.http.assert_not_called()
 
     def test_explicit_end_confirms_and_deletes(self):
@@ -246,17 +429,18 @@ class CloudWindowTests(unittest.TestCase):
     def test_signed_out_then_refresh_and_reuse_same_cloud_tab(self):
         b = self.board
         self.catalog.side_effect = api.SignInRequired()
-        b.addCloud_(None)
-        self.pump(lambda: not b.clouds.sign.isHidden())
-        self.assertTrue(b.clouds.scroll.isHidden())
+        b.add_(None)
+        self.pump(lambda: not b.chooser.sign.isHidden())
+        self.assertFalse(b.chooser.scroll.isHidden())
+        self.assertTrue(b.chooser.new_local.isEnabled())
         self.catalog.side_effect = None
-        b.clouds.refresh_(None)
-        self.pump(lambda: bool(b.clouds.rows))
+        b.chooser.refresh_(None)
+        self.pump(lambda: bool(b.chooser.rows))
         for i in range(2):
             if i:
-                b.addCloud_(None)
-                self.pump(lambda: bool(b.clouds.rows))
-            next(btn for btn in b.clouds.rows if btn.title() == "Open").performClick_(None)
+                b.add_(None)
+                self.pump(lambda: bool(b.chooser.rows))
+            next(btn for btn in b.chooser.rows if btn.title() == "Open").performClick_(None)
             self.pump(lambda: not b.current.busy)
         self.assertEqual(len(b.panes), 2)
         self.http.assert_not_called()
@@ -281,10 +465,10 @@ class CloudWindowTests(unittest.TestCase):
         before = list(self.board.panes)
         self.set_catalog(None, 7)
         self.http.return_value = {"id": "new"}
-        self.board.addCloud_(None)
-        self.pump(lambda: bool(self.board.clouds.rows))
+        self.board.add_(None)
+        self.pump(lambda: bool(self.board.chooser.rows))
         with patch("cloud_ui.confirm") as prompt:
-            next(b for b, ph in self.board.clouds.rows.items() if ph.id == "studio").performClick_(None)
+            next(b for b, ph in self.board.chooser.rows.items() if ph.id == "studio").performClick_(None)
             self.http.assert_not_called()
             self.assertIn("7 min", prompt.call_args.args[1])
             prompt.call_args.args[-1]()
@@ -398,37 +582,173 @@ class CloudWindowTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in self.http.call_args_list], ["GET", "DELETE"])
 
     def test_power_in_list_ends_after_disconnect(self):
-        self.board.addCloud_(None)
-        self.pump(lambda: bool(self.board.clouds.rows))
+        self.board.add_(None)
+        self.pump(lambda: bool(self.board.chooser.rows))
         self.http.return_value = info()
-        stop = next(btn for btn in self.board.clouds.rows if btn.title() == "")
+        stop = next(btn for btn in self.board.chooser.rows if btn.title() == "")
         with patch("cloud_ui.ending") as prompt:
             stop.performClick_(None)
             self.http.assert_not_called()
             prompt.call_args.args[-1]()
-            self.pump(lambda: not self.board.clouds.stopping)
+            self.pump(lambda: not self.board.chooser.stopping)
         self.assertEqual(self.http.call_args.args, ("DELETE", "/sessions/abc"))
 
     def test_no_start_until_confirmed(self):
         b = self.board
-        b.addCloud_(None)
-        self.pump(lambda: bool(b.clouds.rows))
+        b.add_(None)
+        self.pump(lambda: bool(b.chooser.rows))
         with patch("cloud_ui.confirm") as prompt, patch.object(b, "open_cloud") as start:
-            next(btn for btn in b.clouds.rows if btn.title() == "Start…").performClick_(None)
+            next(btn for btn in b.chooser.rows if btn.title() == "Start…").performClick_(None)
             start.assert_not_called()
             prompt.call_args.args[-1]()
             self.assertEqual(start.call_args.args[0].id, "saved")
             self.assertEqual(start.call_args.args[1], 15)
 
+    def test_temporary_choice_warns_and_keeps_saved_tab_separate(self):
+        b = self.board
+        b.add_(None)
+        self.pump(lambda: bool(b.chooser.rows))
+        with patch("cloud_ui.confirm") as prompt:
+            button = next(btn for btn, phone in b.chooser.rows.items() if phone.temporary)
+            self.assertIn("Temporary", button.accessibilityLabel())
+            button.performClick_(None)
+            self.http.assert_not_called()
+            self.assertIn("discarded", prompt.call_args.args[2])
+            self.http.side_effect = [[], {"id": "temp"}]
+            prompt.call_args.args[-1]()
+            tab = b.current
+            self.pump(lambda: not tab.busy)
+        self.assertEqual(tab.tile.tab.title(), "Android")
+        self.assertIn("Temporary", tab.tile.tab.accessibilityLabel())
+        self.assertIs(b.cloud_tab(replace(tab.link.phone, sid="temp")), tab)
+        self.assertIsNone(b.cloud_tab(replace(tab.link.phone, sid="other")))
+        self.assertIsNone(b.cloud_tab(api.phones(self.me)[1]))
+        tab.ended()
+        self.catalog.return_value = ("test", [replace(tab.link.phone, sid="other")], 15)
+        tab.reconnect_(None)
+        self.pump(lambda: not tab.changing)
+        self.assertTrue(tab.finished)
+
+    def test_android_progress_in_tab_and_grid_then_ended(self):
+        self.me["available"][1].update(session="android", state="running")
+        self.check.side_effect = [api.Loading("#2 in queue · About 1m left"), api.Loading("Still starting…")]
+        self.board.open_cloud(api.phones(self.me)[1], None)
+        pane = self.board.current
+        self.pump(lambda: not pane.busy)
+        self.assertEqual(pane.message.stringValue(), "#2 in queue · About 1m left")
+        self.assertEqual(pane.status.stringValue(), "Cloud · Saved")
+        self.assertIn(pane.message.stringValue(), pane.status.toolTip())
+        self.assertTrue(pane.retry.isHidden())
+        self.assertIsNone(pane.viewer)
+        self.board.show(pane, grid=True)
+        self.assertEqual(pane.tile.empty.stringValue(), pane.message.stringValue())
+        pane.poll()
+        self.pump(lambda: not pane.busy)
+        self.assertEqual(pane.tile.empty.stringValue(), "Still starting…")
+        pane.ended()
+        self.assertFalse(pane.tile.retry.isHidden())
+        self.assertNotIn("starting", pane.tile.status.stringValue())
+
+    def test_chooser_minimum_size_and_scrolling(self):
+        from devices import Phone
+        b = self.board
+        b.book.saved = {"desk": Phone("Desk", viewed=True, slot="desk")}
+        b.add_(None)
+        chooser = b.chooser
+        self.pump(lambda: bool(chooser.rows))
+        rows = [*chooser.rows, *chooser.local_rows]
+        self.assertEqual(len(rows), 5)
+        for button in rows:
+            card = button.superview()
+            self.assertLessEqual(self.a.NSMaxY(card.frame()), chooser.scroll.contentSize().height)
+            self.assertLessEqual(self.a.NSMaxX(button.frame()), card.bounds().size.width)
+        b.book.saved.update({str(i): Phone(f"Phone {i}", slot=str(i)) for i in range(8)})
+        chooser.resize()
+        self.assertGreater(chooser.document.frame().size.height, chooser.scroll.contentSize().height)
+        self.assertEqual(len(chooser.local_rows), 9)
+
+    def test_android_footer_controls_reconnect_and_late_actions(self):
+        from .test_mac_preview import MacTests
+        from cloud_ui import W
+        self.me["available"][1].update(session="droid", state="running")
+        self.board.open_cloud(api.phones(self.me)[1], None)
+        pane = self.board.current
+        self.pump(lambda: not pane.busy)
+        pane.viewer = W.WKWebView.new()
+        pane.deadline = time.time() + 60
+        pane.layout()
+        self.http.return_value = {"ops": ["nav.home", "nav.back", "nav.recents", "screen.capture",
+                                          "screen.bounds", "input.press", "raw"]}
+        pane.webView_didFinishNavigation_(pane.viewer, None)
+        self.pump(lambda: bool(pane.actions))
+        self.assertEqual(list(pane.actions), ["nav.home", "nav.back", "nav.recents", "screen.capture"])
+        self.assertIn("Saved", pane.status.stringValue())
+        for item in [*pane.actions.values(), pane.refresh, pane.settings, pane.stop]:
+            MacTests().assert_button_clickable(self.board.root, item)
+        self.http.return_value = {"result": None}
+        pane.actions["nav.back"].performClick_(None)
+        self.pump(lambda: not pane.sending)
+        self.assertEqual(self.http.call_args.args, ("POST", "/sessions/droid/op", {"op": "nav.back", "kw": {}}))
+        old = pane.buttons
+        self.http.reset_mock()
+        with patch("cloud_ui.background") as worker:
+            pane.fetch_buttons(pane.viewer)
+            stale = worker.call_args.args[1]
+            pane.poll()
+            checked = worker.call_args.args[1]
+            pane.refresh.performClick_(None)
+            self.assertIsNone(pane.viewer)
+            checked(time.time()+60, None)
+            self.assertEqual(worker.call_count, 3)
+            stale(old, None)
+            self.assertFalse(pane.actions)
+            pane.press(old, "nav.home")
+            self.assertEqual(worker.call_count, 3)
+            self.assertEqual(pane.link.sid, "droid")
+        self.http.assert_not_called()
+
+    def test_failed_button_lookup_leaves_video_and_reconnect_available(self):
+        from cloud_ui import W
+        self.board.open_cloud(self.phone, None)
+        pane = self.board.current
+        self.pump(lambda: not pane.busy)
+        pane.viewer = web = W.WKWebView.new()
+        pane.deadline = time.time()+60
+        self.http.side_effect = TimeoutError()
+        pane.webView_didFinishNavigation_(web, None)
+        self.pump(lambda: "Controls unavailable" in pane.status.stringValue())
+        self.assertIs(pane.viewer, web)
+        self.assertFalse(pane.actions)
+        self.assertFalse(pane.refresh.isHidden())
+        self.assertTrue(pane.retry.isHidden())
+
     def test_embedded_webkit_click_in_tab_and_grid(self):
-        """Real AppKit click events on an isolated page. No phone or external requests."""
+        """Hit the actual hosted canvas shape on a local page, including a resized grid tile."""
         import http.server
+        page = b"""<!doctype html><title>T</title><style>
+        body {margin:0} .standalone-watch {display:flex;height:100vh;flex-direction:column}
+        .viewer-stage {display:flex;align-items:center;justify-content:center;flex:1;min-height:0}
+        #phone {border:3px solid black;position:relative} #screen {display:block;width:100%;height:100%}
+        .sideways #screen {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg)}
+        </style><main class="standalone-watch">
+        <header class="standalone-watch-header">Header</header>
+        <div class="viewer-toolbar"><button>Standalone control</button></div>
+        <div class="viewer-stage"><span class="stage-caption">Caption</span>
+        <div id="phone" style="width:60px;height:100px">
+        <canvas id="screen" width="400" height="800" tabindex="0"></canvas>
+        <video id="rtc" hidden></video><button id="tapstart" hidden>Play</button></div></div>
+        <p class="viewer-notice" hidden>Connecting...</p></main>
+        <script>document.getElementById('screen').onclick = e => {
+          const r = e.target.getBoundingClientRect();
+          const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+          document.title += Math.abs(x-.25)<.03 && Math.abs(y-.5)<.03 ? '1' : 'miss';
+        };</script>"""
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.end_headers()
-                self.wfile.write(b"<!doctype html><title>T</title><body style='margin:0;height:100vh' onclick='document.title += 1'>Tap</body>")
+                self.wfile.write(page)
 
             def log_message(self, *args):
                 pass
@@ -440,18 +760,45 @@ class CloudWindowTests(unittest.TestCase):
         origin = f"http://127.0.0.1:{server.server_port}"
         self.enterContext(patch.dict(api.VIEWERS, ios=origin))
         self.check.return_value = api.Viewer(origin + "/", time.time()+200)
+        self.http.return_value = {"ops": ["nav.home", "nav.recents", "input.keyboard", "device.rotate",
+                                          "device.wake", "screen.capture", "input.keys"]}
         self.board.open_cloud(self.phone, 15)
         pane = self.board.current
         self.pump(lambda: pane.viewer is not None)
         web = pane.viewer
         self.assertFalse(web.configuration().websiteDataStore().isPersistent())
-        self.pump(lambda: web.title() == "T")
+        self.pump(lambda: web.title() == "T" and bool(pane.actions))
+        self.assertEqual(set(pane.actions), set(self.http.return_value["ops"]) - {"input.keys"})
+        from .test_mac_preview import MacTests
+        for button in [*pane.actions.values(), pane.refresh, pane.stop, pane.settings]:
+            MacTests().assert_button_clickable(self.board.root, button)
+            self.assertFalse(self.a.NSIntersectsRect(button.frame(), web.frame()))
+            self.assertTrue(button.accessibilityLabel())
+        self.assertEqual(pane.actions["nav.home"].title(), "Home")
+        self.assertEqual(pane.refresh.title(), "Reconnect")
+        self.http.assert_called_once_with("GET", "/sessions/abc/ops", token="private", timeout=10)
+        self.http.reset_mock()
+
+        def evaluate(script):
+            data = []
+            web.evaluateJavaScript_completionHandler_(script, lambda result, error: data.append((result, error)))
+            self.pump(lambda: bool(data))
+            self.assertIsNone(data[0][1])
+            return data[0][0]
+
+        self.assertTrue(evaluate("""['.standalone-watch-header','.viewer-toolbar','.stage-caption']
+                     .every(s=>getComputedStyle(document.querySelector(s)).display==='none')"""))
+        self.assertEqual(evaluate("getComputedStyle(document.querySelector('#phone')).borderTopWidth"), "0px")
         local = self.first.controls = Mock()
         self.addCleanup(setattr, self.first, "controls", None)
         for grid, expected in [(False, "T1"), (True, "T11")]:
             self.board.show(pane, grid)
             self.assertEqual(web.superview(), pane.tile.card if grid else pane.view)
-            point = web.convertPoint_toView_((55, 70), None)
+            w, h = web.bounds().size
+            width = min(w, h / 2)
+            self.pump(lambda: abs(evaluate("document.querySelector('#screen').getBoundingClientRect().width")
+                                  - width) < 1)
+            point = web.convertPoint_toView_((w / 2 - width / 4, h / 2), None)
             target = self.board.root.hitTest_(point)
             self.assertIs(target, web)
             # The test window stays offscreen. Deliver to AppKit's hit-tested
@@ -462,6 +809,35 @@ class CloudWindowTests(unittest.TestCase):
                     kind, point, 0, time.monotonic(), self.window.windowNumber(), None, 0, 1, 1.0)
                 send(event)
             self.pump(lambda: web.title() == expected)
+        self.board.show(pane)
+        evaluate("document.querySelector('#phone').classList.add('sideways')")
+        self.pump(lambda: abs(evaluate("document.querySelector('#screen').getBoundingClientRect().width")
+                              - web.bounds().size.width) < 1)
+        self.assertTrue(evaluate("""document.querySelector('.viewer-notice').hidden = false;
+                  document.querySelector('#tapstart').hidden = false;
+                  ['.viewer-notice','#tapstart'].every(s=>document.querySelector(s).clientHeight>0)"""))
         self.assertTrue(local.release.called)
         self.assertEqual({call[0] for call in local.mock_calls}, {"release"})
         self.http.assert_not_called()
+        self.http.return_value = {"result": None}
+        home = pane.actions["nav.home"]
+        home.performClick_(None)
+        self.pump(lambda: not pane.sending)
+        self.assertEqual(self.http.call_args.args, ("POST", "/sessions/abc/op", {"op": "nav.home", "kw": {}}))
+        self.http.reset_mock()
+        self.board.show(self.first)
+        pane.phoneAction_(home)
+        self.board.show(pane, grid=True)
+        pane.phoneAction_(home)
+        self.http.assert_not_called()
+        self.board.show(pane)
+        self.http.return_value = {"ops": ["nav.recents"]}
+        pane.refresh.performClick_(None)
+        self.pump(lambda: pane.viewer is not web and bool(pane.actions))
+        self.assertEqual(set(pane.actions), {"nav.recents"})
+        pane.phoneAction_(home)
+        self.http.assert_called_once_with("GET", "/sessions/abc/ops", token="private", timeout=10)
+        self.assertEqual(pane.link.sid, "abc")
+        pane.ended()
+        self.assertFalse(pane.actions)
+        self.assertTrue(pane.refresh.isHidden())

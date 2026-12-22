@@ -48,9 +48,12 @@ class ReloadTests(unittest.TestCase):
             mac.mkdir()
             shared.mkdir()
             edits = iter([(mac / "README.md", "ignored"), (mac / "preview.py", "one"),
-                          (mac / "preview.py", "two"), (shared / "airplay.py", "three"), None])
+                          (mac / "preview.py", "two"), (shared / "airplay.py", "three"), None,
+                          (mac / "cloud_viewer.js", "four"), None])
             def save(_):
                 edit = next(edits)
                 if edit:
                     edit[0].write_text(edit[1])
-            self.assertEqual(next(changes(mac, save)), ["airplay.py", "preview.py"])
+            watch = changes(mac, save)
+            self.assertEqual(next(watch), ["airplay.py", "preview.py"])
+            self.assertEqual(next(watch), ["cloud_viewer.js"])

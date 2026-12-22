@@ -115,6 +115,10 @@ def line(parent, text, x, y, w, size=13, color=INK, bold=False):
     return field
 
 
+def active_phones(board):
+    return {p.pending_phone or p.phone: p for p in board.panes if p.session}
+
+
 class Devices(A.NSView):
     """A scrollable list of saved phones plus unsaved receiver tabs."""
     @objc.python_method
@@ -160,7 +164,7 @@ class Devices(A.NSView):
         self.help.setStringValue_(board.book.error or
             "Setup shows what has worked. Now shows current connections. Verify each phone before using control.")
         self.scroll.setFrame_(((x, 12), (width, h - 125)))
-        items = {p.pending_phone or p.phone: p for p in board.panes if p.session}
+        items = active_phones(board)
         for phone in board.book.saved.values():
             items.setdefault(phone, None)
         data = []
@@ -215,7 +219,10 @@ class Devices(A.NSView):
         pane.startSession_(None)
 
     def open_(self, sender):
-        phone, pane = self.rows[sender]
+        self.open_phone(*self.rows[sender])
+
+    @objc.python_method
+    def open_phone(self, phone, pane):
         if not pane:
             pane = self.board.blank_tab()
         self.board.show(pane)

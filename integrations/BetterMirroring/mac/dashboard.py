@@ -5,10 +5,10 @@ import AppKit as A
 import Foundation as F
 import objc
 
-from preview_ui import INK, LINE, MUTED, PAPER, POSITIVE, SOFT, ReceiverCard, button, label, session_button
+from preview_ui import INK, LINE, MUTED, PAPER, POSITIVE, SOFT, ReceiverCard, button, icon, label, session_button
 from reload_state import parse_layout
 from devices import Devices, PhoneBook
-from cloud_ui import CLOUD, CloudPane, CloudPicker
+from cloud_ui import CLOUD, CloudPane, PhoneChooser
 
 
 class BoardSurface(A.NSView):
@@ -102,17 +102,6 @@ def scroll_area(parent, document):
     return scroll
 
 
-def icon(view, owner, action, symbol, title):
-    item = button(view, "", owner, action)
-    item.setBordered_(False)
-    item.setImagePosition_(A.NSImageOnly)
-    item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
-    item.setContentTintColor_(INK)
-    item.setAccessibilityLabel_(title)
-    item.setToolTip_(title)
-    return item
-
-
 class Tile:
     def __init__(self, board, pane):
         self.header = ReceiverTab.new()
@@ -167,7 +156,7 @@ class Tile:
         self.tab.setFont_(A.NSFont.systemFontOfSize_weight_(12, A.NSFontWeightSemibold if selected else A.NSFontWeightRegular))
         if self.header.cloud:
             phone = pane.link.phone
-            name = f"Cloud · {phone.label} · {phone.system}"
+            name = f"Cloud · {phone.label} · {phone.detail}"
             self.tab.setTitle_(phone.label)
             self.tab.setAccessibilityLabel_(name)
             self.tab.setToolTip_(name)
@@ -228,20 +217,14 @@ class Dashboard(F.NSObject):
         self.tiles = GridDocument.new()
         self.grid = scroll_area(self.root, self.tiles)
         self.grid.setHasVerticalScroller_(True)
-        self.plus = icon(self.root, self, "add:", "plus", "Add a local iPhone or cloud phone")
-        self.add_menu = A.NSMenu.new()
-        for title, symbol, action in (("Local iPhone", "iphone", "addLocal:"),
-                                      ("Cloud Phone…", "cloud", "addCloud:")):
-            item = self.add_menu.addItemWithTitle_action_keyEquivalent_(title, action, "")
-            item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
-            item.setTarget_(self)
+        self.plus = icon(self.root, self, "add:", "plus", "Add a phone")
         self.toggle = icon(self.root, self, "toggle:", "square.grid.2x2", "Show all phones")
         self.directory = icon(self.root, self, "devices:", "list.bullet", "Local devices")
         self.book = PhoneBook()
         self.listing = Devices.new()
         self.listing.build(self)
-        self.clouds = CloudPicker.new()
-        self.clouds.build(self)
+        self.chooser = PhoneChooser.new()
+        self.chooser.build(self)
         self.panes = []
         self.in_grid = False
         self.current = first
@@ -271,7 +254,7 @@ class Dashboard(F.NSObject):
     @objc.python_method
     def showing(self, pane):
         return (self.current is pane and not self.in_grid
-                and self.listing.isHidden() and self.clouds.isHidden())
+                and self.listing.isHidden() and self.chooser.isHidden())
 
     @objc.python_method
     def multiple(self):
@@ -294,7 +277,7 @@ class Dashboard(F.NSObject):
     @objc.python_method
     def show(self, pane, grid=False):
         self.listing.setHidden_(True)
-        self.clouds.dismiss()
+        self.chooser.dismiss()
         self.release_contacts()
         self.window.makeFirstResponder_(None)
         self.reset_picker()
@@ -309,27 +292,30 @@ class Dashboard(F.NSObject):
                 self.window.makeFirstResponder_(pane.canvas)
 
     def add_(self, sender):
-        if self.window.attachedSheet():
+        if self.window.attachedSheet() or not self.chooser.isHidden():
             return
         self.release_contacts()
-        self.add_menu.popUpMenuPositioningItem_atLocation_inView_(None, (0, -2), self.plus)
+        self.window.makeFirstResponder_(None)
+        self.reset_picker()
+        self.chooser.setHidden_(False)
+        self.chooser.refresh_(None)
+        self.layout()
+        self.chooser.document.scrollPoint_((0, 0))
 
     def addLocal_(self, sender):
         self.show(self.blank_tab())
 
-    def addCloud_(self, sender):
-        self.release_contacts()
-        self.window.makeFirstResponder_(None)
-        self.reset_picker()
-        self.clouds.setHidden_(False)
-        self.layout()
-        self.clouds.refresh_(None)
-
     @objc.python_method
     def cloud_tab(self, phone):
-        # A cloud phone keeps its catalog identity across session changes.
-        return next((p for p in self.panes if isinstance(p, CloudPane)
-                     and p.link.phone.key == phone.key), None)
+        tabs = [p for p in self.panes if isinstance(p, CloudPane) and p.link.phone.key == phone.key]
+        if phone.temporary:
+            # Temporary phones have no persistent identity. Never replace a
+            # different live session or mistake it for the one being reopened.
+            for p in tabs:
+                if p.link.sid == phone.sid:
+                    return p
+            return next((p for p in tabs if p.finished and not p.changing), None)
+        return next(iter(tabs), None)
 
     @objc.python_method
     def open_cloud(self, phone, minutes):
@@ -437,13 +423,13 @@ class Dashboard(F.NSObject):
     def settings_(self, sender):
         owner = self.first if isinstance(self.current, CloudPane) else self.current
         owner.settings_(sender)
-        if owner.setup and (isinstance(self.current, CloudPane) or not self.clouds.isHidden()):
+        if owner.setup and (isinstance(self.current, CloudPane) or not self.chooser.isHidden()):
             owner.setup.changeTab_(owner.setup.cloud_tab)
 
     @objc.python_method
     def layout(self):
         w, h = self.root.bounds().size
-        listing = not self.listing.isHidden() or not self.clouds.isHidden()
+        listing = not self.listing.isHidden() or not self.chooser.isHidden()
         n = len(self.panes)
         bar = 42
         body = ((0, 0), (w, h - bar))
@@ -455,6 +441,7 @@ class Dashboard(F.NSObject):
         self.toggle.setToolTip_("Return to tab" if self.in_grid else "Show all phones")
         self.toggle.setAccessibilityLabel_(self.toggle.toolTip())
         self.plus.setFrame_(((w - 42, h - 37), (32, 32)))
+        resized = self.strip.frame().size.width != w - 126
         self.strip.setFrame_(((3, h - bar), (w - 126, bar)))
         tab_width = max(110, min(160, int((w - 126) / n)))
         self.tabs.setFrameSize_((max(n * tab_width, w - 126), bar))
@@ -481,6 +468,9 @@ class Dashboard(F.NSObject):
                 tile.canvas.setImage_(pane.canvas.image())
             else:
                 tile.canvas.setImage_(None)
+        if resized and not listing and not self.in_grid:
+            header = self.current.tile.header
+            header.scrollRectToVisible_(header.bounds())
         self.listing.refresh()
-        if not self.clouds.isHidden():
-            self.clouds.resize()
+        if not self.chooser.isHidden():
+            self.chooser.resize()

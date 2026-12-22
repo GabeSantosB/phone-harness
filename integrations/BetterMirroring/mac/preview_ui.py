@@ -70,6 +70,17 @@ def button(view, title, target, action):
     return item
 
 
+def icon(view, owner, action, symbol, title):
+    item = button(view, "", owner, action)
+    item.setBordered_(False)
+    item.setImagePosition_(A.NSImageOnly)
+    item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+    item.setContentTintColor_(INK)
+    item.setAccessibilityLabel_(title)
+    item.setToolTip_(title)
+    return item
+
+
 def button_shape(bounds):
     """Use the same soft corners at every button height, inset for a one-point stroke."""
     (x, y), (w, h) = A.NSInsetRect(bounds, .5, .5)
@@ -360,16 +371,19 @@ class SetupPage(SheetBackground):
         self.text("Click to tap, drag to swipe or type in a text field.")
         self.y += 14
         self.text("Save and reconnect", True)
-        self.text("Click Save Phone. Next time, Devices → Reconnect starts a receiver and requests saved "
+        self.text("Click Save Phone. Next time, click + and Reconnect to start a receiver and request saved "
                   "Bluetooth control. Select the new receiver on your iPhone and check the phone again.")
-        self.text("Use + → Local iPhone for another receiver. Pair one phone at a time. The grid shows all tabs. Stop Control "
+        self.text("Choose + → Set up a new iPhone for another receiver. Pair one phone at a time. The grid shows all tabs. Stop Control "
                   "frees the target. The power button (Stop Session) resets the tab for any iPhone.")
         self.y += 14
         self.text("Phone Harness Cloud", True)
-        self.text("Choose + → Cloud Phone. Sign in if prompted. The CLI shares this login. Start a phone "
-                  "or open a running one. Click directly in the blue cloud tab to control it.")
+        self.text("Click + and look under Phone Harness Cloud. Sign in if prompted. The CLI shares this login. "
+                  "Choose an iPhone or Android. Saved Android keeps your data. Temporary starts fresh.")
+        self.text("Start a session or open a running one. Startup estimates appear when available. "
+                  "Click the phone in its tab or grid tile to control it. The tab’s bottom bar shows "
+                  "the buttons available for this phone. Reconnect refreshes a running viewer.")
         self.text("Closing the tab disconnects the viewer. Usage continues until the session expires "
-                  "or you end it with the power button in the tab or Cloud Phones list.")
+                  "or you end it with the power button. Ending a temporary session discards its data.")
         self.text("Use Reconnect to reuse an ended tab. Choose Settings → Cloud to set the default "
                   "length of new cloud sessions.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))
@@ -494,13 +508,13 @@ class SettingsSheet(A.NSPanel):
         view = self.cloud
         sheet_text(view, "Default session length", 0, 26, width, 17, A.NSFontWeightSemibold, INK)
         try:
-            self.cli_minutes, self.cap = cloud_client.duration_limits()
+            self.cli_minutes = cloud_client.cli_minutes()
             minutes = cloud_client.duration()
         except cloud_client.Problem as error:
             sheet_text(view, str(error), 0, 61, width)
             return
-        sheet_text(view, "Applies only to new cloud sessions.", 0, 57, width, color=MUTED)
-        field = self.minutes = A.NSTextField.alloc().initWithFrame_(((0, 98), (88, 34)))
+        sheet_text(view, "Cloud checks the length when you start.", 0, 57, width, color=MUTED)
+        field = self.minutes = A.NSTextField.alloc().initWithFrame_(((0, 98), (122, 34)))
         field.setControlSize_(A.NSControlSizeLarge)
         field.setBezelStyle_(A.NSTextFieldRoundedBezel)
         field.setFont_(A.NSFont.monospacedDigitSystemFontOfSize_weight_(18, A.NSFontWeightMedium))
@@ -509,7 +523,7 @@ class SettingsSheet(A.NSPanel):
         field.setStringValue_(str(minutes))
         field.setDelegate_(self)
         view.addSubview_(field)
-        sheet_text(view, "minutes", 98, 105, 114, 15, color=INK)
+        sheet_text(view, "minutes", 132, 105, 90, 15, color=INK)
         self.steps = []
         for delta, x, symbol in ((-1, width - 90, "minus"), (1, width - 41, "plus")):
             button = session_button(view, "", self, "changeMinutes:")
@@ -532,17 +546,16 @@ class SettingsSheet(A.NSPanel):
 
     @objc.python_method
     def update_minutes(self):
-        text = self.minutes.stringValue().strip()
-        value = int(text) if text.isascii() and text.isdecimal() and len(text) <= 10 else 0
-        valid = 1 <= value <= self.cap
+        value = cloud_client.parse_minutes(self.minutes.stringValue())
+        valid = value is not None
         self.steps[0].setEnabled_(valid and value > 1)
-        self.steps[1].setEnabled_(valid and value < self.cap)
+        self.steps[1].setEnabled_(valid)
         self.follow.setEnabled_(not self.follow_cli)
         current = "Using CLI default" if self.follow_cli else "BetterMirroring only"
-        help_text = f"{current} · Limit {self.cap} min" if valid else f"Enter a whole number from 1 to {self.cap}."
+        help_text = f"{current} · New sessions only" if valid else "Enter a whole number of minutes, at least 1."
         self.limit.setTextColor_(MUTED if valid else A.NSColor.systemRedColor())
         set_sheet_text(self.limit, help_text)
-        return value if valid else None
+        return value
 
     def controlTextDidChange_(self, note):
         if note.object() == self.minutes:

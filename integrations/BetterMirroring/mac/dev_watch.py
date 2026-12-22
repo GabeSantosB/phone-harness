@@ -13,7 +13,7 @@ BUNDLE_ID = "com.phone-harness.iphone-preview"
 def sources(mac):
     """Watch only packaged code, assets and the package definition."""
     files = [*mac.glob("*.py"), *mac.glob("artwork/*.svg"), *mac.parent.glob("shared/*.py"),
-             mac / "preview.spec", mac / "icon.svg"]
+             mac / "preview.spec", mac / "icon.svg", mac / "cloud_viewer.js"]
     result = {}
     for path in files:
         if path.name == "dev_watch.py":

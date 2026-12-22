@@ -1,4 +1,5 @@
-"""Native cloud chooser and one isolated interactive owner viewer per cloud tab."""
+"""Native phone chooser and one isolated interactive owner viewer per cloud tab."""
+from pathlib import Path
 import threading
 import time
 
@@ -8,34 +9,13 @@ import objc
 import WebKit as W
 
 import cloud_client as api
-from devices import ListDocument, line
-from preview_ui import INK, MUTED, PAPER, ReceiverCard, color, label, session_button
+from devices import ListDocument, active_phones, line
+from preview_ui import INK, MUTED, PAPER, ReceiverCard, color, icon, label, session_button
 
 
 CLOUD = color("315eb4", "94bdff")
 
-# The hosted iPhone viewer also serves full browser windows. Let its actions
-# scroll at phone widths. In a small grid tile, leave the space for video.
-# Keep the provider's canvas, event handlers and input coordinates intact.
-COMPACT_TOOLBAR = """
-(() => {
-const style = document.createElement("style");
-style.textContent = `
-  .standalone-watch .viewer-toolbar {min-width: 0; overflow-x: auto}
-  .standalone-watch .viewer-actions {flex: 0 0 auto}
-  .standalone-watch .viewer-actions button {border-radius: 10px}
-  @media (max-width: 340px), (max-height: 440px) {
-    .standalone-watch > .standalone-watch-header {display: none}
-    .standalone-watch {display: flex; flex-direction: column; padding: 0}
-    .standalone-watch-content {flex: 1; min-height: 0}
-  }
-  @media (max-width: 280px), (max-height: 330px) {
-    .standalone-watch .viewer-toolbar {display: none}
-  }
-`;
-document.head.appendChild(style);
-})();
-"""
+VIEWER_LAYOUT = Path(__file__).with_name("cloud_viewer.js").read_text(encoding="utf-8")
 
 
 def main(callback):
@@ -64,24 +44,23 @@ def confirm(window, title, detail, action, accepted):
 
 
 def confirm_start(window, phone, minutes, accepted):
+    if phone.temporary:
+        detail = "Temporary Android starts fresh. Its data is discarded when the session ends."
+    elif phone.platform == "android":
+        detail = "Saved Android keeps your data between sessions."
+    else:
+        detail = f"iPhone · {phone.id}"
     confirm(window, f"Start {phone.label} for {minutes} min?",
-            f"{phone.system} · {phone.id}\nThis uses your Phone Harness Cloud plan or credits. "
+            f"{detail}\nThis uses your Phone Harness Cloud plan or credits. "
             "Closing the tab keeps the session running. Use the power button to end it early.",
             "Start Session", accepted)
 
 
-def cloud_settings(parent, board):
-    item = session_button(parent, "", board, "settings:")
-    item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("gearshape", None))
-    item.setImagePosition_(A.NSImageOnly)
-    item.setToolTip_("Cloud settings")
-    item.setAccessibilityLabel_("Cloud settings")
-    return item
-
-
 def ending(window, phone, accepted):
-    confirm(window, f"End the session on {phone.label}?",
-            "This stops the cloud phone for every viewer and any CLI scripts using this session. "
+    name = phone.label if phone.platform == "ios" else f"{phone.detail} Android"
+    warning = "This discards the temporary phone’s data. " if phone.temporary else ""
+    confirm(window, f"End the session on {name}?",
+            warning + "This stops the cloud phone for every viewer and any CLI scripts using this session. "
             "To leave it running, close the tab instead.", "End Session", accepted)
 
 
@@ -94,32 +73,39 @@ def power(parent, owner):
     return b
 
 
-class CloudPicker(A.NSView):
+class PhoneChooser(A.NSView):
+    """One entry point. Local choices never wait on the cloud catalog."""
     @objc.python_method
     def build(self, board):
         self.board = board
-        self.title = line(self, "Cloud Phones", 0, 0, 180, 22, bold=True)
+        self.title = line(self, "Add a phone", 0, 0, 180, 23, bold=True)
         self.done = session_button(self, "Done", self, "done:")
-        self.settings = cloud_settings(self, board)
-        self.refresh = session_button(self, "", self, "refresh:")
-        self.refresh.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("arrow.clockwise", None))
-        self.refresh.setImagePosition_(A.NSImageOnly)
-        self.refresh.setToolTip_("Refresh cloud phones")
-        self.refresh.setAccessibilityLabel_("Refresh cloud phones")
-        self.identity = line(self, "", 0, 0, 180, 13, MUTED)
-        self.note = label(self, 13, color=MUTED)
-        self.note.setStringValue_("Closing a tab leaves the session running. Use the power button to end it and stop usage.")
-        self.info = label(self, 14)
-        self.sign = session_button(self, "Sign In…", self, "signIn:", True)
+        self.new_local = session_button(self, "Set up a new iPhone", board, "addLocal:", True)
+        self.new_local.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("plus", None))
+        self.new_local.setImagePosition_(A.NSImageLeft)
+        self.new_local.setImageHugsTitle_(True)
+        self.new_local.setToolTip_("Mirror a local iPhone with AirPlay")
+        self.note = label(self, 12, color=MUTED)
+        self.note.setStringValue_("Closing a cloud tab keeps the session running. Use the power button to end it.")
         self.scroll = A.NSScrollView.new()
-        self.scroll.setDrawsBackground_(False)
         self.scroll.setHasVerticalScroller_(True)
         self.scroll.setAutohidesScrollers_(True)
+        self.scroll.setDrawsBackground_(False)
         self.document = ListDocument.new()
         self.scroll.setDocumentView_(self.document)
         self.addSubview_(self.scroll)
+        self.cloud_header = A.NSView.new()
+        line(self.cloud_header, "Phone Harness Cloud", 0, 25, 210, 15, CLOUD, True)
+        self.identity = line(self.cloud_header, "", 0, 0, 180, 12, MUTED)
+        self.settings = icon(self.cloud_header, board, "settings:", "gearshape", "Cloud settings")
+        self.refresh = icon(self.cloud_header, self, "refresh:", "arrow.clockwise", "Refresh cloud phones")
+        self.info = label(self.document, 13, color=MUTED)
+        self.info.setAlignment_(A.NSTextAlignmentLeft)
+        self.sign = session_button(self.document, "Sign In…", self, "signIn:")
+        self.document.addSubview_(self.cloud_header)
         self.job = None
         self.rows = {}
+        self.local_rows = {}
         self.catalog = []
         self.stopping = False
         self.setHidden_(True)
@@ -131,55 +117,93 @@ class CloudPicker(A.NSView):
 
     @objc.python_method
     def resize(self):
+        w, h = self.board.root.bounds().size
         self.setFrame_(self.board.root.bounds())
-        w, h = self.bounds().size
-        width = min(w - 36, 520)
+        width = min(w - 32, 500)
         x = round((w - width) / 2)
-        self.title.setFrame_(((x, h - 55), (width - 156, 34)))
-        self.settings.setFrame_(((x + width - 151, h - 54), (32, 32)))
-        self.done.setFrame_(((x + width - 67, h - 54), (67, 32)))
-        self.refresh.setFrame_(((x + width - 109, h - 54), (32, 32)))
-        self.identity.setFrame_(((x + 1, h - 80), (width - 2, 21)))
-        self.scroll.setFrame_(((x, 76), (width, h - 174)))
-        self.note.setFrame_(((x + 2, 12), (width - 4, 53)))
-        self.info.setFrame_(((x + 10, h / 2 - 18), (width - 20, 78)))
-        self.sign.setFrame_(((w / 2 - 78, h / 2 - 78), (156, 38)))
-        self.document.setFrameSize_((width, 88 * len(self.catalog)))
-        width = self.scroll.contentSize().width
-        self.document.setFrameSize_((width, 88 * len(self.catalog)))
+        saved = list(self.board.book.saved.values())
+        viewport = min(500, h - 178)
+        compact = viewport < 400
+        step, row = (56, 50) if compact else (74, 66)
+        title_y, detail_y = (25, 5) if compact else (34, 10)
+        local_y = 26 if compact else 32
+        cloud_y = local_y + (step * len(saved) if saved else 32) + (8 if compact else 12)
+        rows_y = cloud_y + (44 if compact else 58)
+        show_sign = not self.sign.isHidden()
+        height = rows_y + step * len(self.catalog) if self.catalog else cloud_y + (144 if show_sign else 104)
+        top = round((h + viewport + 178) / 2)
+        self.title.setFrame_(((x, top - 52), (width - 80, 32)))
+        self.done.setFrame_(((x + width - 66, top - 52), (66, 32)))
+        self.new_local.setFrame_(((x, top - 108), (width, 40)))
+        self.scroll.setFrame_(((x, top - 125 - viewport), (width, viewport)))
+        self.note.setFrame_(((x, top - 171 - viewport), (width, 40)))
         for child in list(self.document.subviews()):
-            child.removeFromSuperview()
+            if child not in (self.cloud_header, self.info, self.sign):
+                child.removeFromSuperview()
         self.rows.clear()
+        self.local_rows.clear()
+        self.document.setFrameSize_((width, height))
+        width = self.scroll.contentSize().width
+        self.document.setFrameSize_((width, height))
+        line(self.document, "Saved on this Mac", 0, 3, width, 15, INK, True)
+        if not saved:
+            line(self.document, self.board.book.error or "No saved iPhones yet.", 0, 31, width, 13, MUTED)
+        active = active_phones(self.board)
+        for i, phone in enumerate(saved):
+            pane = active.get(phone)
+            card = ReceiverCard.alloc().initWithFrame_(((0, local_y + step * i), (width, row)))
+            self.document.addSubview_(card)
+            detail = pane.session.name if pane else "Local iPhone"
+            line(card, phone.label, 14, title_y, width - 138, 14, bold=True)
+            line(card, detail, 14, detail_y, width - 138, 12, MUTED)
+            action = "Open" if pane else "Reconnect" if phone.viewed else "Set up"
+            enter = session_button(card, action, self, "local:")
+            enter.setFrame_(((width - 108, row / 2 - 16), (96, 32)))
+            enter.setAccessibilityLabel_(f"{action} {phone.label} on this Mac")
+            self.local_rows[enter] = phone
+        self.cloud_header.setFrame_(((0, cloud_y), (width, 48)))
+        self.identity.setFrame_(((0, 5), (width - 90, 19)))
+        self.refresh.setFrame_(((width - 78, 10), (32, 32)))
+        self.settings.setFrame_(((width - 36, 10), (34, 34)))
+        self.info.setFrame_(((0, cloud_y + 51), (width, 51)))
+        self.sign.setFrame_(((0, cloud_y + 107), (100, 32)))
         for i, phone in enumerate(self.catalog):
-            card = ReceiverCard.alloc().initWithFrame_(((0, 88 * i), (width, 78)))
+            card = ReceiverCard.alloc().initWithFrame_(((0, rows_y + step * i), (width, row)))
             self.document.addSubview_(card)
             room = width - (155 if phone.sid else 117)
-            duplicate = sum(row.label == phone.label for row in self.catalog) > 1
-            name = f"{phone.id[-6:]} · {phone.label}" if duplicate else phone.label
-            title = line(card, name, 15, 41, room, 15, bold=True)
-            title.setToolTip_(f"{phone.label} · {phone.id}")
-            state = ("Running" if phone.sid else "Ready" if phone.available
-                     else phone.state.replace("_", " ").capitalize())
-            line(card, f"{phone.system} · {state}", 15, 15, room, 13, CLOUD if phone.sid else MUTED)
+            duplicate = sum((row.label, row.detail) == (phone.label, phone.detail) for row in self.catalog) > 1
+            suffix = (phone.id or phone.sid or "")[-6:]
+            name = f"{phone.label} · {suffix}" if duplicate else phone.label
+            title = line(card, name, 14, title_y, room, 14, bold=True)
+            title.setToolTip_(f"{name} · {phone.detail}")
+            state = phone.state.replace("_", " ").capitalize()
+            if phone.platform == "android" and phone.available and not phone.sid:
+                state = "Starts fresh" if phone.temporary else "Keeps your data"
+            line(card, f"{phone.detail} · {state}", 14, detail_y, room, 12, CLOUD if phone.sid else MUTED)
             if phone.sid:
                 stop = power(card, self)
-                stop.setFrame_(((width - 45, 22), (32, 34)))
-                stop.setAccessibilityLabel_(f"End session on {phone.label}")
+                stop.setFrame_(((width - 45, row / 2 - 17), (32, 34)))
+                stop.setAccessibilityLabel_(f"End session on {name}, {phone.detail}")
                 self.rows[stop] = phone
             if phone.available:
                 action = "Open" if phone.sid else "Start…"
-                button = session_button(card, action, self, "choose:", not phone.sid)
-                button.setFrame_(((width - (130 if phone.sid else 93), 22), (78, 34)))
-                button.setAccessibilityLabel_(f"{action} {name}, {phone.system}")
+                button = session_button(card, action, self, "choose:")
+                button.setFrame_(((width - (130 if phone.sid else 93), row / 2 - 17), (78, 34)))
+                button.setAccessibilityLabel_(f"{action} {name}, {phone.detail}")
                 self.rows[button] = phone
 
+    def local_(self, sender):
+        phone = self.local_rows.get(sender)
+        if (not self.stopping and phone and self.board.book.saved.get(phone.slot) is phone):
+            self.board.listing.open_phone(phone, active_phones(self.board).get(phone))
+
     @objc.python_method
-    def display(self, message="", identity="Phone Harness Cloud", sign=False):
+    def display(self, message="", identity="", sign=False):
         self.identity.setStringValue_(identity)
         self.identity.setToolTip_(identity)
         self.info.setStringValue_(message)
         self.sign.setHidden_(not sign)
-        self.scroll.setHidden_(not self.catalog)
+        self.new_local.setEnabled_(not self.stopping)
         self.info.setHidden_(bool(self.catalog))
         self.refresh.setEnabled_(not self.stopping)
         self.done.setEnabled_(not self.stopping)
@@ -212,7 +236,7 @@ class CloudPicker(A.NSView):
                          or getattr(error, "status", None) == 401)
             return
         account, self.catalog, _ = result
-        self.display("No assigned iPhones or saved Android phones yet.", account)
+        self.display("No cloud phones available.", account)
 
     def signIn_(self, sender):
         self.display("Opening sign-in…")
@@ -243,11 +267,14 @@ class CloudPicker(A.NSView):
             self.job.set()
             self.job = None
         self.catalog = []
+        self.local_rows.clear()
         self.rows.clear()
         self.setHidden_(True)
 
     def choose_(self, sender):
-        phone = self.rows[sender]
+        phone = self.rows.get(sender)
+        if not phone:
+            return
         existing = self.board.cloud_tab(phone)
         if existing and existing.changing:
             self.board.show(existing)
@@ -264,7 +291,9 @@ class CloudPicker(A.NSView):
         confirm_start(self.window(), phone, minutes, lambda: self.board.open_cloud(phone, minutes))
 
     def endSession_(self, sender):
-        phone = self.rows[sender]
+        phone = self.rows.get(sender)
+        if not phone:
+            return
 
         def stop():
             self.stopping = True
@@ -284,8 +313,20 @@ class CloudPicker(A.NSView):
         ending(self.window(), phone, stop)
 
 
+# Display order, accessibility label, compact SF Symbol and full button width.
+BUTTON_STYLE = {
+    "nav.home": ("Home", "house", 82),
+    "nav.back": ("Back", "chevron.left", 62),
+    "nav.recents": ("Recents", "rectangle.on.rectangle", 74),
+    "device.wake": ("Wake", "sun.max", 60),
+    "input.keyboard": ("Keyboard", "keyboard", 86),
+    "screen.capture": ("Screenshot", "camera", 102),
+    "device.rotate": ("Rotate", "rotate.right", 72),
+}
+
+
 class CloudPane(F.NSObject):
-    """Keep remote input inside WebKit. A cloud pane never has a local HID device."""
+    """WebKit owns direct screen input. The native buttons use this cloud session's API."""
     session = controls = device = None
 
     @objc.python_method
@@ -293,6 +334,10 @@ class CloudPane(F.NSObject):
         self.dashboard = board
         self.link = api.Connection(phone)
         self.view = A.NSView.new()
+        self.spinner = A.NSProgressIndicator.new()
+        self.spinner.setStyle_(A.NSProgressIndicatorStyleSpinning)
+        self.spinner.setDisplayedWhenStopped_(False)
+        self.view.addSubview_(self.spinner)
         self.name = label(self.view, 21, A.NSFontWeightSemibold)
         self.name.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
         self.message = label(self.view, 14, color=MUTED)
@@ -300,13 +345,16 @@ class CloudPane(F.NSObject):
         self.status.setAlignment_(A.NSTextAlignmentLeft)
         self.status.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
         self.retry = session_button(self.view, "Reconnect", self, "reconnect:", True)
-        self.stop = power(self.view, self)
-        self.settings = cloud_settings(self.view, board)
-        self.refresh = session_button(self.view, "", self, "reconnect:")
-        self.refresh.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("arrow.clockwise", None))
-        self.refresh.setImagePosition_(A.NSImageOnly)
-        self.refresh.setToolTip_("Reconnect cloud viewer")
+        self.stop = icon(self.view, self, "endSession:", "power", "End Cloud Session")
+        self.settings = icon(self.view, board, "settings:", "gearshape", "Cloud settings")
+        self.refresh = session_button(self.view, "Reconnect", self, "reconnect:")
+        self.refresh.setToolTip_("Reconnect the viewer to this running session")
         self.refresh.setAccessibilityLabel_("Reconnect cloud viewer")
+        self.divider = A.NSBox.new()
+        self.divider.setBoxType_(A.NSBoxSeparator)
+        self.view.addSubview_(self.divider)
+        self.actions = {}
+        self.clear_buttons()
         self.viewer = None
         self.timer = None
         self.disposed = self.busy = self.finished = self.changing = False
@@ -314,9 +362,20 @@ class CloudPane(F.NSObject):
         self.notice("Opening…" if phone.sid else "Starting…")
 
     @objc.python_method
-    def notice(self, text, retry=False):
-        self.status.setStringValue_("Cloud · " + text)
-        self.status.setToolTip_(self.status.stringValue())
+    def notice(self, text, retry=False, loading=False):
+        phone = self.link.phone
+        source = "Cloud" if phone.platform == "ios" else f"Cloud · {phone.detail}"
+        status = f"{source} · {text}"
+        if loading or (phone.platform == "android" and text == "Viewer open"):
+            status = source
+        elif self.viewer and text != "Viewer open":
+            status = text
+        self.status.setStringValue_(status)
+        if retry or self.viewer:
+            self.spinner.stopAnimation_(None)
+        else:
+            self.spinner.startAnimation_(None)
+        self.status.setToolTip_(f"{source} · {text}")
         self.name.setStringValue_(self.link.phone.label)
         self.name.setToolTip_(self.link.phone.label)
         self.message.setStringValue_(text)
@@ -373,12 +432,15 @@ class CloudPane(F.NSObject):
             elif error:
                 self.unload()
                 self.notice(api.explain(error), retry=True)
-            elif result is None:
+            elif isinstance(result, api.Loading):
                 self.unload()
-                self.notice("Preparing phone…")
+                self.notice(result.text, loading=True)
                 self.next_check = time.monotonic() + 2
             elif need:
                 self.load(result)
+            elif self.viewer is None and self.retry.isHidden():
+                # Reconnect was clicked during the periodic session check.
+                self.poll()
             else:
                 self.next_check = time.monotonic() + 12
         background(lambda: link.check(need), finish)
@@ -401,9 +463,10 @@ class CloudPane(F.NSObject):
         config.setMediaTypesRequiringUserActionForPlayback_(W.WKAudiovisualMediaTypeNone)
         if self.link.phone.platform == "ios":
             script = W.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
-                COMPACT_TOOLBAR, W.WKUserScriptInjectionTimeAtDocumentEnd, True)
+                VIEWER_LAYOUT, W.WKUserScriptInjectionTimeAtDocumentEnd, True)
             config.userContentController().addUserScript_(script)
         self.viewer = W.WKWebView.alloc().initWithFrame_configuration_(self.view.bounds(), config)
+        self.viewer.setUnderPageBackgroundColor_(PAPER)
         self.viewer.setNavigationDelegate_(self)
         self.viewer.setAllowsBackForwardNavigationGestures_(False)
         self.viewer.setAccessibilityLabel_("Cloud phone " + self.link.phone.label)
@@ -428,9 +491,124 @@ class CloudPane(F.NSObject):
 
     def webView_didFinishNavigation_(self, view, nav):
         if view == self.viewer:
-            self.notice("Viewer open · × disconnects")
+            self.notice("Viewer open")
+            self.fetch_buttons(view)
             if self.dashboard.showing(self):
                 self.view.window().makeFirstResponder_(view)
+
+    @objc.python_method
+    def fetch_buttons(self, viewer):
+        link, expires = self.link, self.deadline
+
+        def finish(buttons, error):
+            if self.link is not link or self.viewer is not viewer or self.disposed:
+                return
+            self.clear_buttons()
+            if error:
+                self.notice("Controls unavailable")
+            else:
+                self.buttons = buttons
+                for op, (title, symbol, _) in BUTTON_STYLE.items():
+                    if op not in buttons.offered:
+                        continue
+                    item = session_button(self.view, title, self, "phoneAction:")
+                    item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+                    item.setToolTip_(title)
+                    item.setAccessibilityLabel_(title)
+                    self.actions[op] = item
+            self.layout()
+        background(lambda: link.buttons(expires), finish)
+
+    @objc.python_method
+    def clear_buttons(self):
+        self.buttons = None
+        self.sending = False
+        for item in self.actions.values():
+            item.removeFromSuperview()
+        self.actions.clear()
+
+    def phoneAction_(self, sender):
+        op = next((key for key, button in self.actions.items() if sender == button), None)
+        if not op or not self.dashboard.showing(self) or self.sending:
+            return
+        buttons = self.buttons
+        if op != "device.rotate":
+            self.press(buttons, op)
+            return
+        menu = A.NSMenu.new()
+        for direction in api.ORIENTATIONS:
+            name = direction.replace("_", " ").title()
+            item = menu.addItemWithTitle_action_keyEquivalent_(name + "…", "rotatePhone:", "")
+            item.setTarget_(self)
+            item.setRepresentedObject_((buttons, direction))
+        menu.popUpMenuPositioningItem_atLocation_inView_(None, (0, 36), sender)
+
+    def rotatePhone_(self, sender):
+        buttons, direction = sender.representedObject()
+        if buttons is self.buttons and self.dashboard.showing(self):
+            confirm(self.view.window(), "Rotate this phone?",
+                    "This can change Orientation Lock in Settings and take a couple of minutes.",
+                    "Rotate", lambda: self.press(buttons, "device.rotate", direction))
+
+    @objc.python_method
+    def press(self, buttons, op, direction=None):
+        if (not buttons or buttons is not self.buttons or op not in self.actions or self.sending
+                or self.disposed or self.finished or self.changing or not self.viewer
+                or not self.dashboard.showing(self) or self.view.window().attachedSheet()):
+            return
+        self.sending = True
+        for item in self.actions.values():
+            item.setEnabled_(False)
+        self.notice("Rotating…" if op == "device.rotate" else "Sending…")
+
+        def finish(result, error):
+            if buttons is not self.buttons:
+                return
+            self.sending = False
+            for item in self.actions.values():
+                item.setEnabled_(True)
+            if error:
+                if getattr(error, "body", {}).get("unsupported"):
+                    self.actions.pop(op).removeFromSuperview()
+                    self.layout()
+                self.notice(str(error) if isinstance(error, api.Problem) else "Action unconfirmed")
+                return
+            self.notice("Viewer open")
+            if op == "screen.capture" and self.dashboard.showing(self):
+                self.save_capture(result)
+        background(lambda: buttons.press(op, direction), finish)
+
+    @objc.python_method
+    def save_capture(self, png):
+        window = self.view.window()
+        if window.attachedSheet():
+            return
+        panel = A.NSSavePanel.savePanel()
+        panel.setNameFieldStringValue_(time.strftime("Screenshot %Y-%m-%d at %H.%M.%S.png"))
+        panel.setAllowedFileTypes_(["png"])
+        buttons = self.buttons
+
+        def save(choice):
+            if choice == A.NSModalResponseOK and buttons is self.buttons:
+                data = F.NSData.dataWithBytes_length_(png, len(png))
+                if not data.writeToURL_atomically_(panel.URL(), True):
+                    self.notice("Couldn’t save screenshot")
+        panel.beginSheetModalForWindow_completionHandler_(window, save)
+
+    @objc.python_method
+    def layout_buttons(self, width):
+        # Keep Home in the local phone's position. Collapse trailing labels
+        # into accessible symbols only when the window is too narrow.
+        sizes = {op: BUTTON_STYLE[op][2] for op in self.actions}
+        for op in reversed(sizes):
+            if sum(sizes.values()) + 7 * (len(sizes) - 1) <= width:
+                break
+            sizes[op] = 32
+        x = 16
+        for op, item in self.actions.items():
+            item.setImagePosition_(A.NSImageOnly if sizes[op] == 32 else A.NSNoImage)
+            item.setFrame_(((x, 10), (sizes[op], 32)))
+            x += sizes[op] + 7
 
     def webView_didFailProvisionalNavigation_withError_(self, view, nav, error):
         self.viewer_failed(view)
@@ -448,7 +626,7 @@ class CloudPane(F.NSObject):
             self.notice("Viewer unavailable. The session may still be running.", retry=True)
 
     def reconnect_(self, sender):
-        if self.disposed or self.changing or self.busy:
+        if self.disposed or self.changing or (self.busy and not self.viewer):
             return
         if self.dashboard.in_grid:
             self.dashboard.show(self)
@@ -472,9 +650,10 @@ class CloudPane(F.NSObject):
                 self.ended(api.explain(error))
                 return
             _, phones, minutes = result
-            matches = [p for p in phones if p.key == link.phone.key]
+            matches = [p for p in phones if p.key == link.phone.key
+                       and (not p.temporary or not p.sid or p.sid == link.sid)]
             if len(matches) != 1 or not matches[0].available:
-                self.ended("Phone unavailable. Check Cloud Phones and try again.")
+                self.ended("Phone unavailable. Open + and refresh.")
                 return
             phone = matches[0]
             self.ended()
@@ -505,7 +684,7 @@ class CloudPane(F.NSObject):
                 self.changing = self.busy = False
                 if error:
                     self.finished = False
-                    self.notice("End unconfirmed. Check Cloud Phones or try again.", retry=True)
+                    self.notice("End unconfirmed. Open + and refresh or try again.", retry=True)
                 else:
                     self.ended()
             background(link.end, finish)
@@ -520,9 +699,10 @@ class CloudPane(F.NSObject):
             return
         width = w - 48
         lines = self.message.cell().cellSizeForBounds_(((0, 0), (width, 140))).height + 3
-        middle = (h + 52) / 2
-        space = 0 if self.retry.isHidden() else 60
+        middle = (h + 44) / 2
+        space = -44 if self.retry.isHidden() else 60
         top = round(middle + (36 + lines + space) / 2)
+        self.spinner.setFrame_(((w / 2 - 14, top + 16), (28, 28)))
         self.name.setFrame_(((24, top - 28), (width, 28)))
         self.message.setFrame_(((24, top - 36 - lines), (width, lines)))
         self.retry.setFrame_(((w / 2 - 72, top - 96 - lines), (144, 40)))
@@ -530,10 +710,15 @@ class CloudPane(F.NSObject):
     @objc.python_method
     def layout(self):
         w, h = self.view.bounds().size
-        self.status.setFrame_(((16, 15), (w - 150, 21)))
-        self.refresh.setFrame_(((w - 129, 9), (34, 34)))
-        self.stop.setFrame_(((w - 87, 9), (34, 34)))
-        self.settings.setFrame_(((w - 45, 9), (34, 34)))
+        footer = 88 if self.actions else 44
+        y = footer - 40 if self.actions else 6
+        self.divider.setHidden_(not self.viewer)
+        self.divider.setFrame_(((0, footer - 1), (w, 2)))
+        self.status.setFrame_(((16, y + 7), (w - (224 if self.viewer else 120), 18)))
+        self.refresh.setFrame_(((w - 200, y), (98, 32)))
+        self.stop.setFrame_(((w - 90, y), (32, 32)))
+        self.settings.setFrame_(((w - 44, y), (32, 32)))
+        self.layout_buttons(w - 32)
         self.position_message()
         if self.viewer:
             grid = self.dashboard.in_grid
@@ -542,10 +727,11 @@ class CloudPane(F.NSObject):
                 parent.addSubview_(self.viewer)
             width, height = parent.bounds().size
             self.viewer.setFrame_(((10, 36), (width - 20, height - 84)) if grid
-                                  else ((0, 52), (w, h - 52)))
+                                  else ((0, footer), (w, h - footer)))
 
     @objc.python_method
     def unload(self):
+        self.clear_buttons()
         if self.viewer:
             self.viewer.setNavigationDelegate_(None)
             self.viewer.stopLoading()
@@ -553,6 +739,7 @@ class CloudPane(F.NSObject):
             self.viewer.loadHTMLString_baseURL_("", None)
             self.viewer.removeFromSuperview()
             self.viewer = None
+            self.layout()
         self.message.setHidden_(False)
 
     @objc.python_method
@@ -568,6 +755,7 @@ class CloudPane(F.NSObject):
     @objc.python_method
     def shutdown(self):
         self.disposed = True
+        self.spinner.stopAnimation_(None)
         if self.timer:
             self.timer.invalidate()
             self.timer = None

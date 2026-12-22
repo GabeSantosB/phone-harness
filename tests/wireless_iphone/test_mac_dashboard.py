@@ -98,7 +98,7 @@ class DashboardTests(unittest.TestCase):
         return session
 
     def add_second(self):
-        self.board.add_menu.performActionForItemAtIndex_(0)
+        self.board.addLocal_(None)
         second = self.board.current
         self.assertIsNot(second, self.first)
         self.assertEqual(second.welcome.start.title(), "Connect")
@@ -204,8 +204,8 @@ class DashboardTests(unittest.TestCase):
 
     def test_setup_close_and_view_only_grid_click_send_nothing(self):
         board = self.board
-        board.add_menu.performActionForItemAtIndex_(0)
-        board.add_menu.performActionForItemAtIndex_(0)
+        board.addLocal_(None)
+        board.addLocal_(None)
         self.assertEqual(len(board.panes), 2)
         board.current.tile.close.performClick_(None)
         self.assertEqual(board.panes, [self.first])
@@ -294,7 +294,7 @@ class DashboardTests(unittest.TestCase):
         manager.removeAllServices.assert_not_called()
 
     def add_second_with_control(self):
-        self.board.add_menu.performActionForItemAtIndex_(0)
+        self.board.addLocal_(None)
         second = self.board.current
         self.start(second, "B456", "blue")
         self.first.tick_(None)
@@ -410,10 +410,18 @@ class DashboardTests(unittest.TestCase):
             self.assertTrue(second.save_button.isHidden())
             self.assertTrue(self.first.session.screen.usable())
             self.assertEqual(states(second.phone, second), ("Set up", "Live", "Not set up", "Off"))
+            board.show(self.first)
+            with patch("cloud_ui.background"):
+                board.plus.performClick_(None)
+            next(b for b in board.chooser.local_rows if b.title() == "Open").performClick_(None)
+            self.assertIs(board.current, second)
+            self.assertEqual(board.panes, [self.first, second])
             session.worker.is_alive.return_value = False
             second.tick_(None)
-            board.devices_(None)
-            reconnect = next(btn for btn in board.listing.rows if btn.title() == "Reconnect")
+            with patch("cloud_ui.background"):
+                board.plus.performClick_(None)
+            self.assertFalse(board.chooser.isHidden())
+            reconnect = next(btn for btn in board.chooser.local_rows if btn.title() == "Reconnect")
             new = Session()
             new.worker = MagicMock()
             with patch("preview.Session", return_value=new), patch("preview.Peripheral") as radio:
@@ -628,6 +636,10 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(tab.status.stringValue(), "Live · Input ready")
             self.assertEqual(tab.existing.title(), "Check Control…")
             self.assertEqual(tab.action.title(), "Disconnect Input")
+            tab.canvas.touch(None, "down")
+            tab.tick_(None)
+            self.assertIn("Tap not sent · Check Control", tab.status.stringValue())
+            pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
             self.assertTrue(tab.pair_tip.isHidden())
             self.assertIsNone(tab.controls)
             for button in (tab.action, tab.existing):

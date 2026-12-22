@@ -53,7 +53,8 @@ Paste uses the iPhone's clipboard.
 ## Save and reconnect
 
 Click **Save Phone** under the picture and give it a label. Next time,
-**Devices → Reconnect** starts a receiver and requests the saved Bluetooth
+choose **+ → Saved on this Mac** or open **Devices**. Click **Open** for a running
+receiver. **Reconnect** starts a receiver and requests the saved Bluetooth
 connection if you set up control. On that iPhone, select the new receiver in
 **Screen Mirroring**, then use **Check Control…** to verify it again.
 If the saved target is unavailable, you can still watch the screen.
@@ -65,7 +66,7 @@ Removing a saved phone leaves system pairings alone.
 
 ## Multiple local iPhones (experimental)
 
-Click **+ → Local iPhone** and repeat the steps above with the second phone.
+Click **+ → Set up a new iPhone** and repeat the steps with the second phone.
 Match each phone to its own tab and pair one at a time. Click the **grid**
 to see both. Click a controlled tile to tap or drag. The highlighted tile
 receives typing. A view-only tile opens its tab.
@@ -75,29 +76,44 @@ the intended phone. Each needs its own Bluetooth connection and confirmation.
 
 ## Cloud phones
 
-1. Click **+ → Cloud Phone**. BetterMirroring shares the Phone Harness CLI login
-   on this Mac. If prompted, click **Sign In** and approve the code in your browser.
-2. Choose an assigned iPhone or a saved Android phone. **Open** joins a running
-   session. **Start** shows the duration before you confirm. Cloud sessions can
-   use credits. Each cloud phone reuses its tab across sessions.
-3. Click directly in the blue cloud tab or its grid tile to interact. The secure
-   viewer handles input without AirPlay or Bluetooth. Use the circular arrow
-   to reconnect the viewer if needed.
+1. Click **+** and look under **Phone Harness Cloud**. BetterMirroring shares the
+   CLI login on this Mac. If asked, click **Sign In** and approve the browser code.
+2. Choose your cloud iPhone or **Android**. **Saved** Android keeps your data
+   between sessions. **Temporary** starts fresh and discards data when the
+   session ends.
+3. Click **Open** to join a running session. **Start…** shows the session length
+   before you confirm. Cloud sessions can use credits.
+4. Click the phone in its tab or grid tile to control it. Cloud phones use
+   the hosted viewer without AirPlay or Bluetooth.
+
+Open the tab for the phone controls. The bottom bar shows only actions offered
+by this session, such as **Home**, **Back** or **Recents**. Hover over compact
+icons for their names. **Reconnect** reopens the viewer for the same running
+session and checks the available buttons again. It doesn't extend the session.
+
+During startup, the tab and grid show the queue position and estimated time
+remaining when the service provides them. Estimates can change. If there's no
+estimate, look for elapsed time or **Still starting…**.
 
 **×** and quitting the app disconnect the viewer. The session keeps running
-and may continue using credits. To reopen it, choose **+ → Cloud Phone → Open**.
+and may continue using credits. Click **+** and **Open** to return to it.
 To end it, click the power button in the tab or the cloud list and confirm.
 This also stops any scripts using that session. Opening a tab leaves the CLI’s
 selected phone unchanged.
 
-**Reconnect** in an ended tab or grid tile checks for a running session on
-that same phone. If one exists, it opens in the same tab. Otherwise,
-BetterMirroring asks before starting a new session.
+**Reconnect** in an ended tab or grid tile checks for a running session on the
+same saved phone before offering a new one. A temporary session cannot be
+restored after it ends. Choose another running temporary session from **+** or
+confirm a fresh start when available.
 
-In **Settings → Cloud**, enter a default length in minutes and click **Done**.
-This affects future BetterMirroring cloud sessions only. **Use CLI default**
-restores the CLI’s `cloud.minutes` setting. The CLI’s `cloud.max_minutes`
-limit applies to either choice.
+In **Settings → Cloud**, enter a positive whole number of minutes and click
+**Done**. **Use CLI default** follows `cloud.minutes`. The CLI’s
+`cloud.max_minutes` cap applies only to CLI starts.
+
+Phone Harness Cloud checks the requested length when you start a phone. The
+[session API](https://phone-harness.com/docs/openapi.json) includes startup time
+in that length. Changing the default or reconnecting leaves a running session’s
+deadline unchanged.
 
 The app and CLI must use the same configuration directory. Finder launches
 use the default location unless you configure the same environment. Cloud

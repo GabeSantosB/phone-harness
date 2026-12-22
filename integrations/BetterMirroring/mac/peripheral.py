@@ -74,6 +74,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         self.peer = None
         self.kinds = set()
         self.pending = deque()
+        self.skip_key = self.typing_warning = False
         self.sent = {KEYBOARD: 0, TOUCH: 0}
         # Only keep the stages reached during this attempt. No device IDs,
         # key data or request bodies are needed to explain a stalled setup.
@@ -366,12 +367,29 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             return
         # A false return means CoreBluetooth hasn't accepted the report. Never
         # retry a delivered key or send to all subscribed devices.
-        if len(self.pending) >= 32:
+        if kind == KEYBOARD:
+            # A burst of macOS key events can outpace a single notification
+            # window. Keep the same age bound and leave space for touch.
+            if self.skip_key or len(self.pending) >= 128:
+                if not self.skip_key:
+                    self.drop_typing()
+                # Don't forward the tail of a partially discarded shortcut.
+                self.skip_key = data != IDLE
+                return
+        elif sum(k == TOUCH for k, _, _ in self.pending) >= 32:
             self.stop("Bluetooth fell behind. Reconnect to continue.")
             return
         self.pending.append((kind, data, time.monotonic()))
         if len(self.pending) == 1:
             self.flush()
+
+    @objc.python_method
+    def drop_typing(self):
+        # Discard only unsent keyboard input. Release any key or modifier
+        # already accepted by macOS, on this route and this peer alone.
+        self.typing_warning = True
+        self.pending = deque(packet for packet in self.pending if packet[0] != KEYBOARD)
+        self.pending.appendleft((KEYBOARD, IDLE, time.monotonic()))
 
     @objc.python_method
     def flush(self):
@@ -381,8 +399,12 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         while self.pending:
             kind, data, then = self.pending[0]
             if time.monotonic() - then > .25:
-                self.stop("Bluetooth timed out. Reconnect to continue.")
-                return
+                if kind == TOUCH:
+                    self.stop("Bluetooth timed out. Reconnect to continue.")
+                    return
+                if data != IDLE:
+                    self.drop_typing()
+                    continue
             if not self.manager.updateValue_forCharacteristic_onSubscribedCentrals_(
                     data, self.inputs[kind], [self.peer]):
                 return

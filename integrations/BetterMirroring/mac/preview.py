@@ -367,7 +367,7 @@ class Preview(F.NSObject):
 
     @objc.python_method
     def reconnect(self, phone):
-        """Only an explicit Devices → Reconnect may look up a saved control target."""
+        """Only an explicit Reconnect may look up a saved control target."""
         if self.session or self.dashboard.book.saved.get(phone.slot) is not phone:
             return
         self.welcome.picker.reset()
@@ -514,7 +514,8 @@ class Preview(F.NSObject):
         elif self.last[0] >= self.last[1]:
             reason = "Rotate the iPhone to portrait."
         else:
-            reason = "Click Check Control first."
+            self.message(f"{kind} not sent · Check Control")
+            return
         self.message(f"{kind} not sent. {reason}")
 
     @objc.python_method
@@ -931,6 +932,10 @@ class Preview(F.NSObject):
         detail = self.session.playback_status() if self.session else self.end_report
         if self.device:
             detail += "\n\n" + self.device.progress()
+            if self.device.ready() and not self.controls:
+                detail += "\nInput is off. Click Check Control and verify the phone before enabling input."
+        elif self.session and self.last_input:
+            detail += "\n\nPrevious input connection\n" + self.last_input
         device = self.device
         if device and not self.existing_link() and not device.ready():
             detail += ("\n\nOpening Apple’s iPhone Mirroring ends this AirPlay session. "
@@ -1060,6 +1065,8 @@ class Preview(F.NSObject):
             self.existing.setToolTip_("Choose the Bluetooth input destination for this receiver.")
         elif (not active and self.device and self.device.ready()
               and live and self.last[0] < self.last[1] and not session.stopping):
+            if self.notice.endswith("· Check Control"):
+                self.status.setStringValue_(self.notice)
             self.existing.setTitle_("Check Control…")
             self.existing.setToolTip_("Confirm the input destination before controlling this phone.")
             self.existing.setHidden_(False)
@@ -1139,6 +1146,9 @@ class Preview(F.NSObject):
                 self.message("Control unavailable. Check Bluetooth.")
         if self.controls and not self.controls.valid():
             self.disconnect()
+        if self.controls and getattr(self.device, "typing_warning", False) is True:
+            self.device.typing_warning = False
+            self.message("Bluetooth busy. Check for missing text.")
         # Subscriptions establish readiness. Only the receiver-specific
         # confirmation can enable input, even for a saved subscriber.
         link = self.existing_link()

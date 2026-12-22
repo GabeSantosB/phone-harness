@@ -107,6 +107,72 @@ class ExistingTests(unittest.TestCase):
         link.centralManager_didConnectPeripheral_(manager, phone)
         return route
 
+    def test_short_keyboard_burst_waits_for_capacity_without_losing_control(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD, IDLE, key_report
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        update = self.pm.updateValue_forCharacteristic_onSubscribedCentrals_
+        update.return_value = False
+        burst = [report for char in "abcdefghijklmnopqrstuvwx" for report in (key_report(char), IDLE)]
+        for report in burst:
+            self.device.send(KEYBOARD, report)
+        self.assertTrue(self.device.ready())
+        self.assertEqual(len(self.device.pending), 48)
+        update.assert_called_once()
+        update.reset_mock()
+        update.return_value = True
+        self.device.peripheralManagerIsReadyToUpdateSubscribers_(self.pm)
+        self.assertEqual([call.args[0] for call in update.call_args_list], burst)
+        self.assertTrue(all(call.args[2] == [self.phone] for call in update.call_args_list))
+        self.assertEqual(self.device.sent[KEYBOARD], 48)
+        self.assertFalse(self.device.typing_warning)
+        self.pm.removeAllServices.assert_not_called()
+
+    def test_expired_keyboard_backlog_releases_modifier_and_never_replays_text(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD, IDLE, keys
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        update = self.pm.updateValue_forCharacteristic_onSubscribedCentrals_
+        update.side_effect = [True, False, True]
+        with patch("peripheral.time.monotonic", return_value=5):
+            for report in keys("cmd+a"):
+                self.device.send(KEYBOARD, report)
+        with patch("peripheral.time.monotonic", return_value=5.3):
+            self.device.peripheralManagerIsReadyToUpdateSubscribers_(self.pm)
+        self.assertEqual(update.call_count, 3)
+        update.assert_called_with(IDLE, self.device.inputs[KEYBOARD], [self.phone])
+        self.assertTrue(self.device.ready())
+        self.assertTrue(self.device.typing_warning)
+        self.assertFalse(self.device.pending)
+
+    def test_typing_overflow_keeps_the_other_phones_queue_and_pending_touch(self):
+        from digitizer import TOUCH, EMPTY
+        from reports import KEYBOARD, IDLE, key_report
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        second = self.peer("Work", "B")
+        other = self.second_route(second)
+        self.subscribe(KEYBOARD, second)
+        self.subscribe(TOUCH, second)
+        update = self.pm.updateValue_forCharacteristic_onSubscribedCentrals_
+        update.return_value = False
+        other.send(KEYBOARD, IDLE)
+        for _ in range(64):
+            self.device.send(KEYBOARD, key_report("b"))
+            self.device.send(KEYBOARD, IDLE)
+        self.device.send(TOUCH, EMPTY)
+        self.device.send(KEYBOARD, key_report("c"))
+        self.device.send(KEYBOARD, IDLE)
+        self.assertTrue(self.device.typing_warning)
+        update.reset_mock()
+        update.return_value = True
+        self.device.peripheralManagerIsReadyToUpdateSubscribers_(self.pm)
+        self.assertEqual([(c.args[0], c.args[2]) for c in update.call_args_list],
+                         [(IDLE, [self.phone]), (EMPTY, [self.phone]), (IDLE, [second])])
+        self.assertTrue(self.device.ready() and other.ready())
+
     def test_shared_hid_isolates_subscribers_queues_and_shutdown(self):
         from digitizer import TOUCH, EMPTY
         from reports import KEYBOARD, IDLE

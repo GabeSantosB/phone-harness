@@ -239,7 +239,9 @@ class MacTests(unittest.TestCase):
         a = ui.A
         a.NSApplication.sharedApplication()
         stored = {}
-        self.enterContext(patch("cloud_client.duration_limits", return_value=(15, 30)))
+        config = self.enterContext(patch("cloud_client.cloud.config.get",
+                                         side_effect={"cloud.minutes": 15}.__getitem__))
+        network = self.enterContext(patch("cloud_client.cloud._api"))
         defaults = self.enterContext(patch.object(ui.F, "NSUserDefaults")).standardUserDefaults.return_value
         defaults.stringForKey_.side_effect = stored.get
         defaults.setObject_forKey_.side_effect = lambda value, key: stored.update({key: value})
@@ -261,25 +263,34 @@ class MacTests(unittest.TestCase):
         self.assertEqual(panel.minutes.stringValue(), "15")
         panel.steps[1].performClick_(None)
         self.assertEqual(panel.minutes.stringValue(), "16")
+        edit(panel, "1")
+        self.assertFalse(panel.steps[0].isEnabled())
+        edit(panel, "30")
+        self.assertTrue(panel.steps[1].isEnabled())
+        panel.steps[1].performClick_(None)
+        self.assertEqual(panel.minutes.stringValue(), "31")
+        self.assertNotIn("Limit", panel.limit.stringValue())
         with patch.object(panel, "sheetParent") as parent:
-            for bad in ("", "0", "-1", "31", "1.5", "not minutes"):
+            for bad in ("", "0", "-1", "1.5", "not minutes"):
                 edit(panel, bad)
                 panel.closeSettings_(None)
                 self.assertIn("whole number", panel.limit.stringValue())
                 parent.return_value.endSheet_.assert_not_called()
                 self.assertEqual(stored, {})
-            edit(panel, "7")
+            edit(panel, "90")
             panel.closeSettings_(None)
             parent.return_value.endSheet_.assert_called_once()
-        self.assertEqual(stored, {MINUTES_KEY: "7"})
-        self.assertEqual(duration(), 7)
+        self.assertEqual(stored, {MINUTES_KEY: "90"})
+        self.assertEqual(duration(), 90)
         panel = settings()
-        self.assertEqual(panel.minutes.stringValue(), "7")
+        self.assertEqual(panel.minutes.stringValue(), "90")
         with patch.object(panel, "sheetParent"):
             panel.follow.performClick_(None)
             panel.closeSettings_(None)
         self.assertEqual(stored, {})
         self.assertEqual(duration(), 15)
+        self.assertTrue(all(c.args == ("cloud.minutes",) for c in config.call_args_list))
+        network.assert_not_called()
 
     def test_appearance_is_remembered(self):
         import preview_ui as ui

@@ -667,16 +667,23 @@ class CloudWindowTests(unittest.TestCase):
         self.assertGreater(chooser.document.frame().size.height, chooser.scroll.contentSize().height)
         self.assertEqual(len(chooser.local_rows), 9)
 
-    def test_android_footer_controls_reconnect_and_late_actions(self):
-        from .test_mac_preview import MacTests
+    def open_test_viewer(self, phone):
         from cloud_ui import W
-        self.me["available"][1].update(session="droid", state="running")
-        self.board.open_cloud(api.phones(self.me)[1], None)
+        self.board.open_cloud(phone, None)
         pane = self.board.current
+        # These tests install a viewer by hand. Drive ticks explicitly so a
+        # retry of the mocked Loading response can't unload it during setup.
+        pane.timer.invalidate()
         self.pump(lambda: not pane.busy)
         pane.viewer = W.WKWebView.new()
         pane.deadline = time.time() + 60
         pane.layout()
+        return pane
+
+    def test_android_footer_controls_reconnect_and_late_actions(self):
+        from .test_mac_preview import MacTests
+        self.me["available"][1].update(session="droid", state="running")
+        pane = self.open_test_viewer(api.phones(self.me)[1])
         self.http.return_value = {"ops": ["nav.home", "nav.back", "nav.recents", "screen.capture",
                                           "screen.bounds", "input.press", "raw"]}
         pane.webView_didFinishNavigation_(pane.viewer, None)
@@ -694,7 +701,9 @@ class CloudWindowTests(unittest.TestCase):
         with patch("cloud_ui.background") as worker:
             pane.fetch_buttons(pane.viewer)
             stale = worker.call_args.args[1]
-            pane.poll()
+            pane.next_check = 0
+            pane.tick_(pane.timer)
+            self.assertEqual(worker.call_count, 2)
             checked = worker.call_args.args[1]
             pane.refresh.performClick_(None)
             self.assertIsNone(pane.viewer)
@@ -708,12 +717,8 @@ class CloudWindowTests(unittest.TestCase):
         self.http.assert_not_called()
 
     def test_failed_button_lookup_leaves_video_and_reconnect_available(self):
-        from cloud_ui import W
-        self.board.open_cloud(self.phone, None)
-        pane = self.board.current
-        self.pump(lambda: not pane.busy)
-        pane.viewer = web = W.WKWebView.new()
-        pane.deadline = time.time()+60
+        pane = self.open_test_viewer(self.phone)
+        web = pane.viewer
         self.http.side_effect = TimeoutError()
         pane.webView_didFinishNavigation_(web, None)
         self.pump(lambda: "Controls unavailable" in pane.status.stringValue())

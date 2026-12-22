@@ -887,6 +887,8 @@ class Preview(F.NSObject):
         active = bool(self.controls)
         link = self.existing_link()
         pairing = bool(self.device and not link and not self.device.ready() and not session.stopping)
+        waiting_for_target = bool(link and link.target and not self.device.ready()
+                                  and self.device.ignored_subscriber and not session.stopping)
         self.canvas.setHidden_(not live)
         self.welcome.card.setHidden_(live)
         self.welcome.show(session)
@@ -915,6 +917,9 @@ class Preview(F.NSObject):
             elif link:
                 title = "Stop Waiting"
                 status = self.device.status
+                if waiting_for_target:
+                    hint = ("Ignored a different Bluetooth connection.\n"
+                            "Unlock the selected iPhone and keep it nearby.")
                 if not self.device.kinds:
                     if link.attached:
                         status = "Linked · No input"
@@ -963,10 +968,10 @@ class Preview(F.NSObject):
                                   if not link else "Bluetooth connection options")
         self.missing.setHidden_(not pairing)
         self.missing.setTitle_("Retry or Reconnect…" if self.stalled else "Pairing Help…")
-        self.pair_tip.setHidden_(not (live and pairing))
+        self.pair_tip.setHidden_(not (live and (pairing or waiting_for_target)))
         self.pair_tip.setStringValue_(self.notice or hint)
         self.pair_tip.setToolTip_(hint)
-        self.hint.setHidden_(bool(pairing or offer or (active and not self.notice)))
+        self.hint.setHidden_(bool(pairing or offer or (live and waiting_for_target) or (active and not self.notice)))
         if pairing and not live:
             self.welcome.guide.setStringValue_(PAIRING_TIP)
         if not session.stopping and not self.device:

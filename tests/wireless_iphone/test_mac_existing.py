@@ -152,14 +152,48 @@ class ExistingTests(unittest.TestCase):
         self.assertTrue(self.device.ready())
         self.pm.removeAllServices.assert_not_called()
 
-    def test_mismatched_subscriber_stops_and_releases_only_our_request(self):
+    def test_unrelated_subscriptions_do_not_cancel_or_take_over_a_selected_link(self):
+        from digitizer import TOUCH, EMPTY
+        from reports import KEYBOARD, IDLE
+        other = self.peer("Test Phone", "other")
+        self.link.choose(self.phone)
+        self.subscribe(KEYBOARD, other)
+        self.subscribe(TOUCH, other)
+        self.assertIsNone(self.device.error)
+        self.assertIsNone(self.device.peer)
+        self.assertFalse(self.device.kinds)
+        self.assertTrue(self.device.ignored_subscriber)
+        self.assertIs(self.link.target, self.phone)
+        self.link.centralManager_didConnectPeripheral_(self.cm, self.phone)
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH, other)
+        self.device.send(KEYBOARD, IDLE)
+        send = self.pm.updateValue_forCharacteristic_onSubscribedCentrals_
+        send.assert_not_called()
+        self.assertFalse(self.device.ready())
+        self.subscribe(TOUCH)
+        self.assertTrue(self.device.ready())
+        self.subscribe(KEYBOARD, other)
+        self.device.peripheralManager_central_didUnsubscribeFromCharacteristic_(
+            self.pm, other, self.device.inputs[KEYBOARD])
+        self.assertTrue(self.device.ready())
+        self.device.send(TOUCH, EMPTY)
+        send.assert_called_once_with(EMPTY, self.device.inputs[TOUCH], [self.phone])
+        self.cm.cancelPeripheralConnection_.assert_not_called()
+        self.device.peripheralManager_central_didUnsubscribeFromCharacteristic_(
+            self.pm, self.phone, self.device.inputs[TOUCH])
+        self.assertFalse(self.device.ready())
+        self.cm.cancelPeripheralConnection_.assert_called_once_with(self.phone)
+
+    def test_unrelated_subscriber_cannot_extend_the_selected_links_timeout(self):
         from reports import KEYBOARD
         self.link.choose(self.phone)
-        self.subscribe(KEYBOARD, self.peer("Test Phone", "other"))
-        self.assertIn("different device", self.device.error)
-        self.cm.cancelPeripheralConnection_.assert_called_once_with(self.phone)
-        self.assertIsNone(self.device.manager)
+        deadline = self.link.deadline
+        self.subscribe(KEYBOARD, self.peer("Test Phone", "unselected"))
+        self.link.check(deadline + 1)
+        self.assertIn("did not respond", self.link.failure)
         self.assertFalse(self.device.ready())
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
 
     def test_timeout_and_late_callback(self):
         self.link.choose(self.phone)
@@ -393,10 +427,15 @@ class ExistingTests(unittest.TestCase):
         app = self.waiting_window()
         self.link.choose(self.phone)
         other = self.peer("Test Phone", "B")
+        self.subscribe(TOUCH, other)
+        self.assertIsNone(self.device.error)
         chars = self.device.inputs = {KEYBOARD: MagicMock(), TOUCH: MagicMock()}
         chars[KEYBOARD].subscribedCentrals.return_value = [self.phone]
         chars[TOUCH].subscribedCentrals.return_value = [other]
         self.picture(app)
+        self.assertFalse(app.pair_tip.isHidden())
+        self.assertIn("selected iPhone", app.pair_tip.stringValue())
+        self.assertIn("selected iPhone", self.device.progress())
         self.assertFalse(self.device.ready())
         self.assertFalse(self.link.input_attached)
         app.canvas.touch(None, "down")
@@ -406,6 +445,7 @@ class ExistingTests(unittest.TestCase):
         app.tick_(None)
         self.assertTrue(self.device.ready())
         self.assertTrue(self.link.input_attached)
+        self.assertTrue(app.pair_tip.isHidden())
         self.assertIsNone(app.controls)
         with patch("preview.A.NSAlert") as alerts:
             app.existing.performClick_(None)

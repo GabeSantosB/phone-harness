@@ -172,6 +172,8 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
     def progress(self):
         detail = self.input_progress()
         if self.link and not self.ready():
+            if self.link.target and self.ignored_subscriber:
+                detail = "Ignored a different Bluetooth connection. Waiting for the selected iPhone.\n" + detail
             return self.link.note + "\n" + detail
         return detail
 
@@ -185,7 +187,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             channels = [name for kind, name in ((KEYBOARD, "Keyboard"), (TOUCH, "Touch"),
                                                  (POINTER, "Pointer")) if kind in self.kinds]
             return "Subscribed to " + ", ".join(channels) + ". " + self.status
-        if self.ignored_subscriber:
+        if self.ignored_subscriber and self.pairing:
             return ("Ignored a Bluetooth phone assigned elsewhere. Still waiting for this iPhone. "
                     "For a saved phone, select its target in Devices.")
         if self.map_requested:
@@ -324,7 +326,10 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
     @objc.python_method
     def subscribe(self, manager, central, char):
         if self.link and not self.link.accepts(central):
-            self.stop("A different device subscribed. Bluetooth control was stopped.")
+            # Publishing HID can wake other paired devices before the chosen
+            # phone subscribes. As on shared routes, only the exact target
+            # may contribute reports. Leave its request and deadline intact.
+            self.ignored_subscriber = True
             return
         if self.peer and self.peer.identifier() != central.identifier():
             self.stop("Multiple devices connected. Pair only the mirrored iPhone.")

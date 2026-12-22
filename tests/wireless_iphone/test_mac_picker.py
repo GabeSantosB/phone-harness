@@ -200,11 +200,20 @@ class PickerTests(unittest.TestCase):
 
     def test_wrong_subscriber_is_denied(self):
         from reports import KEYBOARD
+        from digitizer import TOUCH
         _, device, pm = self.select_live()
-        device.peripheralManager_central_didSubscribeToCharacteristic_(
-            pm, self.peer("Studio iPhone", "C"), device.inputs[KEYBOARD])
+        other = self.peer("Studio iPhone", "C")
+        for kind in (KEYBOARD, TOUCH):
+            device.peripheralManager_central_didSubscribeToCharacteristic_(pm, other, device.inputs[kind])
+        self.app.tick_(None)
         self.assertFalse(device.ready())
-        self.assertIn("different device", device.error)
+        self.assertIsNone(device.error)
+        self.assertIsNone(device.peer)
+        self.assertTrue(device.ignored_subscriber)
+        self.assertIs(device.link.target, self.phone)
+        self.assertIsNone(self.app.controls)
+        self.assertIs(self.app.device, device)
+        self.manager.cancelPeripheralConnection_.assert_not_called()
         pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
 
     def subscribe_and_mirror(self, name):

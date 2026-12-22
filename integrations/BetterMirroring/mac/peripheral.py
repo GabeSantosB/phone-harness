@@ -65,7 +65,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
     link = None
 
     @objc.python_method
-    def start(self, existing=False):
+    def start(self, existing=False, reserved=None):
         self.error = None
         self.status = "Starting Bluetooth…"
         self.peer = None
@@ -75,7 +75,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
         # Only keep the stages reached during this attempt. No device IDs,
         # key data or request bodies are needed to explain a stalled setup.
         self.accessed = self.map_requested = False
-        self.link = ExistingLink.new() if existing else None
+        self.link = reserved if reserved is not None else ExistingLink.new() if existing else None
         self.manager = CB.CBPeripheralManager.alloc().initWithDelegate_queue_(self, None)
 
     @objc.python_method
@@ -145,7 +145,10 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             # The system may already have an iPhone connected as a central.
             # Publish on that link without a new accessory advertisement.
             self.status = "Waiting for input…"
-            self.link.start()
+            if self.link.target is not None:
+                self.link.connect()
+            else:
+                self.link.start()
             return
         manager.startAdvertising_({CB.CBAdvertisementDataServiceUUIDsKey: [uuid("1812")],
                                    CB.CBAdvertisementDataLocalNameKey: LOCAL_NAME})

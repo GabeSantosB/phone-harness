@@ -56,6 +56,27 @@ Click **Start Session** on the Mac and allow Local Network access if asked.
 The window title stays **BetterMirroring**. The receiver name has a four-character
 suffix so you can pick the right entry if older names are still visible.
 
+#### Optional Bluetooth control target
+
+The **Bluetooth control** menu under **Start Session** or **Connect** chooses
+where clicks and typing go for one session. The iPhone chooses the AirPlay
+video source separately. BetterMirroring cannot verify that the two devices
+are the same. Check the phone before sending input.
+
+- **Choose later** leaves Bluetooth off until you use the controls in the
+  session. This is the default even if only one phone is listed.
+- Open the menu to check current Bluetooth links. If needed, **Find saved
+  phones…** looks nearby for eight seconds. Pick a phone you recognize and
+  start within 20 seconds of that search. A saved device can be out of range.
+  Phone class and names are discovery hints. Some iPhones may be absent.
+- Duplicate names are disabled. The Mac checks the selected Bluetooth
+  identifier again before connecting. A missing or expired choice leaves
+  video available. The app never picks a substitute.
+- With a valid selection, control starts automatically once the selected
+  phone subscribes to both input services and portrait video is live.
+  Conflicting reported names stop control. A matching name is no proof of
+  identity, and AirPlay may supply only a generic name.
+
 ### 2. Mirror your screen
 
 On iPhone, open Control Center and tap **Screen Mirroring** (two overlapping

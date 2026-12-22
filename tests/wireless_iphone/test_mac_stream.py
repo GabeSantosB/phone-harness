@@ -137,6 +137,8 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
                             await task
                         await asyncio.sleep(.01)
                 self.assertEqual(events, ["published"])
+                self.receiver.on_session(MagicMock(device_name="Studio iPhone"))
+                self.assertEqual(self.receiver.video_name, "Studio iPhone")
                 await asyncio.gather(self.receiver.close(), self.receiver.close())
                 self.assertEqual(events, ["published", "withdrawn", "closed"])
                 self.assertFalse(self.receiver._server.is_serving())

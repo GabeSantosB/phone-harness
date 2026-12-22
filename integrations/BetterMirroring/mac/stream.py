@@ -65,6 +65,7 @@ class PreviewReceiver(Receiver):
         self.announcement = None
         self.audio = None
         self.audio_ports = None
+        self.video_name = None
         self._lifecycle = asyncio.Lock()
         self._closing = False
 
@@ -76,6 +77,16 @@ class PreviewReceiver(Receiver):
         return info
 
     async def serve(self):
+        # A sender may provide a display name, or the library may supply
+        # "iPhone". Use it only to detect conflicts, never to identify a peer.
+        on_session = self.on_session
+
+        def remember_source(info):
+            name = getattr(info, "device_name", None)
+            self.video_name = name.strip() if isinstance(name, str) else None
+            on_session(info)
+
+        self.on_session = remember_source
         async with self._lifecycle:
             if self._closing:
                 return

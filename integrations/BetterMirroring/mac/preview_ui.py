@@ -6,6 +6,8 @@ import AppKit as A
 import Foundation as F
 import objc
 
+from control_picker import ControlPicker
+
 
 AUDIO_CHOICES = ("iPhone", "Mute")
 APPEARANCES = ("System", "Light", "Dark")
@@ -206,6 +208,17 @@ class Welcome(Paper):
         self.start.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("arrow.right", None))
         self.start.setImageHugsTitle_(True)
         self.start.setImagePosition_(A.NSImageRight)
+        self.control_row = A.NSView.alloc().initWithFrame_(((20, 24), (320, 64)))
+        self.card.addSubview_(self.control_row)
+        caption = label(self.control_row, 13, A.NSFontWeightMedium)
+        caption.setStringValue_("Bluetooth control")
+        caption.setFrame_(((0, 38), (122, 20)))
+        self.picker = ControlPicker.new()
+        target = session_button(self.control_row, "Choose later", self.picker, "open:")
+        target.setFrame_(((128, 31), (188, 33)))
+        target_hint = label(self.control_row, 12, color=MUTED)
+        target_hint.setFrame_(((0, 0), (320, 20)))
+        self.picker.build(target, target_hint)
         self.detail = label(self.card, 14, color=MUTED)
         self.detail.setFrame_(((2, 0), (356, 41)))
         self.fields = ReceiverCard.alloc().initWithFrame_(((22, 0), (316, 236)))
@@ -231,13 +244,16 @@ class Welcome(Paper):
         w, h = self.bounds().size
         # Keep the receiver, code and both Bluetooth actions together, even at 382 × 480.
         waiting = not self.fields.isHidden()
-        offset = self.fields.frame().size.height - 96 if waiting else 0
+        extra = 0 if self.detail.isHidden() else 28
+        offset = self.fields.frame().size.height - 96 if waiting else 54 + extra
         mark_size = min(112, h - 188 - offset - 32) if waiting else 112
         height = 188 + offset + mark_size
         self.card.setFrame_(((round((w - 360) / 2), round((h - height) / 2)), (360, height)))
         self.mark.setFrame_(((round((360 - mark_size) / 2), 188 + offset), (mark_size, mark_size)))
         self.heading.setFrameOrigin_((0, 138 + offset))
         self.byline.setFrameOrigin_((0, 116 + offset))
+        self.start.setFrameOrigin_((104, 50 + offset))
+        self.control_row.setFrameOrigin_((20, 24 + extra))
 
     @objc.python_method
     def row(self, title, y):
@@ -255,6 +271,7 @@ class Welcome(Paper):
         ready = bool(session and session.pin and not session.stopping)
         self.detail.setStringValue_(error or "")
         self.detail.setHidden_(not error)
+        self.control_row.setHidden_(session is not None)
         self.fields.setHidden_(not ready)
         self.destination.setStringValue_(session.name if ready else "")
         self.code.setStringValue_(session.pin if ready else "")
@@ -319,6 +336,8 @@ class SetupPage(SheetBackground):
     def build(self, receiver):
         self.y = 24
         self.text("1. Start a session", True)
+        self.text("Bluetooth control is optional. Choose later keeps control off until you ask. "
+                  "Choosing a phone targets only Bluetooth input. The app can’t verify which phone sends video.")
         self.text("Use the same trusted Wi-Fi on both devices. Click Start Session on your Mac, or Connect "
                   "after a session ends. Allow local network access if prompted. Keep your iPhone unlocked.")
         self.y += 14

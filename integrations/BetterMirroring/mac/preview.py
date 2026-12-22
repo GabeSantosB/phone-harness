@@ -252,6 +252,7 @@ class Preview(F.NSObject):
         self.welcome.show(ended=ended, error=error)
         status = "Preview ended" if ended else "No active session"
         self.status.setStringValue_("Session unavailable" if error else status)
+        self.status.setToolTip_(None)
         for item in (self.action, self.home, self.hint, self.missing, self.existing,
                      self.details_button, self.stop_button):
             item.setHidden_(True)
@@ -262,8 +263,16 @@ class Preview(F.NSObject):
     def startSession_(self, sender):
         if self.session:
             return
+        picker = self.welcome.picker
+        selected = bool(picker.selection)
+        reserved = picker.take()
         self.session = Session(audio_output=audio_output())
         self.session.worker.start()
+        if reserved:
+            self.device = Peripheral.new()
+            self.device.start(reserved=reserved)
+        elif selected:
+            self.message("Target unavailable. View only.")
         self.timer = F.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
             1 / 60, self, "tick:", None, True)
         F.NSRunLoop.mainRunLoop().addTimer_forMode_(self.timer, F.NSRunLoopCommonModes)
@@ -551,6 +560,9 @@ class Preview(F.NSObject):
                     status = "Live · No Bluetooth input" if live else "No Bluetooth input"
         if session.stopping:
             status = "Stopping…"
+        elif link and link.target:
+            status = f"Control → {link.target.name()}" if active else f"{status} · {link.target.name()}"
+        self.status.setToolTip_(status)
         self.action.setTitle_(title)
         self.action.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
             "plus.circle", None) if not self.device else None)
@@ -588,6 +600,12 @@ class Preview(F.NSObject):
             self.displayed = frame
             self.last = (frame.width, frame.height)
         link = self.existing_link()
+        if live and link and link.target:
+            video = getattr(s.receiver, "video_name", None)
+            target = (link.target.name() or "").strip().casefold()
+            if (video and video.casefold() not in ("iphone", target) and target):
+                self.device.stop("The AirPlay and Bluetooth names differ. Check both phones before retrying.")
+                link = None
         if link and (link.scanning or not self.device.ready()):
             link.check(now)
             if link.failure:
@@ -626,6 +644,7 @@ class Preview(F.NSObject):
     def applicationWillTerminate_(self, note):
         if self.timer:
             self.timer.invalidate()
+        self.welcome.picker.reset()
         self.disconnect()
         if self.session:
             self.session.stop()

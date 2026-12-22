@@ -152,9 +152,17 @@ again and verify it. A reload never restores a control assignment.
 
 ## Verification
 
-The build runs a bundled `--self-test` that constructs the native window, the
-Bluetooth service and a sample frame without advertising a device. From the
-repo root, run the offline tests on macOS with
+Run the same checks as macOS CI from the repo root. This tests the native UI,
+local controls and cloud viewer, builds a temporary app, verifies its signature
+and runs the bundled self-test. It leaves your installed app and sessions alone.
+
+```sh
+./integrations/BetterMirroring/mac/build.sh --check
+```
+
+The self-test constructs the native window, Bluetooth service and a sample
+frame without advertising a device. To run the full receiver suite separately,
+including shared and Windows tests where supported, use
 
 ```sh
 uv run --isolated --no-project --python 3.12 \

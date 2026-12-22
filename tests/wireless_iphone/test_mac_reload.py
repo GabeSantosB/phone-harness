@@ -15,6 +15,7 @@ from dev_watch import changes
 
 
 class ReloadTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "Mac reload requests require POSIX file ownership and permissions")
     def test_only_explicit_reload_gets_layout_and_never_pins_or_targets(self):
         session = SimpleNamespace(name="BetterMirroring A123", pin="1234", stopping=False)
         first = SimpleNamespace(session=session, device="test phone", phone=SimpleNamespace(slot="aa88bb99cc11"))
@@ -30,14 +31,15 @@ class ReloadTests(unittest.TestCase):
                 reload_state.save_if_requested(board)
                 self.assertFalse(reload_state.requested())
                 self.assertEqual(path.read_text(), "1:t:A123,-")
-                self.assertEqual(reload_state.parse_layout(path.read_text()), (1, False, ["A123", "-"]))
-                self.assertEqual(reload_state.parse_layout("1:t:A123.aa88bb99cc11,-.bb99cc11dd22"),
-                                 (1, False, ["A123", "-"]))
             self.assertFalse(path.exists())
             path.symlink_to(Path(folder) / "missing")
             self.assertFalse(reload_state.requested())
-            for bad in ("", "2:t:A123", "0:g:name", "-1:t:A123", "0:t:A123,"):
-                self.assertIsNone(reload_state.parse_layout(bad))
+
+    def test_layout_parser_discards_saved_targets_and_rejects_invalid_layouts(self):
+        for layout in ("1:t:A123,-", "1:t:A123.aa88bb99cc11,-.bb99cc11dd22"):
+            self.assertEqual(reload_state.parse_layout(layout), (1, False, ["A123", "-"]))
+        for bad in ("", "2:t:A123", "0:g:name", "-1:t:A123", "0:t:A123,"):
+            self.assertIsNone(reload_state.parse_layout(bad))
 
     def test_watcher_coalesces_edits_and_ignores_unrelated_files(self):
         with tempfile.TemporaryDirectory() as root:

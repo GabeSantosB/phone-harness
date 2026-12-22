@@ -502,6 +502,10 @@ class MacTests(unittest.TestCase):
         self.assertIn("View only", delegate.status.stringValue())
         delegate.canvas.touch(None, "down")
         self.assertIn("Pair for Control", delegate.notice)
+        delegate.tick_(None)
+        self.assertIn("Tap not sent", delegate.status.stringValue())
+        self.assertFalse(delegate.action.isHidden())
+        self.assertFalse(delegate.existing.isHidden())
         device = delegate.device = MagicMock(error=None, link=None)
         device.ready.return_value = True
         delegate.tick_(None)

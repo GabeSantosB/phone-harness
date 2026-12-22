@@ -256,6 +256,39 @@ class ExistingTests(unittest.TestCase):
         self.assertIsNone(app.device)
         self.assertIn("View only", app.status.stringValue())
 
+    def test_unselected_subscriber_with_other_phones_requires_explicit_target(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.lookup.return_value = [self.phone, self.peer("Another phone", "B")]
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        self.picture(app)
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.device)
+        self.assertEqual(app.existing.title(), "Choose Bluetooth target…")
+        self.assertFalse(app.existing.isHidden())
+        self.assertFalse(app.action.isHidden())
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def test_no_link_can_open_the_target_picker_without_losing_video(self):
+        import preview
+        self.lookup.return_value = []
+        app = self.waiting_window()
+        self.picture(app)
+        with patch.object(preview.A, "NSAlert") as alerts, patch.object(self.cb, "CBCentralManager"):
+            app.existing_(None)
+            sheet = alerts.new.return_value
+            sheet.addButtonWithTitle_.assert_any_call("Choose Bluetooth target…")
+            _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            choose(preview.A.NSAlertThirdButtonReturn)
+            self.assertIsNotNone(app.welcome.picker.timer)
+            app.welcome.picker.reset()
+        self.assertTrue(app.session.screen.usable())
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.device)
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
     def test_live_picture_waits_for_both_inputs_and_selected_link(self):
         from digitizer import TOUCH
         from reports import KEYBOARD

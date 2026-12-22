@@ -26,9 +26,9 @@ def paired_names(phones_only=False):
         return set()
     names = [(device.name() or "").strip().casefold() for device in devices]
     counts = Counter(names)
-    # kBluetoothDeviceClassMajorPhone. Some devices have no class information.
+    # Class 2 is a phone. BLE-only links often have no class (0 or 31).
     return {name for name, device in zip(names, devices) if name and counts[name] == 1
-            and (not phones_only or device.deviceClassMajor() == 0x02 or "iphone" in name)}
+            and (not phones_only or device.deviceClassMajor() in (0, 2, 31) or "iphone" in name)}
 
 
 class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDelegate")]):
@@ -36,6 +36,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
     manager = target = failure = None
     attached = requested = False
     scanning = nearby = False
+    query = None
     candidates = ()
     note = "Publishing keyboard and touch…"
 
@@ -81,6 +82,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         if self.nearby and now < self.deadline:
             return
         self.nearby = False
+        self.query = None
         if self.manager.state() != CB.CBManagerStatePoweredOn or now < self.check_at:
             return
         self.check_at = now + 2
@@ -94,13 +96,14 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
                      "No named device with a matching live Bluetooth link yet.")
 
     @objc.python_method
-    def find_saved(self, phones_only=False):
+    def find_saved(self, phones_only=False, query=None):
         if not self.manager or self.failure or self.target or self.scanning:
             return
         if self.manager.state() != CB.CBManagerStatePoweredOn:
             return
         self.candidates = []
-        self.allowed = paired_names(phones_only=phones_only)
+        self.query = query.strip().casefold() if query else None
+        self.allowed = {self.query} if self.query else paired_names(phones_only=phones_only)
         if not self.allowed:
             self.note = "No unambiguous saved Bluetooth names were available."
             return
@@ -131,7 +134,8 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         name = (peer.name() or "").strip().casefold()
         if nearby:
             matches = [p for label, p in self.candidates if label.casefold() == name]
-            if (time.monotonic() >= self.deadline or matches != [peer] or name not in paired_names()):
+            allowed = name == self.query if self.query else name in paired_names()
+            if (time.monotonic() >= self.deadline or matches != [peer] or not allowed):
                 self.note = "That selection expired or was ambiguous. Try again."
                 self.candidates = []
                 return False
@@ -166,6 +170,21 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
     @objc.python_method
     def accepts(self, central):
         return self.target is None or self.target.identifier() == central.identifier()
+
+    @objc.python_method
+    def unambiguous(self, central, video_name):
+        # Use Existing Connection can receive a direct iOS subscription even
+        # when the phone isn't visible as a peripheral. Never silently choose
+        # among several visible links or supersede an active nearby search.
+        if self.nearby or not central:
+            return False
+        names = {p.identifier(): p.name().strip().casefold() for p in self.connected()
+                 if (p.name() or "").strip()}
+        if not names:
+            return True
+        name = names.get(central.identifier())
+        return (len(names) == 1 and bool(name) and
+                (not video_name or video_name.casefold() in ("iphone", name)))
 
     def centralManagerDidUpdateState_(self, manager):
         if manager != self.manager:
@@ -205,4 +224,5 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
         self.allowed = set()
         self.seen = {}
         self.scanning = self.nearby = False
+        self.query = None
         self.attached = self.requested = False

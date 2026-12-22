@@ -66,6 +66,9 @@ class PreviewReceiver(Receiver):
         self.audio = None
         self.audio_ports = None
         self.video_name = None
+        self.end_reason = None
+        self._control_tasks = {}
+        self._video_owner = None
         self._lifecycle = asyncio.Lock()
         self._closing = False
 
@@ -80,13 +83,32 @@ class PreviewReceiver(Receiver):
         # A sender may provide a display name, or the library may supply
         # "iPhone". Use it only to detect conflicts, never to identify a peer.
         on_session = self.on_session
+        on_end = self.on_end
 
         def remember_source(info):
+            if self._video_owner is not None and not self.end_reason:
+                # The shared receiver closes a tab on a second session.
+                self.end_reason = "AirPlay session changed"
             name = getattr(info, "device_name", None)
             self.video_name = name.strip() if isinstance(name, str) else None
+            self._video_owner = asyncio.current_task()
             on_session(info)
 
+        def ended(reason):
+            task = asyncio.current_task()
+            phase = self._control_tasks.get(task)
+            # The library calls on_end for every closing control socket. A
+            # separate discovery probe did not own the live video session.
+            if self._video_owner is not None and task is not self._video_owner and phase == "probe":
+                return
+            if not self._closing and not self.end_reason:
+                self.end_reason = ("AirPlay sent a teardown request" if phase == "teardown" else
+                                   "AirPlay control connection closed" if phase else
+                                   "AirPlay video connection closed")
+            on_end(reason)
+
         self.on_session = remember_source
+        self.on_end = ended
         async with self._lifecycle:
             if self._closing:
                 return
@@ -131,7 +153,18 @@ class PreviewReceiver(Receiver):
                           controlPort=control.get_extra_info("sockname")[1])
         response.body = plistlib.dumps(reply, fmt=plistlib.FMT_BINARY)
 
+    async def _handle_control(self, reader, writer):
+        task = asyncio.current_task()
+        self._control_tasks[task] = "probe"
+        try:
+            await super()._handle_control(reader, writer)
+        finally:
+            self._control_tasks.pop(task, None)
+
     async def _write(self, writer, resp, req, secure):
+        task = asyncio.current_task()
+        if task in self._control_tasks and req.method.upper() not in ("OPTIONS", "GET"):
+            self._control_tasks[task] = "teardown" if req.method.upper() == "TEARDOWN" else "active"
         if req.method.upper() == "SETUP" and resp.status == 200 and resp.body.startswith(b"bplist"):
             async with self._lifecycle:
                 if self._closing:

@@ -1,5 +1,6 @@
 """Isolated receiver sockets and offscreen multi-phone windows. No radio or mDNS."""
 from importlib.util import find_spec
+import asyncio
 import socket
 import sys
 import time
@@ -47,9 +48,17 @@ class ReceiverTests(unittest.TestCase):
                 self.addCleanup(sock.close)
                 sock.sendall(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
                 self.assertIn(b"RTSP/1.0 200 OK", sock.recv(1024))
-                session.receiver.on_session(None)
-                session.receiver.on_video(picture(color))
+                async def deliver(rx, frame):
+                    rx.on_session(None)
+                    rx.on_video(frame)
+                asyncio.run_coroutine_threadsafe(deliver(session.receiver, picture(color)), session.loop).result(2)
                 self.assertTrue(session.screen.usable())
+                with socket.create_connection(("127.0.0.1", session.receiver.port), timeout=2) as probe:
+                    probe.sendall(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+                    self.assertIn(b"RTSP/1.0 200 OK", probe.recv(1024))
+                session.worker.join(.1)
+                self.assertTrue(session.screen.usable())
+                self.assertIsNone(session.receiver.end_reason)
             self.assertIsNot(first.screen.frame, second.screen.frame)
             first.stop()
             self.assertFalse(first.worker.is_alive())
@@ -117,7 +126,7 @@ class DashboardTests(unittest.TestCase):
                     self.assertEqual(pane.tile.canvas.image(), pane.canvas.image())
                     self.assertTrue(pane.view.isHidden())
                     self.assertEqual(pane.tile.status.stringValue(), "View only")
-                    for button in (pane.tile.tab, pane.tile.open, board.plus, board.toggle):
+                    for button in (pane.tile.tab, pane.tile.close, pane.tile.open, board.plus, board.toggle):
                         MacTests().assert_button_clickable(board.root, button)
         self.first.tile.open.performClick_(None)
         self.assertFalse(board.in_grid)
@@ -128,17 +137,72 @@ class DashboardTests(unittest.TestCase):
         self.assertIsNone(self.first.session)
         self.assertTrue(second.session.screen.usable())
         self.assertFalse(second.session.stopping)
-        board.close.performClick_(None)
+        board.current.tile.close.performClick_(None)
         self.assertEqual(board.panes, [second])
         second.tick_(None)
         self.assertEqual(second.existing.title(), "Use Existing Connection")
+
+    def test_close_inactive_tab_requires_confirmation_and_leaves_current_receiver(self):
+        second = self.add_second()
+        first = self.first
+        self.assertEqual(first.tile.tab.accessibilityValue(), 0)
+        self.assertEqual(second.tile.tab.accessibilityValue(), 1)
+        self.assertEqual(first.tile.close.accessibilityLabel(), "Close receiver A123")
+        with patch("dashboard.A.NSAlert") as alerts:
+            first.tile.close.performClick_(None)
+            _, respond = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            respond(self.a.NSAlertSecondButtonReturn)
+            self.assertFalse(first.session.stopping)
+            first.tile.close.performClick_(None)
+            _, respond = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            respond(self.a.NSAlertFirstButtonReturn)
+            first.session.worker.is_alive.return_value = False
+            first.tick_(None)
+        self.assertEqual(self.board.panes, [second])
+        self.assertTrue(second.session.screen.usable())
+        self.assertIs(self.board.current, second)
+
+    def test_reload_recovers_receivers_and_selection_without_restoring_control(self):
+        self.first.idle()
+        first, second = Session(), Session()
+        first.worker, second.worker = MagicMock(), MagicMock()
+        first.pin, second.pin = "0000", "1111"
+        with patch("preview.Session", side_effect=[first, second]), patch("preview.Peripheral") as radio:
+            self.board.restore("2:g:A123,-,B456")
+            radio.new.assert_not_called()
+        self.assertTrue(self.board.in_grid)
+        self.assertIs(self.board.current, self.board.panes[2])
+        self.assertIsNone(self.board.panes[1].session)
+        for tab, code in zip((self.first, self.board.current), ("A123", "B456")):
+            tab.session.worker.start.assert_called_once()
+            self.assertIsNone(tab.controls)
+            self.assertIsNone(tab.last)
+            self.assertIn(code, tab.welcome.guide.stringValue())
+            self.assertEqual(tab.status.stringValue(), "Waiting for iPhone")
+
+    def test_unexpected_end_displays_the_observed_event_until_reconnect(self):
+        first = self.first
+        first.session.receiver = MagicMock(end_reason="AirPlay video connection closed", audio=None)
+        first.session.worker.is_alive.return_value = False
+        first.tick_(None)
+        self.assertIsNone(first.session)
+        self.assertFalse(first.details_button.isHidden())
+        with patch("preview.A.NSAlert") as alerts:
+            first.details_button.performClick_(None)
+            sheet = alerts.new.return_value
+            sheet.setMessageText_.assert_called_once_with("Last connection")
+            text, = sheet.setInformativeText_.call_args.args
+            self.assertIn("AirPlay video connection closed", text)
+            self.assertIn("video frames", text)
+        self.assertEqual(first.welcome.start.title(), "Connect")
+        self.assertIn("Screen Mirroring", first.welcome.detail.stringValue())
 
     def test_setup_close_and_view_only_grid_click_send_nothing(self):
         board = self.board
         board.plus.performClick_(None)
         board.plus.performClick_(None)
         self.assertEqual(len(board.panes), 2)
-        board.close.performClick_(None)
+        board.current.tile.close.performClick_(None)
         self.assertEqual(board.panes, [self.first])
         second = self.add_second()
         self.first.device = MagicMock(error=None, link=None)

@@ -10,6 +10,7 @@ import objc
 from peripheral import Peripheral, LOCAL_NAME
 from existing import ExistingLink
 from dashboard import Dashboard
+from reload_state import RELOAD_NOTIFICATION, requested, save_if_requested
 from session import APP_NAME, Controls, Session, SPECIAL_KEYS
 from preview_ui import (INK, MUTED, PAPER, SettingsSheet, Welcome, appearance_index, apply_appearance,
                         artwork, audio_output, button, label, session_button)
@@ -146,14 +147,24 @@ def menu(owner):
 class Preview(F.NSObject):
     dashboard = None
     needs_check = False
+    close_when_stopped = False
+    reloaded_from = None
 
     def applicationDidFinishLaunching_(self, note):
         apply_appearance(appearance_index())
         self.make_window()
         Dashboard.new().build(self)
         menu(self.dashboard)
+        F.NSDistributedNotificationCenter.defaultCenter().addObserver_selector_name_object_(
+            self, "reloadApp:", RELOAD_NOTIFICATION, str(F.NSProcessInfo.processInfo().processIdentifier()))
+        if len(sys.argv) == 3 and sys.argv[1] == "--restore-tabs":
+            self.dashboard.restore(sys.argv[2])
         self.window.makeKeyAndOrderFront_(None)
         A.NSApp.activateIgnoringOtherApps_(True)
+
+    def reloadApp_(self, notification):
+        if requested():
+            A.NSApp.terminate_(None)
 
     @objc.python_method
     def make_window(self, window=None):
@@ -206,7 +217,6 @@ class Preview(F.NSObject):
         self.missing.setBordered_(False)
         self.missing.setContentTintColor_(A.NSColor.systemBlueColor())
         self.existing = session_button(self.actions, "Use Existing Connection", self, "existing:", primary=True)
-        self.existing.setToolTip_("Use the mirrored iPhone’s Bluetooth connection. Control starts automatically.")
         self.existing.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("link", None))
         for item in (self.existing, self.action):
             item.setImagePosition_(A.NSImageLeft)
@@ -289,23 +299,34 @@ class Preview(F.NSObject):
             self.timer.invalidate()
             self.timer = None
         ended = self.session is not None
+        reason = getattr(self.session.receiver, "end_reason", None) if ended and not self.session.stopping else None
+        self.end_report = None
+        if ended and isinstance(reason, str) and reason:
+            self.end_report = reason + ".\n" + self.session.playback_status()
+        self.reloaded_from = None
+        self.require_target = False
         self.welcome.picker.reset()
         self.session = self.last = self.last_state = self.displayed = None
         self.notice, self.until = "", 0
         self.canvas.setImage_(None)
         self.canvas.setHidden_(True)
         self.welcome.card.setHidden_(False)
-        self.welcome.show(ended=ended, error=error)
+        help_text = "Click Connect, then choose the new receiver\nin iPhone Screen Mirroring."
+        self.welcome.show(ended=ended, error=error or (help_text if self.end_report else None))
         status = "Preview ended" if ended else "No active session"
         self.status.setStringValue_("Session unavailable" if error else status)
         self.status.setToolTip_(None)
         for item in (self.action, self.home, self.hint, self.missing, self.existing,
                      self.details_button, self.stop_button):
             item.setHidden_(True)
+        self.details_button.setHidden_(not self.end_report)
         if self.setup:
             self.setup.page.mirror.setImage_(artwork("mirror"))
         self.layout()
         if self.dashboard:
+            if self.close_when_stopped:
+                self.close_when_stopped = False
+                self.dashboard.remove(self)
             self.dashboard.layout()
 
     def startSession_(self, sender):
@@ -372,7 +393,7 @@ class Preview(F.NSObject):
         # the HID subscriptions. Never queue a gesture for a later session.
         if not self.last:
             return
-        if not self.device and self.dashboard and self.dashboard.multiple():
+        if not self.device and (self.require_target or (self.dashboard and self.dashboard.multiple())):
             reason = "Choose a Bluetooth target."
         elif not self.device:
             reason = "Use Existing Connection or Pair for Control."
@@ -412,11 +433,12 @@ class Preview(F.NSObject):
     @objc.python_method
     def use_target(self, reserved):
         self.device = Peripheral.new()
+        self.needs_check = bool(reserved.query)
         sharing = None
         if self.dashboard:
             others = [p.device for p in self.dashboard.panes if p is not self and p.device]
             sharing = next((d for d in others if d.ready()), others[0] if others else None)
-            self.needs_check = self.dashboard.multiple()
+            self.needs_check = self.needs_check or self.dashboard.multiple()
         self.device.start(reserved=reserved, sharing=sharing)
 
     def act_(self, sender):
@@ -460,7 +482,7 @@ class Preview(F.NSObject):
         def confirm(result):
             if (result == A.NSAlertFirstButtonReturn and self.session is session and not session.stopping
                     and self.device is device and device.ready() and device.link.target is target
-                    and self.dashboard.current is self and not self.dashboard.in_grid):
+                    and (not self.dashboard or (self.dashboard.current is self and not self.dashboard.in_grid))):
                 self.enable_control()
                 self.tick_(None)
 
@@ -472,7 +494,7 @@ class Preview(F.NSObject):
         device = self.device
         if not device:
             self.notice = ""
-            if self.dashboard and self.dashboard.multiple():
+            if self.require_target or (self.dashboard and self.dashboard.multiple()):
                 session = self.session
 
                 def picked(reserved, selected):
@@ -526,14 +548,18 @@ class Preview(F.NSObject):
             sheet.addButtonWithTitle_("Cancel")
         else:
             text = device.progress()
+            if not link.manager:
+                text += ("\n\nIf your Mac asks, allow Bluetooth access for BetterMirroring. "
+                         "You can check System Settings → Privacy & Security → Bluetooth.")
             if can_search:
-                text += ("\n\nKeep your iPhone unlocked nearby. Find Saved Device checks nearby "
-                         "Bluetooth names against saved devices for eight seconds. You choose "
-                         "whether to connect. BetterMirroring does not save names.")
+                text += ("\n\nUnlock your iPhone and keep Bluetooth on. Find Saved Device checks for "
+                         "saved names nearby. If your phone isn’t listed, choose a Bluetooth target "
+                         "and use Find by iPhone name. For a new pairing, stop waiting and click Pair for Control.")
             sheet.setInformativeText_(text)
             sheet.addButtonWithTitle_("OK")
         if can_search:
             sheet.addButtonWithTitle_("Find Saved Device")
+            sheet.addButtonWithTitle_("Choose Bluetooth target…")
 
         def choose(result):
             if (self.device is not device or device.link is not link
@@ -555,6 +581,10 @@ class Preview(F.NSObject):
             search_result = A.NSAlertThirdButtonReturn if choices else A.NSAlertSecondButtonReturn
             if can_search and result == search_result:
                 link.find_saved()
+            elif can_search and result == search_result + 1:
+                self.disconnect()
+                self.require_target = True
+                self.existing_(None)
             elif selected is not None:
                 link.choose(selected, nearby)
 
@@ -609,11 +639,11 @@ class Preview(F.NSObject):
             self.message("Couldn’t open iPhone Mirroring.")
 
     def details_(self, sender):
-        if not self.session:
+        if not self.session and not self.end_report:
             return
         alert = A.NSAlert.new()
-        alert.setMessageText_("Connection details")
-        alert.setInformativeText_(self.session.playback_status() +
+        alert.setMessageText_("Connection details" if self.session else "Last connection")
+        alert.setInformativeText_((self.session.playback_status() if self.session else self.end_report) +
                                   ("\n\n" + self.device.progress() if self.device else ""))
         alert.beginSheetModalForWindow_completionHandler_(self.window, None)
 
@@ -625,6 +655,10 @@ class Preview(F.NSObject):
         self.canvas.setHidden_(not live)
         self.welcome.card.setHidden_(live)
         self.welcome.show(session)
+        if live:
+            self.reloaded_from = None
+        if self.reloaded_from and session.pin:
+            self.welcome.guide.setStringValue_(f"Was {self.reloaded_from} · Choose this receiver on iPhone")
         self.stop_button.setHidden_(False)
         self.stop_button.setEnabled_(not session.stopping)
         self.details_button.setHidden_(False)
@@ -691,14 +725,24 @@ class Preview(F.NSObject):
                                 "Choose your iPhone" if link.candidates and not self.device.peer
                                 else "Connection options")
         self.existing.setHidden_(not offer)
-        self.existing.setToolTip_("Use the mirrored iPhone’s Bluetooth connection. Control starts automatically."
+        self.existing.setToolTip_("Use an existing Bluetooth link for input. Check which phone is mirroring first."
                                   if not link else "Bluetooth connection options")
         self.missing.setHidden_(not self.stalled)
         self.hint.setHidden_(bool(self.stalled or offer or (active and not self.notice)))
-        if not session.stopping and not self.device and self.dashboard and self.dashboard.multiple():
-            self.action.setHidden_(True)
+        multiple = bool(self.dashboard and self.dashboard.multiple())
+        if not session.stopping and not self.device and (self.require_target or multiple):
+            self.action.setHidden_(multiple)
+            self.existing.setHidden_(False)
+            self.hint.setHidden_(True)
+            if self.notice:
+                self.status.setStringValue_("View only · Choose a target" if live else "Choose a Bluetooth target")
             self.existing.setTitle_("Cancel search" if self.welcome.picker.timer else "Choose Bluetooth target…")
             self.existing.setToolTip_("Choose the Bluetooth input destination for this receiver.")
+        elif live and not self.device and not session.stopping and self.notice:
+            # Do not hide the action needed to fix a blocked tap.
+            self.status.setStringValue_(self.notice.split(". ", 1)[0] + " · Choose control below")
+            self.hint.setHidden_(True)
+            self.existing.setHidden_(False)
         elif (self.needs_check and not active and link and link.target and self.device.ready()
               and live and self.last[0] < self.last[1] and not session.stopping):
             self.existing.setTitle_("Check Control…")
@@ -765,7 +809,12 @@ class Preview(F.NSObject):
         link = self.existing_link()
         if (live and link and not self.controls and not self.needs_check and self.last[0] < self.last[1]
                 and self.device.ready() and not self.window.attachedSheet()):
-            self.enable_control()
+            if not link.target and not link.unambiguous(self.device.peer, getattr(s.receiver, "video_name", None)):
+                self.disconnect()
+                self.require_target = True
+                self.message("Select a Bluetooth target.")
+            else:
+                self.enable_control()
         if now > self.until:
             self.notice = ""
         self.stalled = bool(self.device and not link and not self.device.ready()
@@ -786,6 +835,8 @@ class Preview(F.NSObject):
         A.NSApp.terminate_(None)
 
     def applicationWillTerminate_(self, note):
+        if self.dashboard:
+            save_if_requested(self.dashboard)
         for pane in self.dashboard.panes if self.dashboard else [self]:
             pane.shutdown()
 

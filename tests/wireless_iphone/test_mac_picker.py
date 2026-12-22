@@ -65,8 +65,10 @@ class PickerTests(unittest.TestCase):
         self.central.alloc.assert_not_called()
         self.assertEqual(self.picker.button.accessibilityLabel(), "Bluetooth control")
         self.assertEqual(self.picker.button.accessibilityValue(), "Choose later")
-        menu = self.open(self.peer("Headphones", "H"))
-        self.assertFalse(menu.itemWithTitle_("No connected phones found").isEnabled())
+        menu = self.open()
+        self.assertFalse(menu.itemWithTitle_("No connected devices found").isEnabled())
+        self.assertTrue(menu.itemWithTitle_("Find by iPhone name…").isEnabled())
+        self.assertTrue(menu.itemWithTitle_("Refresh connections").isEnabled())
         self.manager.state.return_value = self.cb.CBManagerStatePoweredOff
         self.assertFalse(self.picker.menu().itemWithTitle_("Bluetooth unavailable").isEnabled())
         self.start()
@@ -83,6 +85,42 @@ class PickerTests(unittest.TestCase):
         self.assertIsNone(self.picker.link)
         self.assertEqual(self.picker.button.title(), "Choose later")
         self.assertIsNone(self.app.device)
+
+    def test_custom_named_live_ble_link_does_not_need_a_saved_phone_class(self):
+        from existing import paired_names
+        phone = self.peer("Desk", "A", 0)
+        menu = self.open(phone)
+        self.assertTrue(menu.itemWithTitle_("Desk").isEnabled())
+        self.assertIsNone(self.picker.selection)
+        self.saved.return_value = [phone]
+        self.assertIn("desk", paired_names(phones_only=True))
+        menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_("Desk"))
+        self.assertEqual(self.picker.take().target, phone)
+        self.manager.connectPeripheral_options_.assert_not_called()
+
+    def test_find_by_name_requires_selection_then_control_check(self):
+        import AppKit as a
+        menu = self.open()
+        with patch("control_picker.A.NSAlert") as alerts:
+            menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_("Find by iPhone name…"))
+            sheet = alerts.new.return_value
+            field, = sheet.setAccessoryView_.call_args.args
+            field.setStringValue_(" Desk ")
+            _, search = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            search(a.NSAlertFirstButtonReturn)
+        link = self.picker.link
+        self.assertTrue(link.scanning)
+        for name in ("Other", "desk"):
+            link.centralManager_didDiscoverPeripheral_advertisementData_RSSI_(
+                self.manager, self.peer(name, name), {}, -42)
+        link.check(link.deadline)
+        self.manager.connectPeripheral_options_.assert_not_called()
+        menu = self.picker.menu()
+        self.assertIsNone(menu.itemWithTitle_("Other"))
+        menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_("desk"))
+        self.start()
+        self.assertTrue(self.app.needs_check)
+        self.assertIsNone(self.app.controls)
 
     def test_minimum_layout_and_ended_state_in_both_themes(self):
         import preview_ui as ui

@@ -26,6 +26,26 @@ The app opens idle. Click the gear in the lower
 right or press ⌘, to open **Settings**. The **Setup** tab has the illustrated
 guide, available before and during a session.
 
+### Reload during local development
+
+Run `./integrations/BetterMirroring/mac/build.sh --watch` from the repo root
+while developing. The watcher starts with the current files and rebuilds
+when you save Mac app code, shared Python code, artwork or the PyInstaller
+spec. Use `./integrations/BetterMirroring/mac/build.sh --reload` for one
+immediate rebuild and restart.
+
+After the signature and self-test pass, the watcher quits and reopens the
+same copy in Applications, even during mirroring. A failed build leaves
+the running app in place. Press Control-C to stop watching.
+
+The app restores the tab layout, selected tab or grid and starts a **fresh
+receiver** in each previously active tab. The previous suffix helps you
+identify each tab. On each iPhone, open **Control Center → Screen Mirroring**
+and choose the new receiver. Enter the new code if prompted. The old AirPlay
+connection ends when the process exits. Only the iPhone can initiate the
+next stream. Select Bluetooth control again if needed. No Bluetooth targets,
+codes or phone content are passed between builds. A normal launch starts idle.
+
 ## Appearance and audio
 
 In **Settings → Preferences**, choose **System**, **Light** or **Dark**. System follows
@@ -65,17 +85,20 @@ are the same. Check the phone before sending input.
 
 - **Choose later** leaves Bluetooth off until you use the controls in the
   session. This is the default even if only one phone is listed.
-- Open the menu to check current Bluetooth links. If needed, **Find saved
-  phones…** looks nearby for eight seconds. Pick a phone you recognize and
-  start within 20 seconds of that search. A saved device can be out of range.
-  Phone class and names are discovery hints. Some iPhones may be absent.
+- The menu shows named Bluetooth links, including devices with custom names.
+  Other devices can appear. If yours is missing, unlock the iPhone, turn on
+  Bluetooth and click **Refresh connections**. Try **Find saved phones…** if
+  offered, or **Find by iPhone name…** with the exact name in **Settings →
+  General → About → Name**. Both searches take eight seconds. Select the
+  device and start within 20 seconds. iOS may hide the name even when nearby.
 - Duplicate names are disabled. The Mac checks the selected Bluetooth
   identifier again before connecting. A missing or expired choice leaves
   video available. The app never picks a substitute.
-- In a single session, control starts automatically once the selected
-  phone subscribes to both input services and portrait video is live.
-  Conflicting reported names stop control. A matching name is no proof of
-  identity, and AirPlay may supply only a generic name.
+- A single selected existing link starts control automatically once both
+  input services are subscribed and portrait video is live. When searching
+  by typed name or adding control with several sessions, click **Check
+  Control…** and verify the receiver on the phone first. A matching name
+  cannot prove identity, and AirPlay may supply only a generic name.
 
 ### 2. Mirror your screen
 
@@ -98,7 +121,9 @@ live picture when mirroring starts.
 
 - **Same Apple Account or saved pairing** — click **Use Existing Connection**.
   If needed, open **Connection options → Find Saved Device** and choose your
-  iPhone. See the [shared account guide](#if-the-mac-and-iphone-share-an-apple-account).
+  iPhone. If no devices appear, **Connection options → Choose Bluetooth
+  target…** also lets you search by name without ending video.
+  See the [shared account guide](#if-the-mac-and-iphone-share-an-apple-account).
 - **New pairing** — click **Pair for Control**. On the same iPhone, open
   **Settings → Bluetooth**, tap **PH Keys** or your Mac's name and confirm
   the matching codes promptly on both devices.
@@ -120,7 +145,7 @@ Keep the phone upright and unlocked. In a single session with **Use Existing Con
 control starts automatically once video is live and the phone subscribes to
 both keyboard and touch. For a new pairing, click **Enable Control**.
 
-When you see **Control on**, click to tap, drag to swipe, or
+When you see **Control on** or **Control →** your phone’s name, click to tap, drag to swipe, or
 focus a text field and type with a US English keyboard. **Home** sends
 Command-H to iOS. Only the active window can send input.
 
@@ -168,8 +193,9 @@ behavior still needs verification.
 - **Connect** creates a fresh receiver name and code in the same window.
   Select the new receiver on the iPhone. The devices may remember their
   Bluetooth pairing.
-- The **×** in the toolbar closes an unused setup tab. Closing the Mac window
-  quits the app and ends all sessions. The macOS build has no session countdown.
+- The **×** on a tab closes that tab. Closing a live tab asks for confirmation.
+  Closing the Mac window quits the app and ends all sessions. The macOS build
+  has no session countdown.
 
 ## If the Mac and iPhone share an Apple Account
 
@@ -261,6 +287,10 @@ system settings. A missing listing alone cannot identify the cause.
 - If a video freezes, check whether it also stops on the phone. Click **ⓘ Connection details**
   to see a snapshot of decoded video frames, the session's audio mode and
   any packets discarded by the built-in receiver. Reopen the panel to refresh.
+- If video ends unexpectedly and **ⓘ** is still visible, open it before
+  reconnecting. **Last connection** shows the observed AirPlay event, frame
+  count and audio mode. A socket closing alone cannot tell who stopped the
+  session or why. Click **Connect** and choose the new receiver on the iPhone.
 - Bluetooth support depends on macOS accepting the HID service and the phone
   subscribing to both input reports. If pairing stalls, cancel pairing and
   retry. A rejected service leaves the app usable for viewing.

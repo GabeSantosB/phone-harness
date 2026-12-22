@@ -221,6 +221,8 @@ class Welcome(Paper):
         self.picker.build(target, target_hint)
         self.detail = label(self.card, 14, color=MUTED)
         self.detail.setFrame_(((2, 0), (356, 41)))
+        self.guide = label(self.card, 12, color=MUTED)
+        self.guide.setFrame_(((0, 241), (360, 18)))
         self.fields = ReceiverCard.alloc().initWithFrame_(((22, 0), (316, 236)))
         self.card.addSubview_(self.fields)
         for y in (187, 139):
@@ -245,7 +247,7 @@ class Welcome(Paper):
         # Keep the receiver, code and both Bluetooth actions together, even at 382 × 480.
         waiting = not self.fields.isHidden()
         extra = 0 if self.detail.isHidden() else 28
-        offset = self.fields.frame().size.height - 96 if waiting else 54 + extra
+        offset = self.fields.frame().size.height - 88 if waiting else 54 + extra
         mark_size = min(112, h - 188 - offset - 32) if waiting else 112
         height = 188 + offset + mark_size
         self.card.setFrame_(((round((w - 360) / 2), round((h - height) / 2)), (360, height)))
@@ -273,6 +275,8 @@ class Welcome(Paper):
         self.detail.setHidden_(not error)
         self.control_row.setHidden_(session is not None)
         self.fields.setHidden_(not ready)
+        self.guide.setHidden_(not ready)
+        self.guide.setStringValue_("On iPhone, open Control Center → Screen Mirroring")
         self.destination.setStringValue_(session.name if ready else "")
         self.code.setStringValue_(session.pin if ready else "")
         self.start.setHidden_(ready)
@@ -344,12 +348,16 @@ class SetupPage(SheetBackground):
         self.text("2. Mirror your screen", True)
         self.text("On iPhone, open Control Center and tap Screen Mirroring. Choose the BetterMirroring "
                   "name with the four characters shown on your Mac. Enter the AirPlay code if asked.")
+        self.text("After a development reload, select the new receiver shown in each tab. "
+                  "Choose Bluetooth control again if you need it.")
         self.mirror = self.picture("mirror", 148, "Screen Mirroring in Control Center and the receiver list", receiver)
         self.text("3. Connect Bluetooth for control", True)
         self.text("For viewing only, skip the remaining steps. For control, allow Bluetooth access on your Mac.")
-        self.text("For a saved pairing or shared Apple Account, click Use Existing Connection. If needed, "
-                  "open Connection options → Find Saved Device. Choose the same iPhone you’re mirroring.")
-        self.text("For a new pairing, click Pair for Control. On iPhone, open Settings → Bluetooth. "
+        self.text("With one session open, try Use Existing Connection first. If needed, open "
+                  "Connection options → Find Saved Device and choose the iPhone you’re mirroring.")
+        self.text("If the Bluetooth control menu is empty, unlock your iPhone and click Refresh connections. "
+                  "Or choose Find by iPhone name and enter the name in Settings → General → About → Name.")
+        self.text("For a new pairing, keep just one session open and click Pair for Control. On iPhone, open Settings → Bluetooth. "
                   "Tap your Mac’s name or PH Keys and confirm the matching codes on both devices.")
         self.picture("bluetooth", 93, "Example of PH Keys in Bluetooth settings for a new pairing")
         self.text("4. Turn on Zoom for touch", True)
@@ -359,7 +367,8 @@ class SetupPage(SheetBackground):
         self.text("5. Control your iPhone", True)
         self.text("Hold your iPhone upright. With Use Existing Connection, control starts automatically "
                   "when video and Bluetooth input are ready. For a new pairing, click Enable Control.")
-        self.text("Once you see Control on, click to tap, drag to swipe or type in a text field.")
+        self.text("If Check Control appears, confirm the phone and receiver before enabling input. "
+                  "Once you see Control on or Control → your phone’s name, click to tap, drag to swipe or type in a text field.")
         self.text("Stop Control keeps video running. Click the power icon (Stop Session) next to Settings "
                   "to end both connections and leave BetterMirroring open.")
         self.text("6. Add another iPhone", True)

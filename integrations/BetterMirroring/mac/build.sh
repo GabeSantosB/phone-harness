@@ -2,8 +2,24 @@
 # Build privately and replace the single per-user installation after verification.
 set -eu
 cd "$(dirname "$0")/../../.."
+mac=integrations/BetterMirroring/mac
+run_dev() {
+    uv run --isolated --no-project --python 3.12 --with 'pyobjc-framework-Cocoa==13.1' \
+        python -u "$mac/dev_watch.py" "$@"
+}
+case "${1:-}" in
+    --watch) run_dev; exit ;;
+    --reload|"") ;;
+    *) echo "Usage: $0 [--watch | --reload]" >&2; exit 2 ;;
+esac
 apps="$HOME/Applications"
 target="$apps/BetterMirroring.app"
+check_target() {
+    if [ -L "$target" ] || { [ -e "$target" ] && [ "$(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist")" != com.phone-harness.iphone-preview ]; }; then
+        echo "Unexpected app or link at $target. Leaving it untouched." >&2
+        exit 1
+    fi
+}
 mkdir -p "$apps"
 stage=$(mktemp -d "$apps/.bettermirroring.XXXXXXXX")
 cleanup() {
@@ -26,16 +42,19 @@ bundle="$stage/BetterMirroring.app"
 codesign --verify --deep --strict "$bundle"
 "$bundle/Contents/MacOS/BetterMirroring" --self-test
 
-if pgrep -x BetterMirroring >/dev/null; then
+if [ "${1:-}" = "--reload" ]; then
+    check_target
+    layout=$(run_dev --quit-installed)
+elif pgrep -x BetterMirroring >/dev/null; then
     echo "Build verified. Quit BetterMirroring to finish installing, or press Ctrl-C to cancel."
     while pgrep -x BetterMirroring >/dev/null; do sleep 1; done
 fi
-if [ -e "$target" ] || [ -L "$target" ]; then
-    if [ -L "$target" ] || [ "$(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist")" != com.phone-harness.iphone-preview ]; then
-        echo "Unexpected app or link at $target. Leaving it untouched." >&2
-        exit 1
-    fi
+check_target
+if [ -e "$target" ]; then
     mv "$target" "$stage/previous"
 fi
 mv "$bundle" "$target"
 echo "Installed $target"
+if [ "${1:-}" = "--reload" ]; then
+    /usr/bin/open "$target" --args --restore-tabs "$layout"
+fi

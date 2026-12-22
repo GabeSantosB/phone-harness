@@ -119,7 +119,7 @@ class PickerTests(unittest.TestCase):
         self.assertIsNone(menu.itemWithTitle_("Other"))
         menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_("desk"))
         self.start()
-        self.assertTrue(self.app.needs_check)
+        self.assertIsNotNone(self.app.device.link.target)
         self.assertIsNone(self.app.controls)
 
     def test_minimum_layout_and_ended_state_in_both_themes(self):
@@ -271,3 +271,20 @@ class PickerTests(unittest.TestCase):
                 self.assertIs(link.target, known)
                 link.stop()
             self.manager.connectPeripheral_options_.assert_not_called()
+
+    def test_another_tab_claiming_saved_target_invalidates_an_open_choice(self):
+        from Foundation import NSUUID
+        key = NSUUID.UUID()
+        peer = self.peer("Studio", key)
+        choices = {str(key): "Saved"}
+        self.picker.saved_choices = choices.copy
+        self.open()
+        self.manager.retrievePeripheralsWithIdentifiers_.return_value = [peer]
+        menu = self.picker.menu()
+        title = f"Saved · Studio  (…{str(key)[-6:]})"
+        menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_(title))
+        self.assertIsNotNone(self.picker.selection)
+        choices.clear()
+        self.assertIsNone(self.picker.take())
+        self.manager.connectPeripheral_options_.assert_not_called()
+        self.peripheral.alloc.assert_not_called()

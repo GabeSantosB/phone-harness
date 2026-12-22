@@ -354,27 +354,30 @@ class SetupPage(SheetBackground):
         self.mirror = self.picture("mirror", 148, "Screen Mirroring in Control Center and the receiver list", receiver)
         self.text("3. Connect Bluetooth for control", True)
         self.text("For viewing only, click Save Phone once the picture appears. For control, allow Bluetooth access on your Mac.")
-        self.text("Click Choose Bluetooth target to select an already paired phone. If needed, "
-                  "try Find saved phones or Listen for a paired iPhone with one receiver open.")
+        self.text("Already paired? Click Choose Bluetooth target and pick your iPhone. "
+                  "Saved targets can be offline. Check the receiver on the iPhone before enabling control.")
         self.text("If the Bluetooth control menu is empty, unlock your iPhone and click Refresh connections. "
                   "Or choose Find by iPhone name and enter the name in Settings → General → About → Name.")
-        self.text("For a new pairing, open the right receiver tab and click Pair for Control. On iPhone, open Settings → Bluetooth. "
-                  "Tap your Mac’s name or PH Keys and confirm the matching codes on both devices.")
-        self.text("Pair one phone at a time. Other phones can keep mirroring. If input is missing, click Fix Control "
-                  "to retry the selected phone or start Bluetooth pairing.")
+        self.text("For a new phone, click Pair for Control → Start Pairing in its tab. Open Settings → Bluetooth "
+                  "on just that iPhone and tap your Mac or PH Keys. Minimize BetterMirroring if the Mac prompt is hidden.")
+        self.text("Compare the two Bluetooth codes. Cancel if either is missing or they differ. "
+                  "The AirPlay code is separate. Connected on iPhone can appear before input is ready.")
+        self.text("Click Pairing Help to choose a saved target or restart pairing. After a delay the button reads "
+                  "“Retry or Reconnect”. "
+                  "For a selected target, Fix Control retries the same phone. Other tabs can keep mirroring.")
         self.picture("bluetooth", 93, "Example of PH Keys in Bluetooth settings for a new pairing")
         self.text("4. Turn on Zoom for touch", True)
         self.text("On iPhone, open Settings → Accessibility → Zoom. Turn on Zoom and leave it on at 1×. "
                   "If the screen enlarges, double-tap with three fingers to return to normal size.")
         self.picture("zoom", 104, "Zoom enabled at 1× with the three-finger double-tap gesture")
         self.text("5. Control your iPhone", True)
-        self.text("Hold your iPhone upright. Click Check Control or Enable Control for a new pairing. "
-                  "Confirm the phone and receiver before enabling input, even for a saved phone. "
+        self.text("Hold your iPhone upright. When Input ready appears, click Check Control. "
+                  "Confirm the phone and receiver, then click Enable Control. "
                   "Once you see Control on or Control → your phone’s name, click to tap, drag to swipe or type in a text field.")
         self.text("6. Save your phone", True)
         self.text("Click Save Phone below the picture. Give it a label, then open Devices to reconnect later. "
                   "Choose the new receiver on the iPhone. Select the saved Bluetooth target and confirm it again.")
-        self.text("Stop Control keeps video running. Click the power icon (Stop Session) next to Settings "
+        self.text("Disconnect Input and Stop Control keep video running. Click the power icon (Stop Session) next to Settings "
                   "to end both connections and leave BetterMirroring open.")
         self.text("7. Add another iPhone", True)
         self.text("Click + to open another tab. Choose a different Bluetooth target for control, then "

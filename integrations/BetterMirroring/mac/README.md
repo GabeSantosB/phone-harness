@@ -118,11 +118,14 @@ The Bluetooth choices appear below the AirPlay code and move below the
 live picture when mirroring starts.
 
 - **Paired phone** — click **Choose Bluetooth target…** and select the correct
-  phone. Try **Find saved phones…** or **Find by iPhone name…** if needed.
+  phone. Saved targets can appear in a fresh tab even while offline.
+  Try **Find saved phones…** or **Find by iPhone name…** if needed.
   See the [shared account guide](#if-the-mac-and-iphone-share-an-apple-account).
-- **New pairing** — click **Pair for Control**. On the same iPhone, open
-  **Settings → Bluetooth**, tap **PH Keys** or your Mac's name and confirm
-  the matching codes promptly on both devices.
+- **New pairing** — click **Pair for Control → Start Pairing**. On the same
+  iPhone, open **Settings → Bluetooth** and tap **PH Keys** or your Mac's
+  name. Minimize BetterMirroring if the Mac request is behind it. Compare
+  the two Bluetooth codes and confirm only if they match. Cancel if either
+  is missing or they differ. The AirPlay code is separate.
 
 <img src="artwork/bluetooth.svg" width="340" alt="Example of PH Keys in iPhone Bluetooth settings for a new pairing">
 
@@ -137,10 +140,12 @@ when Zoom is off even if typing works.
 
 ### 5. Control your iPhone
 
-Keep the phone upright and unlocked. For a new pairing, click **Enable Control**
-and verify that you just confirmed the codes on this iPhone. For an existing
-link, wait for portrait video and both input subscriptions. Click **Check
-Control…** and check the receiver on that phone before enabling input.
+Keep the phone upright and unlocked. **Input ready** means the phone has
+subscribed to keyboard and touch. Click **Check Control…** and verify the
+Bluetooth target and the receiver selected in Screen Mirroring on that
+iPhone. For a new pairing, also check that you confirmed matching codes.
+Click **Enable Control** only when sure. **Disconnect Input** drops the
+pending input connection and leaves video running.
 
 When you see **Control on** or **Control →** your phone’s name, click to tap, drag to swipe, or
 focus a text field and type with a US English keyboard. **Home** sends
@@ -173,7 +178,7 @@ A remembered device can be offline. Confirm the target and receiver each time.
    receiver matching the four characters on its tab. Repeat for each phone.
    Only the iPhone can start its video stream.
 3. In each tab, select **Choose Bluetooth target…** for an existing connection
-   or **Pair for Control** for a new phone. Pair one at a time. Other tabs
+   or **Pair for Control → Start Pairing** for a new phone. Pair one at a time. Other tabs
    can keep mirroring. On the new phone, open **Settings → Bluetooth**, tap
    the Mac or **PH Keys** and confirm matching codes on both devices. Set
    **Accessibility → Zoom** to 1× with Zoom on. Confirm the Bluetooth
@@ -269,8 +274,11 @@ pairing and can fail before notifying the preview.
 If you tap or type before enabling control, BetterMirroring explains what is
 missing. It discards that input immediately. Nothing is replayed later.
 
-After ten seconds, click **Pairing stalled or Mac missing?** in the window.
-The first line shows how far the current attempt got. **ⓘ Connection details** also shows a
+During a new pairing, **Pairing Help…** is available immediately. After
+35 seconds without both input subscriptions it changes to **Retry or Reconnect…**.
+This is a help reminder. The app has no system pairing timeout signal.
+Click it to choose a saved Bluetooth target or retry pairing without stopping
+AirPlay. Dismiss old pairing prompts first. **ⓘ Connection details** also shows a
 snapshot. Reopen it to refresh. If no requests reached the app, the app
 cannot tell which step of system pairing failed. A request for the input
 layout means the phone reached the Bluetooth service. Only subscriptions
@@ -286,7 +294,7 @@ to both keyboard and touch make control available.
   Devices**. Look for **PH Keys** or the Mac’s name. You can test this
   before starting Screen Mirroring.
 - **View Only** leaves AirPlay running and stops Bluetooth pairing.
-- **Open iPhone Mirroring** ends AirPlay and opens Apple's separate app for
+- During new pairing, **ⓘ → Open iPhone Mirroring** ends AirPlay and opens Apple's separate app for
   control. Lock the iPhone and keep it nearby. Both devices need the same
   Apple Account with two-factor authentication. See
   [Apple's requirements](https://support.apple.com/en-us/120421).
@@ -313,8 +321,9 @@ system settings. A missing listing alone cannot identify the cause.
   to see a snapshot of decoded video frames, the session's audio mode and
   any packets discarded by the built-in receiver. Reopen the panel to refresh.
 - If video ends unexpectedly and **ⓘ** is still visible, open it before
-  reconnecting. **Last connection** shows the observed AirPlay event, frame
-  count and audio mode. A socket closing alone cannot tell who stopped the
+  reconnecting. **Last connection** shows the receiver, observed AirPlay event
+  and UTC time when available, frame count, audio mode and last Bluetooth
+  progress. A socket closing alone cannot tell who stopped the
   session or why. Click **Connect** and choose the new receiver on the iPhone.
 - Bluetooth support depends on macOS accepting the HID service and the phone
   subscribing to both input reports. If pairing stalls, cancel pairing and

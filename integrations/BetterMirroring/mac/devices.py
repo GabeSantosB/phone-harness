@@ -162,12 +162,14 @@ class Devices(A.NSView):
             "Setup shows what has worked. Now shows current connections. Verify each phone before using control.")
         self.scroll.setFrame_(((x, 12), (width, h - 125)))
         items = {p.phone: p for p in board.panes if p.session or p.phone.viewed or p.phone.slot or p.phone.previous}
+        pending = {p.pending_phone: p for p in board.panes if p.pending_phone}
         for phone in board.book.saved.values():
             items.setdefault(phone, None)
         data = []
         for phone, pane in items.items():
             code = pane.session.name.split()[-1] if pane and pane.session else ""
-            data.append((phone, pane, phone.title(code), bool(phone.slot), bool(code), states(phone, pane)))
+            data.append((phone, pane, phone.title(code), bool(phone.slot), bool(code), states(phone, pane),
+                         pending.get(phone), bool(pane and pane.pending_phone)))
         snapshot = (w, h, data)
         if snapshot == self.snapshot:
             return
@@ -181,16 +183,16 @@ class Devices(A.NSView):
         if not data:
             line(self.document, "No phones yet", 4, 20, width - 8, 16, bold=True)
             line(self.document, "Connect your iPhone, then click Save Phone.", 4, 50, width - 8, 13, MUTED)
-        for i, (phone, pane, title, saved, running, status) in enumerate(data):
+        for i, (phone, pane, title, saved, running, status, selected_in, choosing) in enumerate(data):
             card = ReceiverCard.alloc().initWithFrame_(((0, i * 154), (width, 143)))
             self.document.addSubview_(card)
-            action = "Open" if running else "Reconnect" if phone.viewed else "Set up"
+            action = "Open" if running or selected_in else "Reconnect" if phone.viewed else "Set up"
             enter = session_button(card, action, self, "open:")
             enter.setFrame_(((width - 110, 99), (96, 32)))
             enter.setAccessibilityLabel_(f"{action} {title}")
-            self.rows[enter] = (phone, pane)
+            self.rows[enter] = (phone, selected_in or pane)
             line(card, title, 15, 105, width - 132, 15, bold=True)
-            if (not saved and phone.viewed) or (saved and not running):
+            if not selected_in and not choosing and ((not saved and phone.viewed) or (saved and not running)):
                 edit = session_button(card, "Remove" if saved else "Save Phone", self, "edit:")
                 edit.setFrame_(((12, 66), (86, 27)))
                 edit.setAccessibilityLabel_(f"{edit.title()} {title}")
@@ -199,6 +201,8 @@ class Devices(A.NSView):
             for heading, left in (("Setup", 117), ("Now", now)):
                 line(card, heading, left, 68, 80, 12, MUTED, True)
             for name, y, setup, state in (("Viewing", 39, *status[:2]), ("Control", 12, *status[2:])):
+                if selected_in and name == "Control":
+                    state = "Selected"
                 line(card, name, 16, y, 90, bold=True)
                 line(card, setup, 117, y, now - 121, color=INK if setup == "Set up" else MUTED)
                 line(card, state, now, y, width - now - 8, color=POSITIVE if state in ("Live", "On") else MUTED,

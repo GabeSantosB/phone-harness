@@ -48,15 +48,17 @@ minutes and audio is muted. For agent access, see the separate
    **Show AirPlay code** to reveal it. For viewing only, you're done.
 2. For control, connect the **same iPhone** over Bluetooth. Confirm matching
    pairing codes if prompted.
-   - **Mac** — Allow Bluetooth and click **Choose Bluetooth target…** to select
-     a paired phone. For a new pairing, click **Pair for
-     Control** and select your Mac or **PH Keys** in **Settings → Bluetooth**.
+   - **Mac** — Allow Bluetooth and click **Choose Bluetooth target…** for
+     a paired or saved phone. For a new phone, click **Pair for Control →
+     Start Pairing** and select your Mac or **PH Keys** in **Settings →
+     Bluetooth**. Cancel if either Bluetooth code is missing or they differ.
    - **Windows** — Choose the PC in **Settings → Bluetooth**. The PC needs
      Bluetooth LE peripheral support.
 3. For touch, turn on **Settings → Accessibility → Zoom** and leave it at
    **1×**. Double-tap with three fingers if the screen enlarges. Hold the
-   phone upright. On Mac, verify the Bluetooth target and receiver before
-   enabling control. Click **Save Phone** below the picture to keep its
+   phone upright. On Mac, wait for **Input ready** and click **Check Control…**.
+   Verify the target and receiver before clicking **Enable Control**.
+   Click **Save Phone** below the picture to keep its
    setup in **Devices**. To add another phone, use [Devices → Connect](mac/README.md#multiple-local-iphones-experimental).
    On Windows, click the picture and choose **Enable control**.
 

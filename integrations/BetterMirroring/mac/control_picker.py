@@ -16,6 +16,7 @@ class ControlPicker(F.NSObject):
     searching_name = False
     sheet = None
     saved_key = ""
+    saved_choices = None
     listen = None
 
     @objc.python_method
@@ -185,15 +186,24 @@ class ControlPicker(F.NSObject):
             item("Turn on Bluetooth and allow BetterMirroring in")
             item("System Settings → Privacy & Security → Bluetooth")
             return menu
-        if self.saved_key and not link.nearby:
-            item("Saved Bluetooth target · availability unknown")
-            peer = link.saved_peer(self.saved_key)
-            if peer:
+        profiles = self.saved_choices() if self.saved_choices else {}
+        if self.saved_key:
+            profiles = {self.saved_key: profiles.get(self.saved_key, "")}
+        offered = set()
+        if profiles and not link.nearby:
+            item("Saved Bluetooth targets · availability unknown")
+            for key, label in profiles.items():
+                peer = link.saved_peer(key)
+                if not peer:
+                    item(f"{label or 'Saved target'} unavailable. Unlock the iPhone.")
+                    continue
+                offered.add(key)
                 name = peer.name().strip()
-                option = item(f"{name}  (…{self.saved_key[-6:]})", "selectTarget:")
-                option.setRepresentedObject_((name, peer, "saved"))
-            else:
-                item("Saved target unavailable. Unlock the iPhone.")
+                title = f"{label} · {name}" if label and label != name else name
+                option = item(f"{title}  (…{key[-6:]})", "selectTarget:")
+                option.setRepresentedObject_((name, peer, key))
+                if self.selection and self.selection[1].identifier() == peer.identifier():
+                    option.setState_(A.NSControlStateValueOn)
             menu.addItem_(A.NSMenuItem.separatorItem())
         # Don't require "iPhone" in the name or a classic Bluetooth pairing.
         # Filter known accessories, but include unclassified live BLE links.
@@ -202,11 +212,12 @@ class ControlPicker(F.NSObject):
         candidates = [(name, peer) for name, peer in link.candidates
                       if name.casefold() not in accessories]
         counts = Counter(name.casefold() for name, _ in candidates)
-        if candidates:
+        visible = [(name, peer) for name, peer in candidates if str(peer.identifier()) not in offered]
+        if visible:
             item("Nearby name matches" if link.nearby else "Connected Bluetooth devices")
-        else:
+        elif not offered:
             item("No nearby match. Keep iPhone unlocked." if link.nearby else "No connected devices found")
-        for name, peer in candidates:
+        for name, peer in visible:
             if counts[name.casefold()] != 1:
                 item(f"{name} (duplicate name)")
                 continue
@@ -244,10 +255,17 @@ class ControlPicker(F.NSObject):
         """Transfer only a revalidated peer to the HID service, or stay view-only."""
         reserved = None
         if self.selection:
-            name, peer, nearby = self.selection
-            if (name == (peer.name() or "").strip() and
-                    (self.link.reserve_saved(peer, self.saved_key) if nearby == "saved"
-                     else self.link.reserve(peer, nearby))):
-                reserved, self.link = self.link, None
+            name, peer, source = self.selection
+            if name == (peer.name() or "").strip():
+                if isinstance(source, str):
+                    # A saved item carries its original key, independent of
+                    # changes to the menu or the device's display name.
+                    valid = (source == self.saved_key if self.saved_key else
+                             self.saved_choices and source in self.saved_choices())
+                    accepted = valid and self.link.reserve_saved(peer, source)
+                else:
+                    accepted = self.link.reserve(peer, source)
+                if accepted:
+                    reserved, self.link = self.link, None
         self.reset()
         return reserved

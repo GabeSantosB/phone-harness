@@ -34,6 +34,7 @@ def paired_names(phones_only=False):
 class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDelegate")]):
     # The HID service is published asynchronously before start() is called.
     manager = target = failure = None
+    saved_key = ""
     attached = requested = input_attached = False
     scanning = nearby = False
     query = None
@@ -79,6 +80,7 @@ class ExistingLink(NSObject, protocols=[objc.protocolNamed("CBCentralManagerDele
                 or current.name() != peer.name()):
             return False
         self.target = current
+        self.saved_key = key
         self.candidates = []
         self.deadline = time.monotonic() + 10
         return True

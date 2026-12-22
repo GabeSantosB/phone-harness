@@ -1,5 +1,6 @@
 """AirPlay session lifecycle for the standalone Mac preview (pylibairplay 0.2.0)."""
 import asyncio
+from datetime import datetime, timezone
 import plistlib
 import socket
 
@@ -67,6 +68,7 @@ class PreviewReceiver(Receiver):
         self.audio_ports = None
         self.video_name = None
         self.end_reason = None
+        self.ended_at = None
         self._control_tasks = {}
         self._video_owner = None
         self._lifecycle = asyncio.Lock()
@@ -89,6 +91,7 @@ class PreviewReceiver(Receiver):
             if self._video_owner is not None and not self.end_reason:
                 # The shared receiver closes a tab on a second session.
                 self.end_reason = "AirPlay session changed"
+                self.ended_at = datetime.now(timezone.utc)
             name = getattr(info, "device_name", None)
             self.video_name = name.strip() if isinstance(name, str) else None
             self._video_owner = asyncio.current_task()
@@ -105,6 +108,7 @@ class PreviewReceiver(Receiver):
                 self.end_reason = ("AirPlay sent a teardown request" if phase == "teardown" else
                                    "AirPlay control connection closed" if phase else
                                    "AirPlay video connection closed")
+                self.ended_at = datetime.now(timezone.utc)
             on_end(reason)
 
         self.on_session = remember_source

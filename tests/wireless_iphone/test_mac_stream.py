@@ -148,3 +148,29 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+
+    async def test_video_end_time_records_first_callback_only(self):
+        from datetime import datetime, timezone
+        with patch("mac.stream.Announcement") as advert:
+            advert.return_value.start = AsyncMock()
+            advert.return_value.stop = AsyncMock()
+            task = asyncio.create_task(self.receiver.serve())
+            try:
+                async with asyncio.timeout(2):
+                    while not self.receiver.port:
+                        if task.done():
+                            await task
+                        await asyncio.sleep(.01)
+                self.assertIsNone(self.receiver.ended_at)
+                before = datetime.now(timezone.utc)
+                self.receiver.on_end(None)
+                self.assertEqual(self.receiver.end_reason, "AirPlay video connection closed")
+                first = self.receiver.ended_at
+                self.assertLessEqual(before, first)
+                self.assertLessEqual(first, datetime.now(timezone.utc))
+                self.receiver.on_end(None)
+                self.assertIs(self.receiver.ended_at, first)
+            finally:
+                await self.receiver.close()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)

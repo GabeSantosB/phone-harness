@@ -213,6 +213,7 @@ class Dashboard(F.NSObject):
     @objc.python_method
     def attach(self, pane):
         pane.dashboard = self
+        pane.welcome.picker.saved_choices = pane.saved_choices
         pane.view.setClipsToBounds_(True)
         self.root.addSubview_(pane.view)
         pane.tile = Tile(self, pane)

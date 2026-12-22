@@ -183,7 +183,9 @@ class DashboardTests(unittest.TestCase):
 
     def test_unexpected_end_displays_the_observed_event_until_reconnect(self):
         first = self.first
-        first.session.receiver = MagicMock(end_reason="AirPlay video connection closed", audio=None)
+        from datetime import datetime, timezone
+        ended = datetime(2026, 10, 13, 1, 2, 3, tzinfo=timezone.utc)
+        first.session.receiver = MagicMock(end_reason="AirPlay video connection closed", audio=None, ended_at=ended)
         first.session.worker.is_alive.return_value = False
         first.tick_(None)
         self.assertIsNone(first.session)
@@ -194,6 +196,8 @@ class DashboardTests(unittest.TestCase):
             sheet.setMessageText_.assert_called_once_with("Last connection")
             text, = sheet.setInformativeText_.call_args.args
             self.assertIn("AirPlay video connection closed", text)
+            self.assertIn("A123 · 2026-10-13 01:02:03 UTC", text)
+            self.assertNotIn("0000", text)
             self.assertIn("video frames", text)
         self.assertEqual(first.welcome.start.title(), "Connect")
         self.assertIn("Screen Mirroring", first.welcome.detail.stringValue())
@@ -422,7 +426,15 @@ class DashboardTests(unittest.TestCase):
         second = self.add_second()
         with patch.object(CB, "CBPeripheralManager"), patch("preview.A.NSAlert") as alerts:
             second.action.performClick_(None)
-            self.assertIn("B456", alerts.new.return_value.setMessageText_.call_args.args[0])
+            sheet = alerts.new.return_value
+            self.assertIn("B456", sheet.setMessageText_.call_args.args[0])
+            self.assertIn("cancel", sheet.setInformativeText_.call_args.args[0])
+            self.assertIsNone(second.device)
+            CB.CBPeripheralManager.alloc.assert_not_called()
+            _, start = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            start(self.a.NSAlertThirdButtonReturn)
+            self.assertIsNone(second.session_sheet)
+            alerts.new.assert_called_once()
             device = second.device
             manager = device.manager
             manager.state.return_value = CB.CBManagerStatePoweredOn
@@ -434,7 +446,9 @@ class DashboardTests(unittest.TestCase):
                 device.peripheralManager_central_didSubscribeToCharacteristic_(manager, peer, device.inputs[kind])
             second.tick_(None)
             self.assertIsNone(second.controls)
-            second.action.performClick_(None)
+            self.assertEqual(second.existing.title(), "Check Control…")
+            self.assertEqual(second.action.title(), "Disconnect Input")
+            second.existing.performClick_(None)
             sheet = alerts.new.return_value
             _, confirm = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
             self.assertIn("B456", sheet.setInformativeText_.call_args.args[0])
@@ -445,3 +459,174 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(second.phone.subscriber)
         self.assertTrue(self.first.session.screen.usable())
         manager.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def test_saved_target_in_a_fresh_tab_is_provisional_until_verified(self):
+        from devices import Phone, PhoneBook
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        from existing import CB
+        from Foundation import NSUUID
+        from pathlib import Path
+        import tempfile
+
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        board = self.board
+        board.book = PhoneBook(Path(folder) / "devices.json")
+        first, second = self.first, self.add_second()
+        key = NSUUID.UUID()
+        phone = Phone(viewed=True, subscriber=str(key))
+        self.assertTrue(board.book.save(phone, "Saved 1"))
+        peer = MagicMock()
+        peer.name.return_value, peer.identifier.return_value = "Test phone", key
+        picker = second.welcome.picker
+        with (patch.object(CB, "CBCentralManager"), patch.object(CB, "CBPeripheralManager"),
+              patch("control_picker.paired_names", return_value=set())):
+            second.existing.performClick_(None)
+            picker.timer.invalidate()
+            picker.timer = None
+            link = picker.link
+            cm = link.manager
+            cm.state.return_value = CB.CBManagerStatePoweredOn
+            cm.retrievePeripheralsWithIdentifiers_.return_value = [peer]
+            cm.retrieveConnectedPeripheralsWithServices_.return_value = [peer]
+            link.check(time.monotonic())
+            menu = picker.menu()
+            self.assertIsNone(menu.itemWithTitle_("Test phone"))
+            title = f"Saved 1 · Test phone  (…{str(key)[-6:]})"
+            self.assertTrue(menu.itemWithTitle_(title).isEnabled())
+            cm.connectPeripheral_options_.assert_not_called()
+            menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_(title))
+            picker.finish()
+            self.assertIs(second.pending_phone, phone)
+            self.assertIsNot(second.phone, phone)
+            self.assertFalse(first.saved_choices())
+            self.assertFalse(first.allowed_peer(str(key)))
+            self.assertTrue(second.save_button.isHidden())
+            board.devices_(None)
+            self.assertFalse(any(b.title() in ("Reconnect", "Remove") for b in board.listing.rows))
+            board.listing.done.performClick_(None)
+            device = second.device
+            pm = device.manager
+            pm.state.return_value = CB.CBManagerStatePoweredOn
+            device.peripheralManagerDidUpdateState_(pm)
+            device.peripheralManager_didAddService_error_(pm, device.service, None)
+            cm.connectPeripheral_options_.assert_called_once_with(peer, None)
+            pm.startAdvertising_.assert_not_called()
+            link.centralManager_didConnectPeripheral_(cm, peer)
+            for kind in (KEYBOARD, TOUCH):
+                device.peripheralManager_central_didSubscribeToCharacteristic_(pm, peer, device.inputs[kind])
+            second.tick_(None)
+            self.assertIsNone(second.controls)
+            with patch("preview.A.NSAlert") as alerts:
+                second.existing.performClick_(None)
+                sheet = alerts.new.return_value
+                self.assertIn("Saved 1", sheet.setInformativeText_.call_args.args[0])
+                self.assertIn("B456", sheet.setInformativeText_.call_args.args[0])
+                _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+                answer(self.a.NSAlertSecondButtonReturn)
+                self.assertIsNone(second.controls)
+                self.assertIsNot(second.phone, phone)
+                second.existing.performClick_(None)
+                _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+                answer(self.a.NSAlertFirstButtonReturn)
+            self.assertTrue(second.controls.valid())
+            self.assertIs(second.phone, phone)
+            self.assertIsNone(second.pending_phone)
+            self.assertFalse(first.saved_choices())
+            pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def test_cancelled_or_expired_guide_never_starts_bluetooth(self):
+        from existing import CB
+        tab = self.first
+        with patch.object(CB, "CBPeripheralManager") as radio, patch("preview.A.NSAlert") as alerts:
+            for expired in (False, True):
+                tab.action.performClick_(None)
+                sheet = alerts.new.return_value
+                _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+                if expired:
+                    tab.session.worker.is_alive.return_value = False
+                    tab.tick_(None)
+                choose(self.a.NSAlertThirdButtonReturn if expired else self.a.NSAlertSecondButtonReturn)
+                self.assertIsNone(tab.device)
+                self.assertIsNone(tab.controls)
+                radio.alloc.assert_not_called()
+
+    def test_pairing_help_can_switch_to_target_picker_without_stopping_video(self):
+        from existing import CB
+        from preview_ui import apply_appearance
+        from .test_mac_preview import MacTests
+        tab = self.add_second()
+        session = tab.session
+        self.window.setContentSize_(self.window.contentMinSize())
+        self.board.layout()
+        with (patch.object(CB, "CBPeripheralManager"), patch.object(CB, "CBCentralManager"),
+              patch("preview.A.NSAlert") as alerts):
+            tab.action.performClick_(None)
+            sheet = alerts.new.return_value
+            _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            choose(self.a.NSAlertThirdButtonReturn)
+            pm = tab.device.manager
+            pm.state.return_value = CB.CBManagerStatePoweredOn
+            for theme in (1, 2):
+                apply_appearance(theme)
+                for delay in (11, 36):
+                    tab.pairing_since = time.monotonic() - delay
+                    tab.tick_(None)
+                    self.assertEqual(tab.stalled, delay == 36)
+                    self.assertFalse(tab.pair_tip.isHidden())
+                    self.assertFalse(self.a.NSIntersectsRect(tab.canvas.frame(), tab.pair_tip.frame()))
+                    for button in (tab.action, tab.missing):
+                        MacTests().assert_button_clickable(self.board.root, button)
+            tab.missing.performClick_(None)
+            _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            choose(self.a.NSAlertThirdButtonReturn)
+            self.assertIs(tab.session, session)
+            self.assertTrue(session.screen.usable())
+            self.assertTrue(self.first.session.screen.usable())
+            self.assertFalse(session.stopping)
+            self.assertIsNone(tab.device)
+            self.assertIsNotNone(tab.welcome.picker.timer)
+            self.assertFalse(tab.existing.isHidden())
+            pm.removeAllServices.assert_called_once()
+            pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+            tab.welcome.picker.reset()
+
+    def test_pairing_can_disconnect_after_subscriptions_without_arming_or_ending_video(self):
+        from existing import CB
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        from .test_mac_preview import MacTests
+        tab = self.add_second()
+        self.window.setContentSize_(self.window.contentMinSize())
+        self.board.layout()
+        with patch.object(CB, "CBPeripheralManager"), patch("preview.A.NSAlert") as alerts:
+            tab.action.performClick_(None)
+            _, choose = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            choose(self.a.NSAlertThirdButtonReturn)
+            device = tab.device
+            pm = device.manager
+            pm.state.return_value = CB.CBManagerStatePoweredOn
+            device.peripheralManagerDidUpdateState_(pm)
+            device.peripheralManager_didAddService_error_(pm, device.service, None)
+            peer = MagicMock()
+            peer.identifier.return_value = "test"
+            device.peripheralManager_central_didSubscribeToCharacteristic_(pm, peer, device.inputs[KEYBOARD])
+            tab.tick_(None)
+            self.assertEqual(tab.action.title(), "Cancel Pairing")
+            self.assertTrue(tab.existing.isHidden())
+            tab.canvas.touch(None, "down")
+            device.peripheralManager_central_didSubscribeToCharacteristic_(pm, peer, device.inputs[TOUCH])
+            tab.tick_(None)
+            self.assertEqual(tab.status.stringValue(), "Live · Input ready")
+            self.assertEqual(tab.existing.title(), "Check Control…")
+            self.assertEqual(tab.action.title(), "Disconnect Input")
+            self.assertTrue(tab.pair_tip.isHidden())
+            self.assertIsNone(tab.controls)
+            for button in (tab.action, tab.existing):
+                MacTests().assert_button_clickable(self.board.root, button)
+            tab.action.performClick_(None)
+            self.assertEqual(tab.status.stringValue(), "Live · View only")
+            self.assertIsNone(tab.device)
+            self.assertIsNone(tab.controls)
+            self.assertTrue(tab.session.screen.usable())
+            pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()

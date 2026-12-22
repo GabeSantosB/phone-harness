@@ -329,7 +329,11 @@ class MacTests(unittest.TestCase):
             device.start.assert_called_once_with(existing=True)
             app.action.performClick_(None)  # Cancel the pending request.
             device.stop.assert_called_once()
-            app.action.performClick_(None)
+            with patch("preview.A.NSAlert") as alerts:
+                app.action.performClick_(None)
+                self.assertIsNone(app.device)
+                _, choose = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+                choose(a.NSAlertThirdButtonReturn)
             device.start.assert_called_with()
             app.disconnect()
 
@@ -373,8 +377,12 @@ class MacTests(unittest.TestCase):
             self.assertTrue(app.welcome.card.isHidden())
             self.assertFalse(app.canvas.isHidden())
             self.assertEqual(app.canvas.frame(), app.welcome.frame())
-            device = app.device = MagicMock(error=None)
-            app.act_(None)
+            device = app.device = MagicMock(error=None, link=None)
+            app.tick_(None)
+            with patch("preview.A.NSAlert") as alerts:
+                app.existing.performClick_(None)
+                _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+                confirm(preview.A.NSAlertFirstButtonReturn)
             self.assertTrue(app.controls.valid())
             self.assert_button_clickable(app.window.contentView(), app.home)
             self.assert_button_clickable(app.window.contentView(), app.action)
@@ -513,12 +521,17 @@ class MacTests(unittest.TestCase):
         device = delegate.device = MagicMock(error=None, link=None)
         device.ready.return_value = True
         delegate.tick_(None)
-        self.assertEqual(delegate.action.title(), "Enable Control")
+        self.assertEqual(delegate.existing.title(), "Check Control…")
+        self.assertEqual(delegate.action.title(), "Disconnect Input")
         delegate.canvas.touch(None, "down")
-        self.assertIn("Enable Control", delegate.notice)
+        self.assertIn("Check Control", delegate.notice)
         self.assertIsNone(delegate.controls)
         device.send.assert_not_called()
-        delegate.act_(None)
+        with patch("preview.A.NSAlert") as alerts:
+            delegate.existing.performClick_(None)
+            _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
+            self.assertIsNone(delegate.controls)
+            confirm(preview.A.NSAlertFirstButtonReturn)
         self.assertEqual(delegate.notice, "")
         device.send.assert_not_called()
         self.assertTrue(delegate.controls.valid())
@@ -582,12 +595,16 @@ class MacTests(unittest.TestCase):
         delegate.device.ready.return_value = False
         delegate.pairing_since = time.monotonic()
         delegate.tick_(None)
-        self.assertTrue(delegate.missing.isHidden())
+        self.assertFalse(delegate.missing.isHidden())
+        self.assertEqual(delegate.missing.title(), "Pairing Help…")
         delegate.pairing_since -= 11
         delegate.tick_(None)
+        self.assertEqual(delegate.status.stringValue(), "Pairing…")
+        delegate.pairing_since -= 25
+        delegate.tick_(None)
         self.assertFalse(delegate.missing.isHidden())
-        self.assertIn("Pairing stalled", delegate.missing.title())
-        self.assertEqual(delegate.status.stringValue(), "No Bluetooth input")
+        self.assertEqual(delegate.missing.title(), "Retry or Reconnect…")
+        self.assertEqual(delegate.status.stringValue(), "No input yet")
         with patch.object(preview.A, "NSAlert") as alert:
             delegate.missing_(None)
             message, = alert.new.return_value.setInformativeText_.call_args.args
@@ -613,15 +630,17 @@ class MacTests(unittest.TestCase):
         delegate.pairing_since = time.monotonic()
         session.screen.video(next(encode([Image.new("RGB", (240, 360), "black")])))
         delegate.tick_(None)
-        self.assertIn(delegate.mac_name, delegate.hint.stringValue())
-        delegate.pairing_since -= 11
+        self.assertIn("Bluetooth", delegate.pair_tip.stringValue())
+        self.assertIn("matching codes", delegate.pair_tip.stringValue())
+        delegate.pairing_since -= 36
         delegate.tick_(None)
-        self.assertIn("No Bluetooth input", delegate.status.stringValue())
+        self.assertEqual(delegate.status.stringValue(), "Live · No input yet")
         self.assertIsNone(delegate.controls)
         delegate.canvas.touch(None, "down")
         delegate.tick_(None)
-        self.assertIn("Tap not sent", delegate.hint.stringValue())
-        self.assertFalse(delegate.hint.isHidden())
+        self.assertIn("Tap not sent", delegate.pair_tip.stringValue())
+        self.assertFalse(delegate.pair_tip.isHidden())
+        self.assertFalse(delegate.missing.isHidden())
         event = MagicMock()
         event.modifierFlags.return_value = 0
         delegate.canvas.keyDown_(event)
@@ -632,6 +651,8 @@ class MacTests(unittest.TestCase):
         self.assertFalse(delegate.missing.isHidden())
         image = delegate.canvas.image()
         with patch.object(preview.A, "NSAlert") as alert, patch.object(preview, "Peripheral") as ble:
+            ble.new.return_value.error = ble.new.return_value.link = None
+            ble.new.return_value.ready.return_value = False
             delegate.missing_(None)
             _, choose = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertFirstButtonReturn + 3)

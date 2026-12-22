@@ -166,7 +166,7 @@ class Preview(F.NSObject):
         self.missing.setBordered_(False)
         self.missing.setContentTintColor_(A.NSColor.systemBlueColor())
         self.existing = session_button(self.actions, "Use Existing Connection", self, "existing:", primary=True)
-        self.existing.setToolTip_("Connect without advertising a new keyboard")
+        self.existing.setToolTip_("Use the mirrored iPhone’s Bluetooth connection. Control starts automatically.")
         self.existing.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("link", None))
         for item in (self.existing, self.action):
             item.setImagePosition_(A.NSImageLeft)
@@ -298,6 +298,12 @@ class Preview(F.NSObject):
         self.until = time.monotonic() + 4
 
     @objc.python_method
+    def existing_link(self):
+        if self.device and isinstance(self.device.link, ExistingLink):
+            return self.device.link
+        return None
+
+    @objc.python_method
     def input_blocked(self, kind):
         # A live AirPlay picture and even iOS's Connected label can precede
         # the HID subscriptions. Never queue a gesture for a later session.
@@ -309,6 +315,8 @@ class Preview(F.NSObject):
             reason = "Waiting for Bluetooth input."
         elif self.last[0] >= self.last[1]:
             reason = "Rotate the iPhone to portrait."
+        elif self.existing_link():
+            reason = "Waiting for control to start."
         else:
             reason = "Click Enable Control first."
         self.message(f"{kind} not sent. {reason}")
@@ -322,19 +330,24 @@ class Preview(F.NSObject):
             self.device.stop()
             self.device = None
 
+    @objc.python_method
+    def enable_control(self):
+        controls = Controls(self.device, self.session.screen, self.last)
+        if controls.valid():
+            self.notice = ""
+            self.controls = controls
+            self.window.makeFirstResponder_(self.canvas)
+
     def act_(self, sender):
         if not self.session or self.session.stopping or not self.session.worker.is_alive():
             return
         self.notice = ""
-        if self.controls or (self.device and not self.device.ready()):
+        if self.controls or self.existing_link() or (self.device and not self.device.ready()):
             self.disconnect()
         elif not self.device:
             self.start_pairing()
         else:
-            if not self.last or not self.session.screen.usable():
-                return
-            self.controls = Controls(self.device, self.session.screen, self.last)
-            self.window.makeFirstResponder_(self.canvas)
+            self.enable_control()
         self.tick_(None)
 
     def home_(self, sender):
@@ -397,18 +410,27 @@ class Preview(F.NSObject):
             sheet.addButtonWithTitle_("Find Saved Device")
 
         def choose(result):
-            if (self.device is not device or device.link is not link or device.peer
+            if (self.device is not device or device.link is not link
                     or not self.session.worker.is_alive()):
+                return
+            selected = None
+            if choices and result == A.NSAlertFirstButtonReturn:
+                index = picker.indexOfSelectedItem() - 1
+                if 0 <= index < len(choices) and names.count(names[index]) == 1:
+                    selected = choices[index][1]
+            # A direct subscription can arrive while the picker is open.
+            # Never let it override a different selection or a cancellation.
+            if device.peer:
+                if choices and (selected is None or selected.identifier() != device.peer.identifier()):
+                    self.disconnect()
+                    if selected is not None:
+                        self.message("Different device connected. Try again.")
                 return
             search_result = A.NSAlertThirdButtonReturn if choices else A.NSAlertSecondButtonReturn
             if can_search and result == search_result:
                 link.find_saved()
-                return
-            if not choices or result != A.NSAlertFirstButtonReturn:
-                return
-            index = picker.indexOfSelectedItem() - 1
-            if 0 <= index < len(choices) and names.count(names[index]) == 1:
-                link.choose(choices[index][1], nearby)
+            elif selected is not None:
+                link.choose(selected, nearby)
 
         sheet.beginSheetModalForWindow_completionHandler_(self.window, choose)
 
@@ -473,7 +495,7 @@ class Preview(F.NSObject):
     def update_panel(self, live):
         session = self.session
         active = bool(self.controls)
-        link = self.device.link if self.device and isinstance(self.device.link, ExistingLink) else None
+        link = self.existing_link()
         self.canvas.setHidden_(not live)
         self.welcome.card.setHidden_(live)
         self.welcome.show(session)
@@ -489,6 +511,12 @@ class Preview(F.NSObject):
         if self.device:
             if active:
                 status, title = "Control on", "Stop Control"
+            elif link and self.device.ready():
+                title = "Stop Waiting"
+                hint = "Mirror your iPhone to start control."
+                if live:
+                    status = "Live · Input ready"
+                    hint = "Rotate to portrait." if self.last[0] >= self.last[1] else "Input ready."
             elif self.device.ready():
                 title = "Enable Control"
                 if live:
@@ -559,7 +587,7 @@ class Preview(F.NSObject):
             self.canvas.setImage_(image_for_frame(frame))
             self.displayed = frame
             self.last = (frame.width, frame.height)
-        link = self.device.link if self.device and isinstance(self.device.link, ExistingLink) else None
+        link = self.existing_link()
         if link and (link.scanning or not self.device.ready()):
             link.check(now)
             if link.failure:
@@ -572,6 +600,12 @@ class Preview(F.NSObject):
             alert.beginSheetModalForWindow_completionHandler_(self.window, None)
         if self.controls and not self.controls.valid():
             self.disconnect()
+        # Use Existing Connection opts in for this link only. Either the
+        # picture or the HID subscriptions can arrive first.
+        link = self.existing_link()
+        if (live and link and not self.controls and self.last[0] < self.last[1]
+                and self.device.ready() and not self.window.attachedSheet()):
+            self.enable_control()
         if now > self.until:
             self.notice = ""
         self.stalled = bool(self.device and not link and not self.device.ready()

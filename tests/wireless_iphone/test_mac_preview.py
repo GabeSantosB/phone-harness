@@ -474,7 +474,7 @@ class MacTests(unittest.TestCase):
                     self.assertEqual((packets[1][0], packets[1][2]), expected)
                     self.assertEqual(packets[-1], IDLE)
 
-    def test_window_requires_explicit_control_and_clears_video(self):
+    def test_new_pairing_requires_explicit_control_and_clears_video(self):
         import preview
 
         preview.A.NSApplication.sharedApplication()
@@ -497,7 +497,7 @@ class MacTests(unittest.TestCase):
         self.assertIn("View only", delegate.status.stringValue())
         delegate.canvas.touch(None, "down")
         self.assertIn("Pair for Control", delegate.notice)
-        device = delegate.device = MagicMock(error=None)
+        device = delegate.device = MagicMock(error=None, link=None)
         device.ready.return_value = True
         delegate.tick_(None)
         self.assertEqual(delegate.action.title(), "Enable Control")

@@ -70,8 +70,10 @@ recording, cloud session or agent control endpoint.
 
 ### 3. Connect Bluetooth for control
 
-Allow Bluetooth access on your Mac. The Bluetooth choices appear below the
-AirPlay code and move below the live picture when mirroring starts.
+Allow Bluetooth access on your Mac. Use the same iPhone for Bluetooth and
+AirPlay. The app cannot verify that they are the same physical device.
+The Bluetooth choices appear below the AirPlay code and move below the
+live picture when mirroring starts.
 
 - **Same Apple Account or saved pairing** — click **Use Existing Connection**.
   If needed, open **Connection options → Find Saved Device** and choose your
@@ -91,11 +93,13 @@ when Zoom is off even if typing works.
 
 <img src="artwork/zoom.svg" width="340" alt="Zoom enabled and the three-finger double-tap gesture for 1×">
 
-### 5. Enable control
+### 5. Control your iPhone
 
-Keep the phone upright and unlocked. Verify that Bluetooth and AirPlay use
-the same iPhone before clicking **Enable Control**. The app cannot verify
-that they are the same physical device. Click to tap, drag to swipe, or
+Keep the phone upright and unlocked. With **Use Existing Connection**,
+control starts automatically once video is live and the phone subscribes to
+both keyboard and touch. For a new pairing, click **Enable Control**.
+
+When you see **Control on**, click to tap, drag to swipe, or
 focus a text field and type with a US English keyboard. **Home** sends
 Command-H to iOS. Only the active window can send input.
 
@@ -109,6 +113,7 @@ such as Command–Q, Command–W and Command–Tab stay on the Mac.
 ## Stop or restart a session
 
 - **Stop Control** releases Bluetooth input while leaving video running.
+  Click **Use Existing Connection** again to resume.
 - The **power icon** (Stop Session) beside the gear ends video and control, clears the picture and code,
   and withdraws the AirPlay receiver. Stopping Screen Mirroring on the phone
   also ends the session. The window stays open and the footer shows **Preview ended**.
@@ -142,9 +147,9 @@ subscribed to both keyboard and touch. We started Bluetooth before mirroring.
    can appear and a matching name alone cannot verify a device's identity.
    If asked to pair again, cancel that prompt for this test.
 4. **Linked · No input** means the Bluetooth link opened but iOS has not
-   subscribed to both reports. **ⓘ Connection details** shows the last observed step. Look for
-   **Enable Control**. If it is dimmed, start Screen Mirroring from that
-   iPhone and hold it upright. Check the live picture before enabling input.
+   subscribed to both reports. **ⓘ Connection details** shows the last observed step.
+   Start Screen Mirroring from that iPhone and hold it upright.
+   **Control on** appears automatically when both connections are ready.
    While connecting, **Stop Waiting** releases the app's request and removes
    its services without forgetting the device. AirPlay stays on.
 
@@ -156,8 +161,8 @@ link. Either step can fail even when other Continuity features work.
 On some setups the iPhone shows live AirPlay video but never lists the Mac as
 a Bluetooth accessory. An existing Continuity connection may be a factor.
 The iPhone can also briefly say **Connected** and drop the Mac immediately
-after you confirm the matching code. Only **Enable Control** in the preview
-confirms the phone has subscribed to both keyboard and touch. The OS handles
+after you confirm the matching code. Check **ⓘ Connection details** for
+**Keyboard and touch subscribed**. The OS handles
 pairing and can fail before notifying the preview.
 
 **Live · View only** means that video is working and input is off.
@@ -227,10 +232,12 @@ uv run --isolated --no-project --python 3.12 \
   python -m unittest discover -s wireless_iphone -t tests
 ```
 
-For a hardware check, click **Start Session**, mirror a physical iPhone,
-connect Bluetooth, enable control, click in an empty note,
-type a short word and drag to scroll a long list. Stop mirroring and verify the
-window clears the picture and no longer sends input. Repeat with a new session.
+For a hardware check, click **Start Session**, mirror a physical iPhone and
+click **Use Existing Connection**. Verify that **Control on** appears
+automatically once the phone is connected. Click in an empty note, type a
+short word and drag to scroll a long list. Stop mirroring and verify the
+window clears the picture and no longer sends input. Repeat with Bluetooth
+connected before mirroring.
 
 To check media playback, keep Wi-Fi and VPN settings fixed. In a single
 mirroring session, play one video and swipe to several new videos. Check for

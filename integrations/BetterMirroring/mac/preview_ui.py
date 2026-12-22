@@ -328,8 +328,8 @@ class SetupPage(SheetBackground):
         self.mirror = self.picture("mirror", 148, "Screen Mirroring in Control Center and the receiver list", receiver)
         self.text("3. Connect Bluetooth for control", True)
         self.text("For viewing only, skip the remaining steps. For control, allow Bluetooth access on your Mac.")
-        self.text("If you share an Apple Account, try Use Existing Connection first. If needed, open "
-                  "Connection options → Find Saved Device and choose your iPhone.")
+        self.text("For a saved pairing or shared Apple Account, click Use Existing Connection. If needed, "
+                  "open Connection options → Find Saved Device. Choose the same iPhone you’re mirroring.")
         self.text("For a new pairing, click Pair for Control. On iPhone, open Settings → Bluetooth. "
                   "Tap your Mac’s name or PH Keys and confirm the matching codes on both devices.")
         self.picture("bluetooth", 93, "Example of PH Keys in Bluetooth settings for a new pairing")
@@ -337,9 +337,10 @@ class SetupPage(SheetBackground):
         self.text("On iPhone, open Settings → Accessibility → Zoom. Turn on Zoom and leave it on at 1×. "
                   "If the screen enlarges, double-tap with three fingers to return to normal size.")
         self.picture("zoom", 104, "Zoom enabled at 1× with the three-finger double-tap gesture")
-        self.text("5. Enable control", True)
-        self.text("Hold your iPhone upright. Check that video and Bluetooth use the same phone, then "
-                  "click Enable Control. Click to tap, drag to swipe or type in a text field.")
+        self.text("5. Control your iPhone", True)
+        self.text("Hold your iPhone upright. With Use Existing Connection, control starts automatically "
+                  "when video and Bluetooth input are ready. For a new pairing, click Enable Control.")
+        self.text("Once you see Control on, click to tap, drag to swipe or type in a text field.")
         self.text("Stop Control keeps video running. Click the power icon (Stop Session) next to Settings "
                   "to end both connections and leave BetterMirroring open.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))

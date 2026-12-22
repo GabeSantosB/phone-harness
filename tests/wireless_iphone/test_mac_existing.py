@@ -149,7 +149,7 @@ class ExistingTests(unittest.TestCase):
             self.cm.stopScan.assert_called_once()
             self.cm.connectPeripheral_options_.assert_not_called()
 
-    def test_picker_uses_a_live_connection_only_after_confirmation(self):
+    def waiting_window(self):
         import preview
         from session import Session
         preview.A.NSApplication.sharedApplication()
@@ -157,7 +157,112 @@ class ExistingTests(unittest.TestCase):
         app.make_window()
         app.session = Session()
         app.session.worker = MagicMock()
+        app.session.name, app.session.pin = "BetterMirroring TEST", "0000"
         app.device = self.device
+        app.tick_(None)
+        self.addCleanup(app.disconnect)
+        return app
+
+    @staticmethod
+    def picture(app, size=(240, 360)):
+        from PIL import Image
+        from .test_airplay import encode
+        app.session.screen.video(next(encode([Image.new("RGB", size, "red")])))
+        app.tick_(None)
+
+    def test_existing_link_starts_control_when_video_arrives(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        app.tick_(None)
+        self.assertIsNone(app.controls)
+        self.assertEqual(app.action.title(), "Stop Waiting")
+        self.assertTrue(app.action.isEnabled())
+        self.picture(app, (360, 240))
+        self.assertIsNone(app.controls)
+        self.assertIn("portrait", app.hint.stringValue())
+        self.picture(app)
+        self.assertTrue(app.controls.valid())
+        self.assertEqual(app.status.stringValue(), "Control on")
+        self.assertEqual(app.action.title(), "Stop Control")
+        self.assertEqual(app.window.firstResponder(), app.canvas)
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        app.action.performClick_(None)
+        app.tick_(None)
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.device)
+        self.assertIn("View only", app.status.stringValue())
+
+    def test_live_picture_waits_for_both_inputs_and_selected_link(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.picture(app)
+        self.link.choose(self.phone)
+        self.subscribe(KEYBOARD)
+        app.tick_(None)
+        self.assertIsNone(app.controls)
+        app.canvas.touch(None, "down")
+        self.assertIn("Waiting for Bluetooth", app.notice)
+        self.subscribe(TOUCH)
+        app.tick_(None)
+        self.assertIsNone(app.controls)
+        self.link.centralManager_didConnectPeripheral_(self.cm, self.phone)
+        app.tick_(None)
+        self.assertTrue(app.controls.valid())
+        self.assertEqual(app.notice, "")
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        app.session.screen.updated -= 80
+        app.tick_(None)
+        self.picture(app)
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.device)
+
+    def test_stop_waiting_cancels_automatic_start(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        app.tick_(None)
+        app.action.performClick_(None)
+        self.picture(app)
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.device)
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def test_direct_subscription_cannot_override_the_picker(self):
+        import preview
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.picture(app)
+        with patch.object(preview.A, "NSAlert") as alert:
+            app.existing_(None)
+            sheet = alert.new.return_value
+            picker, = sheet.setAccessoryView_.call_args.args
+            _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+            picker.selectItemAtIndex_(1)
+            other = self.peer("Test Phone", "B")
+            self.subscribe(KEYBOARD, other)
+            self.subscribe(TOUCH, other)
+            window = app.window
+            app.window = MagicMock(wraps=window)
+            app.window.attachedSheet.return_value = sheet
+            app.tick_(None)
+            self.assertIsNone(app.controls)
+            app.window = window
+            choose(preview.A.NSAlertFirstButtonReturn)
+        app.tick_(None)
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.device)
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
+    def test_picker_uses_a_live_connection_only_after_confirmation(self):
+        import preview
+        app = self.waiting_window()
         self.link.check(1)
         with patch.object(preview.A, "NSAlert") as alert:
             app.existing_(None)

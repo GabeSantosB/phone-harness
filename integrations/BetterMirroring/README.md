@@ -55,8 +55,9 @@ minutes and audio is muted. For agent access, see the separate
      Bluetooth LE peripheral support.
 3. For touch, turn on **Settings → Accessibility → Zoom** and leave it at
    **1×**. Double-tap with three fingers if the screen enlarges. Hold the
-   phone upright. On Mac, click **Enable Control**. On Windows, click the
-   picture and choose **Enable control**.
+   phone upright. On Mac, **Use Existing Connection** starts control automatically
+   once video and Bluetooth input are ready. For a new Mac pairing, click
+   **Enable Control**. On Windows, click the picture and choose **Enable control**.
 
 ## Availability
 

@@ -84,12 +84,12 @@ uses AirPlay for viewing and Bluetooth for optional control. Choose the
 
    <img src="integrations/BetterMirroring/mac/artwork/mirror.svg" width="340" alt="Screen Mirroring in Control Center and the matching BetterMirroring receiver">
 
-3. For control, allow Bluetooth on the Mac. Try **Use Existing Connection** if the devices share an Apple Account. For a new pairing, click **Pair for Control** and select your Mac or **PH Keys** under **Settings → Bluetooth** on the iPhone. Confirm matching codes.
+3. For control, allow Bluetooth on the Mac and use the same iPhone you’re mirroring. Try **Use Existing Connection** for a saved pairing or shared Apple Account. For a new pairing, click **Pair for Control** and select your Mac or **PH Keys** under **Settings → Bluetooth** on the iPhone. Confirm matching codes.
 4. Turn on **Settings → Accessibility → Zoom** on the iPhone. Leave it enabled at **1×**. If the screen enlarges, double-tap with three fingers.
 
    <img src="integrations/BetterMirroring/mac/artwork/zoom.svg" width="340" alt="Zoom on, with three fingertips showing how to return to 1×">
 
-5. Keep the iPhone unlocked and upright. Verify the same phone is connected over AirPlay and Bluetooth, then click **Enable Control**. Click to tap, drag to swipe, or type in a text field.
+5. Keep the iPhone unlocked and upright. With **Use Existing Connection**, control starts automatically once video and Bluetooth input are ready. For a new pairing, click **Enable Control**. Click to tap, drag to swipe, or type in a text field.
 
 The power icon (**Stop Session**) turns off the receiver and control. The Mac window stays open without a countdown.
 Click **Connect** for a new receiver. Click the gear in the lower right or press ⌘, to open **Settings**.

@@ -33,13 +33,15 @@ See the [illustrated Mac guide](mac/README.md#set-up-your-iphone) to save a phon
 ## Windows (experimental)
 
 Install Phone Harness with the Windows receiver, Google Chrome and [uv](https://docs.astral.sh/uv/).
-Run `phone-harness iphone preview` in PowerShell. On the same trusted Wi-Fi,
-open **Control Center → Screen Mirroring** on your iPhone and choose **Phone Harness**
+Run `phone-harness iphone preview` in PowerShell and click **Start Session** in
+the Chrome window. Connect both devices to the same trusted Wi-Fi. On your
+iPhone, open **Control Center → Screen Mirroring** and choose **Phone Harness**
 with your PC's name. Click **Show AirPlay code** if prompted.
 
-The Windows build opens a local Chrome window. Sessions last up to ten minutes
-and audio is muted. See [Windows setup](windows/README.md) for Bluetooth control
-and [CLI access](windows/README.md#connect-for-cli-use).
+The preview is muted and has no countdown. Click **Stop Session** or close the
+window when you're done. The separate [CLI command](windows/README.md#connect-for-cli-use)
+`phone-harness iphone start` has a ten-minute limit.
+See [Windows setup](windows/README.md) for Bluetooth control.
 
 ## Availability
 

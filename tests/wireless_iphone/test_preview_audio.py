@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from pylibairplay import Receiver
+from pylibairplay.features import Feature
 from pylibairplay.session import Response
 
 from windows_preview_audio import PreviewReceiver
@@ -123,5 +124,83 @@ class AudioTests(unittest.IsolatedAsyncioTestCase):
         with patch("watch.airplay.serve", new_callable=AsyncMock) as serve:
             await receive_preview(self.screen, None)
         self.assertIs(serve.await_args.kwargs["receiver_factory"].func, PreviewReceiver)
+        self.assertIsNone(serve.await_args.kwargs["session_timeout"])
+        self.assertNotIn("phone_audio", serve.await_args.kwargs["receiver_factory"].keywords)
         serve.await_args.kwargs["receiver_factory"].keywords["count_packet"]()
         self.assertEqual(self.screen.audio_packets, 1)
+
+    async def test_discovery_probe_cannot_stop_a_session(self):
+        published = self.rx.published = asyncio.Event()
+        end = self.rx.on_end = Mock()
+        with patch("windows_preview_audio.Advertiser", autospec=True):
+            task = asyncio.create_task(self.rx.serve())
+            try:
+                async with asyncio.timeout(5):
+                    await published.wait()
+                    reader, writer = await asyncio.open_connection("127.0.0.1", self.rx.port)
+                    try:
+                        writer.write(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+                        await writer.drain()
+                        self.assertIn(b"200 OK", await reader.readuntil(b"\r\n\r\n"))
+                    finally:
+                        writer.close()
+                        await writer.wait_closed()
+                    while self.rx._controls:
+                        await asyncio.sleep(.01)
+                    end.assert_not_called()
+                    self.assertTrue(self.rx._server.is_serving())
+                    await self.setup_request(self.rx)
+                    while self.rx._controls:
+                        await asyncio.sleep(.01)
+                    end.assert_called_once_with("control_lost")
+            finally:
+                await self.rx.close()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def test_audio_matches_discovery_and_stop_disconnects_clients(self):
+        rx = self.rx
+        with patch("windows_preview_audio.Advertiser", autospec=True) as advertiser:
+            task = asyncio.create_task(rx.serve())
+            try:
+                async with asyncio.timeout(4):
+                    while not advertiser.called:
+                        if task.done():
+                            await task
+                        await asyncio.sleep(.01)
+                    info = advertiser.call_args.args[0]
+                    self.assertEqual(info.features, rx.info_plist()["features"])
+                    self.assertTrue(info.features & Feature.AUDIO)
+                    reader, writer = await asyncio.open_connection("127.0.0.1", rx._event_port)
+                    try:
+                        while not rx._writers:
+                            await asyncio.sleep(.01)
+                        await rx.close()
+                        self.assertEqual(await reader.read(), b"")
+                        self.assertFalse(rx._server.is_serving())
+                        advertiser.return_value.stop.assert_awaited_once()
+                    finally:
+                        writer.close()
+                        await writer.wait_closed()
+            finally:
+                await rx.close()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def test_discovery_timeouts_never_leave_a_listener_or_report_ready(self):
+        self.rx.published = asyncio.Event()
+        blocked = asyncio.Event()
+        with patch("windows_preview_audio.Advertiser", autospec=True) as advertiser, \
+                patch("windows_preview_audio.PUBLISH_TIMEOUT", .5), \
+                patch("windows_preview_audio.WITHDRAW_TIMEOUT", .05):
+            advertiser.return_value.start.side_effect = blocked.wait
+            advertiser.return_value.stop.side_effect = blocked.wait
+            async with asyncio.timeout(3):
+                with self.assertRaises(TimeoutError):
+                    await self.rx.serve()
+                self.assertFalse(self.rx.published.is_set())
+                await self.rx.close()
+                self.assertFalse(self.rx._server.is_serving())
+                self.assertFalse(self.rx._event_server.is_serving())
+                self.assertTrue(self.rx._timing_transport.is_closing())
+                self.assertIn("AirPlay discovery cleanup interrupted.", self.events)

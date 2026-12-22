@@ -1,4 +1,4 @@
-"""Silent real-time audio for the Windows Chrome preview.
+"""AirPlay sessions with muted audio for the Windows preview.
 
 Based on the audio negotiation in ShawnPana's Mac preview (PR #1, bdd0df4).
 pylibairplay 0.2.0 advertises audio but answers type 96 SETUP with dataPort=0.
@@ -9,6 +9,11 @@ import asyncio
 import plistlib
 
 from pylibairplay import Receiver
+from pylibairplay.discovery import Advertiser, ReceiverInfo
+
+
+PUBLISH_TIMEOUT = 8
+WITHDRAW_TIMEOUT = 2
 
 
 class DiscardAudio(asyncio.DatagramProtocol):
@@ -31,14 +36,79 @@ class DiscardAudio(asyncio.DatagramProtocol):
 
 
 class PreviewReceiver(Receiver):
-    def __init__(self, *, notice, count_packet=None, **kwargs):
+    def __init__(self, *, notice, count_packet=None, published=None, **kwargs):
         super().__init__(**kwargs)
         self.notice = notice
         self.count_packet = count_packet
+        self.published = published
+        self._writers = set()
+        self._probes = set()
+        self._controls = set()
+        self._lifecycle = asyncio.Lock()
         self._audio_lock = asyncio.Lock()
         self._audio_closed = False
         self._audio_ports = None
         self._audio_host = None
+
+    async def serve(self):
+        # Keep audio advertised in Bonjour and /info. We discard the packets
+        # because some phones disconnect from a video-only receiver.
+        # pylibairplay 0.2.0 calls on_end in the finally block of *every*
+        # control connection, including an OPTIONS or /info probe. Associate
+        # SETUP with its own handler, never with the last connection to arrive.
+        end = self.on_end
+
+        def connection_ended(reason):
+            task = asyncio.current_task()
+            if self._audio_closed or task in self._probes:
+                return
+            end("control_lost" if task in self._controls else "video_lost")
+
+        self.on_end = connection_ended
+        async with self._lifecycle, asyncio.timeout(PUBLISH_TIMEOUT):
+            if self._audio_closed:
+                return
+            self._event_server = await asyncio.start_server(self._handle_event, self.bind, 0)
+            self._event_port = self._event_server.sockets[0].getsockname()[1]
+            self._timing_transport, self._timing_port = await self._open_timing_udp()
+            self._server = await asyncio.start_server(self._handle_control, self.bind, self.port)
+            self.port = self._server.sockets[0].getsockname()[1]
+            details = self.info_plist()
+            info = ReceiverInfo(name=self.name, device_id=self.device_id, public_key=details["pk"],
+                                port=self.port, features=details["features"], legacy=self.legacy)
+            self._advertiser = Advertiser(info, address=self.bind)
+            await self._advertiser.start()
+            if self.published is not None and not self._audio_closed:
+                self.published.set()
+        await self._server.serve_forever()
+
+    async def _connection(self, handler, reader, writer):
+        # Stop Session must close accepted connections too. The process
+        # stays alive between sessions, so loop shutdown won't do this.
+        if self._audio_closed:
+            writer.close()
+            return
+        self._writers.add(writer)
+        try:
+            await handler(reader, writer)
+        finally:
+            self._writers.discard(writer)
+
+    async def _handle_control(self, reader, writer):
+        task = asyncio.current_task()
+        self._controls.add(task)
+        self._probes.add(task)
+        try:
+            await self._connection(super()._handle_control, reader, writer)
+        finally:
+            self._probes.discard(task)
+            self._controls.discard(task)
+
+    async def _handle_event(self, reader, writer):
+        await self._connection(super()._handle_event, reader, writer)
+
+    async def _handle_screen_data(self, reader, writer):
+        await self._connection(super()._handle_screen_data, reader, writer)
 
     async def _open_audio(self, host):
         loop = asyncio.get_running_loop()
@@ -80,11 +150,12 @@ class PreviewReceiver(Receiver):
             response.body = plistlib.dumps(reply, fmt=plistlib.FMT_BINARY)
 
     async def _write(self, writer, resp, req, secure):
-        if (req.method.upper() == "SETUP" and resp.status == 200
-                and resp.body.startswith(b"bplist")):
-            peer = writer.get_extra_info("peername")
-            if peer:
-                await self._audio_setup(resp, peer[0])
+        if req.method.upper() == "SETUP" and resp.status == 200:
+            self._probes.discard(asyncio.current_task())
+            if resp.body.startswith(b"bplist"):
+                peer = writer.get_extra_info("peername")
+                if peer:
+                    await self._audio_setup(resp, peer[0])
         await super()._write(writer, resp, req, secure)
 
     async def close(self):
@@ -96,4 +167,20 @@ class PreviewReceiver(Receiver):
                 for transport in self._audio_ports:
                     transport.close()
                 self._audio_ports = self._audio_host = None
-        await super().close()
+        async with self._lifecycle:
+            if self._screen_server:
+                self._screen_server.close()
+            if self._screen_task:
+                self._screen_task.cancel()
+            for writer in self._writers:
+                writer.close()
+            # The base class waits for Bonjour before closing its other
+            # listeners. Close all session sockets first, even if Wi-Fi left.
+            advertiser, self._advertiser = self._advertiser, None
+            await super().close()
+            if advertiser:
+                try:
+                    async with asyncio.timeout(WITHDRAW_TIMEOUT):
+                        await advertiser.stop()
+                except (TimeoutError, OSError):
+                    self.notice("AirPlay discovery cleanup interrupted.")

@@ -125,6 +125,19 @@ class PersonalPhone(unittest.TestCase):
             mac.assert_called_once_with()
             win.assert_not_called()
 
+    @patch.object(sys, "platform", "win32")
+    def test_preview_launcher_keeps_only_the_last_abnormal_exit_code(self):
+        log = Path(os.environ["LOCALAPPDATA"]) / "phone-harness" / "preview-last-exit.log"
+        with patch.object(wireless.shutil, "which", return_value="uv"), \
+                patch.object(wireless.subprocess, "run") as launch:
+            launch.return_value.returncode = 0
+            self.assertEqual(wireless.run_receiver("preview"), 0)
+            self.assertFalse(log.exists())
+            for code in (3, 17):
+                launch.return_value.returncode = code
+                self.assertEqual(wireless.run_receiver("preview"), code)
+            self.assertRegex(log.read_text(), r"^\S+Z exit=17\n$")
+
     def test_receiver_command_is_windows_only(self):
         for host in ("darwin", "linux"):
             with self.subTest(host=host), patch.object(sys, "platform", host):

@@ -7,12 +7,25 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 from .remote import Remote
 from .transport import Unsupported
 
 
 START = "Run 'phone-harness iphone start' and connect Bluetooth and Screen Mirroring."
+
+
+def _record_preview_exit(code):
+    # The receiver can't record its own native crash. Keep only the last
+    # unexpected launcher exit, never stdout, stderr or command arguments.
+    try:
+        folder = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "phone-harness"
+        folder.mkdir(parents=True, exist_ok=True)
+        when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        (folder / "preview-last-exit.log").write_text(f"{when} exit={code}\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def run_receiver(action):
@@ -37,9 +50,13 @@ def run_receiver(action):
         command.append("--touch")
     try:
         # Check the original stream because the CLI wraps sys.stderr even under pythonw.
+        options = {}
         if action == "preview" and sys.__stderr__ is None:
-            return subprocess.run(command, creationflags=subprocess.CREATE_NO_WINDOW).returncode
-        return subprocess.run(command).returncode
+            options["creationflags"] = subprocess.CREATE_NO_WINDOW
+        code = subprocess.run(command, **options).returncode
+        if action == "preview" and code:
+            _record_preview_exit(code)
+        return code
     except KeyboardInterrupt:
         return 130
     except OSError as exc:

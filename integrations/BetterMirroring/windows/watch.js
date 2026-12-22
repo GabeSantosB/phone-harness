@@ -11,6 +11,9 @@ let waitingForKey = true;
 let displayed = false;
 let statsTimer, drawn = 0, decodeErrors = 0;
 const dialog = byId("control");
+const settings = byId("settings");
+const details = byId("details");
+let phase = "opening";
 let link = "starting", grant, enabling = false, finger, inFlight, ackTimer, fitTimer;
 let pendingHome, homeTimer;
 const homeClickMs = 450;
@@ -20,26 +23,128 @@ function send(event) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
 }
 
-// Size from the decoded picture, including the actual Chrome frame and title
-// bar. Leave the window alone if the user drags it or resizes it afterwards.
+const active = () => phase === "starting" || phase === "ready";
+
+// Fit once at launch and on picture size changes. The footer never overlays
+// the phone's bottom edge, even when a short desktop needs side margins.
 function fit(width, height) {
   clearTimeout(fitTimer);
   if (document.fullscreenElement) return;
   const borderX = Math.max(0, outerWidth - innerWidth);
   const borderY = Math.max(0, outerHeight - innerHeight);
-  const scale = Math.min((screen.availHeight - borderY - 22) / height,
-                         (screen.availWidth - borderX - 22) / width);
-  const w = Math.round(width * scale) + borderX;
-  const h = Math.round(height * scale) + borderY;
-  if (scale <= 0) return;
+  const maxW = screen.availWidth - borderX - 22;
+  const maxH = screen.availHeight - borderY - 22;
+  const footer = document.querySelector("footer").offsetHeight;
+  if (maxW <= 0 || maxH <= footer) return;
+  let w = Math.min(414, maxW), h = Math.min(842, maxH);
+  if (width && height) {
+    const scale = Math.min((maxH - footer) / height, maxW / width);
+    w = Math.min(maxW, Math.max(382, Math.round(width * scale)));
+    h = Math.round(height * scale) + footer;
+  }
+  w += borderX;
+  h += borderY;
   window.resizeTo(w, h);
   window.moveTo(screen.availLeft + Math.round((screen.availWidth - w) / 2),
                 screen.availTop + Math.round((screen.availHeight - h) / 2));
   fitTimer = setTimeout(() => {
-    if (socket?.readyState === WebSocket.OPEN &&
-        Math.abs(innerWidth - innerHeight * width / height) <= 2) socket.send("fitted");
+    if (width && socket?.readyState === WebSocket.OPEN && active() &&
+        Math.abs(innerWidth + borderX - w) <= 2) socket.send("fitted");
   }, 350);
 }
+
+const bluetooth = {
+  starting:"Starting…", waiting:"Waiting for pairing", touch:"Waiting for touch",
+  changed:"Device changed", unavailable:"Unavailable", video:"Connected",
+  portrait:"Connected", ready:"Connected"
+};
+function updateSession() {
+  const running = active();
+  byId("actions").hidden = byId("detailsButton").hidden = byId("stop").hidden = !running;
+  let status = {opening:"Opening…", starting:"Starting…", ready:"Waiting for iPhone",
+                stopping:"Stopping…", error:"Session unavailable", closed:"Preview closed"}[phase];
+  const paired = ["ready","portrait","video"].includes(link);
+  if (displayed) status = grant ? "Control on" : link === "ready" ? "Live · Input ready" : "Live · View only";
+  byId("status").textContent = status || "No active session";
+  if (!running) return;
+  const action = byId("action");
+  action.textContent = grant ? "Stop Control" : paired ? "Enable Control" :
+    ["unavailable","changed"].includes(link) ? "Control Help" : "Pair for Control";
+  action.disabled = enabling || link === "starting" || (paired && (!displayed || link !== "ready"));
+  action.classList.toggle("primary", !grant && displayed && link === "ready");
+  byId("home").hidden = !grant;
+  byId("tip").hidden = !!grant;
+  byId("tip").textContent = {
+    starting:"Starting Bluetooth…", waiting:"Bluetooth is optional", touch:"Reconnect Bluetooth",
+    video:"Bluetooth connected", changed:"Device changed", unavailable:"Bluetooth unavailable",
+    portrait:"Rotate iPhone to portrait", ready:displayed ? "Use the same iPhone for both links." : "Bluetooth connected"
+  }[link];
+  byId("receiverName").textContent = byId("name").textContent || "Starting…";
+  byId("picture").textContent = displayed ? screenView.width + " × " + screenView.height : "Waiting for iPhone";
+  byId("bluetooth").textContent = bluetooth[link];
+}
+
+function showTab(tab) {
+  for (const item of settings.querySelectorAll('[role="tab"]')) {
+    const selected = item === tab;
+    item.tabIndex = selected ? 0 : -1;
+    item.setAttribute("aria-selected", String(selected));
+    byId(item.getAttribute("aria-controls")).hidden = !selected;
+  }
+}
+for (const tab of settings.querySelectorAll('[role="tab"]')) {
+  tab.onclick = () => showTab(tab);
+  tab.onkeydown = ev => {
+    if (!["ArrowLeft","ArrowRight","Home","End"].includes(ev.key)) return;
+    ev.preventDefault();
+    const next = ev.key === "Home" || (ev.key !== "End" && tab.id === "setupTab")
+      ? byId("prefsTab") : byId("setupTab");
+    showTab(next);
+    next.focus();
+  };
+}
+function openSettings(setup = false) {
+  release();
+  hideCode();
+  dialog.close();
+  details.close();
+  showTab(byId(setup ? "setupTab" : "prefsTab"));
+  settings.showModal();
+  byId("setup").scrollTop = 0;
+}
+byId("gearButton").onclick = () => openSettings();
+byId("hint").onclick = byId("guide").onclick = () => openSettings(true);
+byId("done").onclick = () => settings.close();
+byId("detailsButton").onclick = () => {
+  release();
+  hideCode();
+  details.showModal();
+};
+window.addEventListener("keydown", ev => {
+  if (ev.ctrlKey && ev.key === "," && !byId("gearButton").disabled && !settings.open) {
+    ev.preventDefault();
+    openSettings();
+  }
+});
+
+function applySettings() {
+  const theme = settings.querySelector('input[name="theme"]:checked').value;
+  document.documentElement.style.colorScheme = theme === "system" ? "light dark" : theme;
+  return theme;
+}
+settings.onchange = () => {
+  const theme = applySettings();
+  byId("unsaved").hidden = true;
+  send({type:"preferences", theme});
+};
+
+byId("home").onclick = () => {
+  if (grant && finger == null) {
+    screenView.focus({preventScroll:true});
+    input({type:"home"});
+  }
+};
+byId("action").onclick = () => grant ? release() : askControl();
 
 function promptText() {
   const pc = byId("pc").textContent;
@@ -54,12 +159,16 @@ function promptText() {
     ready: "Confirm this is the same iPhone connected to " + pc +
       " over Bluetooth. Keep it upright with Accessibility → Zoom on at 1×. Esc stops control."
   };
-  byId("help").textContent = tips[link] || tips.waiting;
-  byId("enable").disabled = link !== "ready" || enabling;
+  const canEnable = displayed && link === "ready";
+  byId("question").textContent = canEnable ? "Control this iPhone?" : "Connect for control";
+  byId("help").textContent = !displayed && link === "ready" ? tips.video : tips[link] || tips.waiting;
+  byId("enable").hidden = !canEnable;
+  byId("enable").disabled = !canEnable || enabling;
+  byId("cancel").textContent = displayed ? "View only" : "Done";
 }
 
 function askControl() {
-  if (!displayed || grant || enabling || dialog.open) return;
+  if (!active() || grant || enabling || dialog.open) return;
   promptText();
   dialog.showModal();
 }
@@ -77,12 +186,14 @@ function release(notify = true) {
   screenView.classList.remove("live");
   screenView.setAttribute("aria-label", "Live iPhone screen. Click or press Enter for control.");
   if (notify && wasActive) send({type:"release"});
+  if (wasActive) updateSession();
 }
 
 byId("enable").onclick = () => {
   if (!displayed || link !== "ready" || enabling || !dialog.open) return;
   enabling = true;
   promptText();
+  updateSession();
   send({type:"enable", width:screenView.width, height:screenView.height});
 };
 byId("cancel").onclick = () => { release(); dialog.close(); };
@@ -104,6 +215,7 @@ function controlState(data) {
     promptText();
     if (failed) byId("help").textContent = "The picture changed. Check the iPhone and try again.";
   }
+  updateSession();
 }
 
 // Keep one report in flight. Only replace consecutive motion samples, never
@@ -205,7 +317,7 @@ screenView.onkeydown = ev => {
   ev.preventDefault();
   if (finger == null) input({type:"key", key:ev.key, modifiers:ev.shiftKey && keys.has(ev.key) ? 2 : 0});
 };
-window.addEventListener("blur", () => release());
+window.addEventListener("blur", () => { release(); hideCode(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) release(); });
 
 function hideCode() {
@@ -215,7 +327,7 @@ function hideCode() {
   byId("codeButton").textContent = "Show AirPlay code";
 }
 byId("codeButton").onclick = () => {
-  if (!byId("pin").hidden) return hideCode();
+  if (!pairingCode || !byId("pin").hidden) return hideCode();
   byId("pin").textContent = pairingCode;
   byId("pin").hidden = false;
   byId("codeButton").setAttribute("aria-expanded", "true");
@@ -237,18 +349,42 @@ function resetVideo() {
   screenView.width = screenView.height = 1;
   if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
 }
-function message(title, text="", retry=false) {
+function receiverName(name) {
+  byId("name").textContent = name;
+  byId("guideName").textContent = name || "Phone Harness with your PC name";
+  byId("receiverArt").textContent = name.length > 20 ? name.slice(0,19) + "…" : name || "Phone Harness PC";
+}
+
+function message(next, title = "Mirror your iPhone", text = "") {
+  const wasLive = displayed;
+  phase = next;
   resetVideo();
+  details.close();
   pairingCode = "";
   hideCode();
+  receiverName("");
   byId("waiting").hidden = false;
   byId("heading").textContent = title;
   byId("info").textContent = text;
   byId("info").hidden = !text;
-  byId("steps").hidden = byId("hint").hidden = byId("codeButton").hidden = true;
-  byId("again").hidden = !retry;
+  byId("steps").hidden = true;
+  const retry = next === "ended" || next === "error";
+  byId("again").hidden = next === "closed";
+  byId("again").disabled = !retry && next !== "idle";
+  byId("startLabel").textContent = retry ? "Start Again" :
+    next === "stopping" ? "Stopping…" : next === "starting" ? "Starting…" : "Start Session";
+  byId("startIcon").setAttribute("href", retry ? "#restart" : "#arrow");
+  byId("gearButton").disabled = next === "closed";
+  updateSession();
+  if (wasLive || next === "idle") fit();
 }
+
 function state(data) {
+  if (data.unsaved) {
+    byId("unsaved").hidden = false;
+    return;
+  }
+  if (phase === "stopping" && (!data.state || ["starting","ready"].includes(data.state))) return;
   if (data.control) return controlState(data);
   if (data.ack) {
     if (grant === data.ack) {
@@ -259,34 +395,51 @@ function state(data) {
     return;
   }
   switch (data.state) {
+    case "idle":
+      byId("pc").textContent = byId("pcArt").textContent = byId("guidePc").textContent = data.pc;
+      for (const input of settings.querySelectorAll("input")) input.checked = input.value === data[input.name];
+      applySettings();
+      message("idle");
+      break;
     case "starting":
       link = "starting";
-      message("Starting preview…");
+      message("starting");
       break;
     case "ready":
-      message("Mirror your iPhone");
+      phase = "ready";
+      byId("again").hidden = true;
+      byId("steps").hidden = false;
+      receiverName(data.name);
+      pairingCode = data.pin;
+      updateSession();
       if (data.stats) {
         statsTimer = setInterval(() => {
           if (drawn || decodeErrors) send({type:"stats", drawn, errors:decodeErrors});
         }, 3000);
       }
-      byId("name").textContent = data.name;
-      byId("pc").textContent = data.pc;
-      pairingCode = data.pin;
-      byId("steps").hidden = byId("hint").hidden = byId("codeButton").hidden = false;
-      fit(390,844);
+      break;
+    case "stopping":
+      message("stopping", "Disconnecting…");
       break;
     case "ended":
-      message("Mirroring ended", "", true);
+      message("ended", "Preview ended", "Mirroring and control are off.");
       break;
-    case "timeout":
-      message("No video received", "Check that both devices are on the same Wi-Fi, then try again.", true);
+    case "control_lost":
+    case "video_lost":
+    case "disconnected":
+      message("error", "AirPlay disconnected", "Start again and reconnect from Screen Mirroring on your iPhone.");
+      break;
+    case "startup_timeout":
+      message("error", "Receiver took too long", "Check Wi-Fi on this PC and try again.");
+      break;
+    case "no_video":
+      message("error", "No video received", "Check that both devices are on the same Wi-Fi, then try again.");
       break;
     case "unavailable":
-      message("Receiver unavailable", "Check your Wi-Fi and close any other AirPlay receiver on this PC.", true);
+      message("error", "Receiver unavailable", "Check your Wi-Fi and close any other AirPlay receiver on this PC.");
       break;
     default:
-      message("Preview interrupted", "Stop Screen Mirroring on your iPhone, then try again.", true);
+      message("error", "Preview interrupted", "Stop Screen Mirroring on your iPhone, then try again.");
   }
 }
 function draw(frame) {
@@ -296,6 +449,7 @@ function draw(frame) {
       screenView.width = frame.displayWidth;
       screenView.height = frame.displayHeight;
       fit(screenView.width,screenView.height);
+      if (displayed) updateSession();
     }
     ctx.drawImage(frame, 0, 0);
     drawn++;
@@ -305,19 +459,23 @@ function draw(frame) {
       hideCode();
       byId("waiting").hidden = true;
       screenView.hidden = false;
+      updateSession();
+      if (dialog.open) promptText();
       if (socket.readyState === WebSocket.OPEN) socket.send("displayed");
     }
     clearTimeout(staleTimer);
     // Static iPhone screens can legitimately go quiet for a full minute.
     staleTimer = setTimeout(() => {
       release();
+      if (socket.readyState === WebSocket.OPEN) socket.send("stale");
       dialog.close();
       displayed = false;
       screenView.hidden = true;
       screenView.width = screenView.height = 1;
       if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
       byId("waiting").hidden = false;
-      byId("steps").hidden = byId("hint").hidden = byId("codeButton").hidden = true;
+      byId("steps").hidden = true;
+      updateSession();
       byId("heading").textContent = "Waiting for video";
       byId("info").textContent = "Unlock your iPhone and check Screen Mirroring.";
       byId("info").hidden = false;
@@ -373,24 +531,32 @@ function connect(attempt=0) {
   socket.onopen = () => socket.send(ticket);
   socket.onmessage = ({data}) => {
     if (typeof data === "string") state(JSON.parse(data));
-    else video(data);
+    else if (phase === "ready") video(data);
   };
   socket.onclose = ev => {
     if (ev.code===1008 && attempt<5) {
       retryTimer = setTimeout(()=>connect(attempt+1),350);
       return;
     }
-    message("Preview closed", "Reopen Phone Harness to start again.");
+    settings.close();
+    message("closed", "Preview closed", "Reopen Phone Harness to start again.");
     sessionStorage.removeItem("watch");
   };
 }
 byId("again").onclick = () => {
-  if (socket?.readyState === WebSocket.OPEN) {
-    message("Starting preview…");
-    socket.send("retry");
+  if (socket?.readyState === WebSocket.OPEN && !byId("again").disabled) {
+    byId("again").disabled = true;
+    socket.send("start");
+  }
+};
+byId("stop").onclick = () => {
+  if (socket?.readyState === WebSocket.OPEN && active()) {
+    release();
+    message("stopping");
+    socket.send("stop");
   }
 };
 window.addEventListener("pagehide",()=>{clearTimeout(retryTimer);release();socket?.close();resetVideo()});
-if (!ticket) message("Open Phone Harness from its shortcut");
-else if (!window.VideoDecoder) message("Open this preview in Chrome", "This browser cannot decode the live stream.");
+if (!ticket) message("closed", "Open Phone Harness from its shortcut");
+else if (!window.VideoDecoder) message("closed", "Video unavailable", "This browser cannot decode the live stream.");
 else connect();

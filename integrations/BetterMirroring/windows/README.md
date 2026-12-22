@@ -17,23 +17,48 @@ Use this command on its own. Stop any other local receiver first. The preview
 uses the same receiver dependencies as `iphone start` and keeps the phone
 out of CLI and agent sessions.
 
-1. On the same trusted Wi-Fi, open Control Center on your unlocked iPhone.
+1. Click **Start Session** to start AirPlay and Bluetooth. On the same
+   trusted Wi-Fi, open Control Center on your unlocked iPhone.
    Tap **Screen Mirroring** and select **Phone Harness** with the PC name.
    If prompted, click **Show AirPlay code** in the window.
 2. For control, the PC needs Bluetooth LE peripheral support. Connect that
    same iPhone to the PC in **Settings > Bluetooth**.
    Confirm matching codes if asked. Keep it upright with **Settings >
    Accessibility > Zoom** on at 1×.
-3. Click the picture and choose **Enable control**. Click to tap, drag to
-   swipe, or select a text field and type using a US English keyboard.
-   Press Esc or switch windows to release control. Click again to re-enable.
+3. Click the picture or **Enable Control** and confirm both connections
+   use the same iPhone. Click to tap, drag to swipe, or select a text field
+   and type using a US English keyboard. Click the Home bar or **Home** to
+   return to the Home screen.
 
-Each session lasts up to ten minutes. Close the window to stop the receiver.
+**Stop Control**, Esc and switching windows release input while video continues.
+**Stop Session** stops both links. **Start Again** starts a fresh session in
+the same window. The standalone preview has no session countdown. Stop the
+session or close the window when finished. The separate `iphone start`
+command retains its ten-minute limit.
+
+Click the gear or press `Ctrl+,` to open **Settings** and the illustrated **Setup** guide.
+**Preferences** saves your appearance setting on this PC. The Windows preview
+always runs muted and ignores audio choices saved by earlier versions.
+
+### Diagnose an unexpected disconnect
+
+The desktop app keeps short lifecycle records in
+`%LOCALAPPDATA%\phone-harness\preview.log` with one previous file at 64 KiB.
+It records UTC timestamps, session events, elapsed time and numeric counters.
+It excludes screen and audio content, input, pairing codes and device names.
+The launcher saves the last nonzero receiver exit code in
+`preview-last-exit.log` in the same folder. A code indicates an abnormal
+exit, which can also happen if the receiver fails to start.
+
+If AirPlay disconnects, click **Start Again** and reconnect on your iPhone.
+Control requires a fresh confirmation. A static screen can go quiet for
+over a minute. If the window says **Waiting for video**, unlock your phone
+and check Screen Mirroring.
 
 ### Check a video that appears frozen
 
-The Windows preview accepts real-time AirPlay audio and discards it without
-playing or recording it. The terminal reports when audio ports open and when
+The preview accepts real-time AirPlay audio and discards it without playing
+or recording it. The terminal reports when audio ports open and when
 the first audio packet arrives. The separate CLI receiver is unchanged.
 
 For a local playback check, set `$env:PHONE_HARNESS_PREVIEW_STATS = "1"`
@@ -45,8 +70,7 @@ frames and silent audio can still advance these counters.
 
 Check the same clip on the iPhone and in Chrome. If both freeze, stop
 mirroring and check playback on the phone again. If only Chrome freezes,
-note whether each frame counter advances during the stall. Compare a muted
-clip with sound enabled on the same clip when possible.
+note whether each frame counter advances during the stall.
 
 ## Connect for CLI use
 

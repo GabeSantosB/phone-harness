@@ -1,10 +1,12 @@
 """Local preview smoke tests. Only synthetic media, never a real AirPlay listener."""
 import asyncio
+import json
 import struct
 import subprocess
 import tempfile
 import unittest
 from fractions import Fraction
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -49,13 +51,22 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         self.seen = asyncio.Event()
         self.rx_count = 0
         self.script = ""
+        self.auto_start = True
         self.watch = Watch(self.simulate)
         self.watch.stats = False
         original_page = self.watch.page
         async def page(req):
             response = await original_page(req)
-            if req.path == "/watch.js" and self.script:
+            if req.path == "/watch.js":
                 response.body += self.script.encode()
+            if req.path == "/watch.js" and self.auto_start:
+                response.body += b"""
+                const launch = setInterval(() => {
+                  if (phase !== "idle") return;
+                  clearInterval(launch);
+                  byId("again").click();
+                }, 20);
+                """
             return response
         self.watch.page = page
         self.url = await self.watch.start()
@@ -127,6 +138,9 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await wrong.receive()).type, WSMsgType.CLOSE)
         self.assertEqual(self.rx_count, 0)
         ws = await self.channel()
+        self.assertEqual((await ws.receive_json())["state"], "idle")
+        self.assertEqual(self.rx_count, 0)
+        await ws.send_str("start")
         self.assertEqual((await ws.receive_json())["state"],"starting")
         self.assertEqual((await ws.receive_json())["state"],"ready")
         frame = await ws.receive_bytes(timeout=5)
@@ -136,9 +150,9 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         second = await self.channel()
         self.assertEqual((await second.receive()).type,WSMsgType.CLOSE)
         self.stop_stream.set()
-        self.assertEqual((await ws.receive_json())["state"],"ended")
+        self.assertEqual((await ws.receive_json())["state"],"disconnected")
         self.stop_stream.clear()
-        await ws.send_str("retry")
+        await ws.send_str("start")
         self.assertEqual((await ws.receive_json())["state"],"starting")
         self.assertEqual((await ws.receive_json())["state"],"ready")
         self.assertEqual(self.rx_count,2)
@@ -157,6 +171,9 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
     async def active_view(self):
         self.fake_radio()
         ws = await self.channel()
+        self.assertEqual((await ws.receive_json())["state"], "idle")
+        self.assertFalse(hasattr(self, "device"))
+        await ws.send_str("start")
         self.assertEqual((await ws.receive_json())["state"], "starting")
         ready = frame = False
         while not (ready and frame):
@@ -173,6 +190,136 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
         grant = (await ws.receive_json())["grant"]
         self.assertTrue(grant)
         return ws, grant
+
+    async def test_stop_session_releases_input_before_restart(self):
+        ws, grant = await self.active_view()
+        await ws.send_json({"type":"touch","phase":"down","x":135,"y":270,
+                            "width":270,"height":540,"grant":grant})
+        self.assertEqual((await ws.receive_json())["ack"], grant)
+        await ws.send_str("stop")
+        self.assertEqual((await ws.receive_json(timeout=3))["state"], "ended")
+        self.assertTrue(self.device.stopped.is_set())
+        self.assertTrue(self.screen.ended.is_set())
+        self.assertEqual(self.device.sent[-1], (TOUCH, EMPTY))
+        previous = self.device
+        await ws.send_str("start")
+        self.assertEqual((await ws.receive_json())["state"], "starting")
+        while True:
+            msg = await ws.receive(timeout=3)
+            if msg.type == WSMsgType.TEXT and msg.json().get("control") == "ready":
+                break
+        await ws.send_json({"type":"home","grant":grant})
+        await ws.send_str("stop")
+        self.assertEqual((await ws.receive_json(timeout=3))["state"], "ended")
+        self.assertIsNot(self.device, previous)
+        self.assertFalse(self.device.sent)
+        await ws.close()
+
+    async def test_legacy_audio_messages_cannot_change_mute_on_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.watch.preferences_path = Path(tmp) / "app" / "BetterMirroring.json"
+            log = self.watch.log_path = Path(tmp) / "preview.log"
+            ws = await self.channel()
+            idle = await ws.receive_json()
+            self.assertEqual(idle["theme"], "system")
+            self.assertNotIn("audio", idle)
+            await ws.send_str("start")
+            self.assertEqual(await ws.receive_json(), {"state":"starting"})
+            await ws.receive_json()
+            await ws.receive_bytes()
+            await ws.send_json({"type":"preferences", "theme":"dark", "audio":"iphone", "extra":"ignored"})
+            await ws.send_str("stop")
+            self.assertEqual((await ws.receive_json(timeout=3))["state"], "ended")
+            self.assertEqual(json.loads(path.read_text()), {"theme":"dark"})
+            self.assertEqual(Watch(preferences_path=path).options, {"theme":"dark"})
+            await ws.send_str("start")
+            self.assertEqual(await ws.receive_json(), {"state":"starting"})
+            await ws.receive_json()
+            self.assertEqual(log.read_text().count("start_mute"), 2)
+            await ws.close()
+
+    async def test_old_preferences_keep_only_valid_theme(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "BetterMirroring.json"
+            for metadata in ({}, {"version": 2}):
+                with self.subTest(metadata=metadata):
+                    path.write_text(json.dumps({"theme":"dark", "audio":"iphone", **metadata}))
+                    self.assertEqual(Watch(preferences_path=path).options, {"theme":"dark"})
+            path.write_text('{"theme":"other","audio":"iphone"}')
+            self.assertEqual(Watch(preferences_path=path).options, {"theme":"system"})
+
+    async def test_disconnect_releases_control_and_reports_reason_before_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = self.watch.log_path = Path(tmp) / "preview.log"
+            ws, grant = await self.active_view()
+            await ws.send_json({"type":"touch","phase":"down","x":135,"y":270,
+                                "width":270,"height":540,"grant":grant})
+            self.assertEqual((await ws.receive_json())["ack"], grant)
+            self.screen.close("video_lost")
+            self.assertEqual((await ws.receive_json(timeout=2))["state"], "stopping")
+            self.stop_stream.set()
+            while True:
+                event = await ws.receive_json(timeout=3)
+                if "state" in event:
+                    break
+            self.assertEqual(event["state"], "video_lost")
+            self.assertTrue(self.device.stopped.is_set())
+            self.assertEqual(self.device.sent[-1], (TOUCH, EMPTY))
+            text = log.read_text()
+            for value in ("start_mute", "frame_displayed", "video_lost", "session_closed", "seconds="):
+                self.assertIn(value, text)
+            for secret in (grant, self.auth, self.watch.host, "Test phone", "0000", "touch"):
+                self.assertNotIn(secret, text)
+            self.stop_stream.clear()
+            await ws.send_str("start")
+            self.assertEqual((await ws.receive_json(timeout=2))["state"], "starting")
+            await ws.close()
+
+    async def test_start_failure_is_retryable_and_logging_is_best_effort(self):
+        original = self.watch.receive
+        async def fail(screen, ready):
+            raise TimeoutError("private exception text")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = self.watch.log_path = Path(tmp) / "preview.log"
+            self.watch.receive = fail
+            ws = await self.channel()
+            await ws.receive_json()
+            await ws.send_str("start")
+            await ws.receive_json()
+            self.assertEqual((await ws.receive_json(timeout=2))["state"], "startup_timeout")
+            self.assertIn("startup_timeout", log.read_text())
+            self.assertNotIn("private", log.read_text())
+            self.watch.log_path = Path(tmp)  # Can't open a directory as a log.
+            self.watch.receive = original
+            await ws.send_str("start")
+            await ws.receive_json()
+            self.assertEqual((await ws.receive_json(timeout=2))["state"], "ready")
+            await ws.close()
+
+    async def test_stale_picture_cannot_rearm_until_displayed(self):
+        ws, _ = await self.active_view()
+        await ws.send_str("stale")
+        self.assertIsNone((await ws.receive_json(timeout=2))["grant"])
+        enable = {"type":"enable", "width":270, "height":540}
+        await ws.send_json(enable)
+        self.assertIsNone((await ws.receive_json(timeout=2))["grant"])
+        await ws.send_str("displayed")
+        await ws.send_json(enable)
+        self.assertTrue((await ws.receive_json(timeout=2))["grant"])
+        await ws.close()
+
+    async def test_log_rotates_without_storing_the_ticket(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = self.watch.log_path = Path(tmp) / "preview.log"
+            with patch("watch.LOG_LIMIT", 1):
+                self.watch.record("app_start")
+                self.watch.record("window_connected")
+                self.watch.record("window_disconnected")
+            self.assertEqual(len(list(Path(tmp).iterdir())), 2)
+            self.assertIn("window_disconnected", log.read_text())
+            self.assertIn("window_connected", log.with_suffix(".log.1").read_text())
+            self.assertNotIn(self.auth, log.read_text())
 
     async def test_stale_peer_and_no_replay(self):
         ws, grant = await self.active_view()
@@ -252,9 +399,10 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
           };
           await wait(()=>displayed && link==="ready");
           const point = (type,x,y) => {
-            const s=Math.min(innerWidth/270,innerHeight/540);
+            const r=screenView.getBoundingClientRect();
+            const s=Math.min(r.width/270,r.height/540);
             screenView.dispatchEvent(new PointerEvent(type, {isPrimary:true, pointerId:1,
-              clientX:innerWidth/2+(x-.5)*270*s, clientY:innerHeight/2+(y-.5)*540*s}));
+              clientX:r.left+r.width/2+(x-.5)*270*s, clientY:r.top+r.height/2+(y-.5)*540*s}));
           };
           screenView.setPointerCapture=()=>{};
           point("click",.5,.5);
@@ -359,6 +507,97 @@ class TestWatch(unittest.IsolatedAsyncioTestCase):
     async def test_chrome_native_keyframe(self):
         self.direct = True
         await self.test_chrome_first_frame()
+
+    async def test_chrome_session_toolbar(self):
+        sent = await self.chrome_gestures("""
+          if (byId("home").hidden || byId("action").textContent !== "Stop Control") return;
+          if (screenView.getBoundingClientRect().bottom > byId("actions").offsetTop) return;
+          byId("home").click();
+          await wait(done);
+          byId("action").click();
+        """)
+        self.assertEqual(sent, [(HOME, b"\x01"), (HOME, b"\x00")])
+
+    async def test_chrome_settings_stop_and_start_again(self):
+        self.fake_radio()
+        self.auto_start = False
+        self.script = """
+        async function exerciseWindow() {
+          const wait = async test => {
+            while (!test()) await new Promise(r => setTimeout(r, 20));
+          };
+          await wait(() => phase === "idle");
+          byId("gearButton").click();
+          if (!settings.open || byId("preferences").hidden) return;
+          if (settings.querySelector('[name="audio"]') || settings.querySelectorAll("fieldset").length !== 1) return;
+          settings.querySelector('[value="dark"]').click();
+          if (document.documentElement.style.colorScheme !== "dark") return;
+          byId("setupTab").click();
+          if (byId("setup").hidden || !byId("preferences").hidden) return;
+          byId("done").click();
+          byId("again").click();
+          await wait(() => displayed && link === "ready");
+          if (byId("pin").textContent || pairingCode || !byId("home").hidden) return;
+          byId("detailsButton").click();
+          if (!details.open || byId("output").textContent !== "Mute") return;
+          if (byId("receiverName").textContent !== "Test phone") return;
+          details.querySelector("button").click();
+          byId("stop").click();
+          await wait(() => phase === "ended");
+          if (displayed || !byId("actions").hidden || byId("name").textContent) return;
+          if (byId("startLabel").textContent !== "Start Again") return;
+          byId("again").click();
+          await wait(() => displayed && link === "ready");
+          byId("action").click();
+          byId("enable").click();
+          await wait(() => grant);
+          byId("gearButton").click();
+        }
+        exerciseWindow();
+        """
+        await self.test_chrome_first_frame()
+        self.assertEqual(self.rx_count, 2)
+        self.assertEqual(self.watch.options, {"theme":"dark"})
+        self.assertFalse(self.device.sent)
+
+    async def test_chrome_reconnect_after_unexpected_airplay_disconnect(self):
+        self.fake_radio()
+        async def disconnect_once(screen, ready):
+            if self.rx_count == 0:
+                self.rx_count += 1
+                task = asyncio.create_task(ready(screen, "Test phone", "0000"))
+                try:
+                    await asyncio.sleep(.2)
+                    screen.close("control_lost")
+                    await asyncio.sleep(.1)
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+            else:
+                await self.simulate(screen, ready)
+
+        self.watch.receive = disconnect_once
+        self.script = """
+        async function retry() {
+          const wait = async test => {
+            while (!test()) await new Promise(r => setTimeout(r, 20));
+          };
+          await wait(() => phase === "error");
+          if (byId("heading").textContent !== "AirPlay disconnected") return;
+          if (byId("name").textContent || pairingCode || !byId("steps").hidden) return;
+          byId("again").click();
+          await wait(() => displayed && link === "ready");
+          if (grant) return;
+          byId("action").click();
+          byId("enable").click();
+          await wait(() => grant);
+          byId("action").click();
+        }
+        retry();
+        """
+        await self.test_chrome_first_frame()
+        self.assertEqual(self.rx_count, 2)
+        self.assertFalse(self.device.sent)
 
     async def test_chrome_changing_frames_and_diagnostics(self):
         self.direct = self.watch.stats = True

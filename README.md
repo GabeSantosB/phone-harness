@@ -42,7 +42,7 @@ installed on the phone.
 
 Try [Phone Harness Cloud](https://phone-harness.com/dashboard?utm_source=github&utm_medium=readme&utm_campaign=cloud) → Hosted iPhones and Androids with stealth, real numbers, 2FA, and unlimited devices
 
-Get started by sending the [setup prompt](https://phone-harness.com?utm_source=github&utm_medium=readme&utm_campaign=setup-prompt) to your
+Get started by sending the [setup prompt](#setup) to your
 coding agent.
 
 ## Demo
@@ -56,7 +56,7 @@ coding agent.
 For the CLI, send this setup prompt to your agent (Claude Code, Codex, Grok Bot, and more):
 
 ```text
-Install or upgrade phone-harness to the latest stable version with uv using Python 3.12, register the skill from `phone-harness skill`, then read https://github.com/phone-harness/phone-harness/blob/main/onboarding.md and walk me through it. Follow https://github.com/phone-harness/phone-harness/blob/main/install.md if setup or connection fails.
+Download and extract https://github.com/GabeSantosB/phone-harness/archive/51c450ca276db47da192628029a45466342c1c68.zip. Install or upgrade phone-harness from the extracted project with uv using Python 3.12, register the skill from that installation's `phone-harness skill`, then read the extracted project's `onboarding.md` and walk me through it. Follow its `install.md` if setup or connection fails.
 ```
 
 Choose **your own iPhone** on Mac, Windows or Linux. On Windows and Linux,

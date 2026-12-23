@@ -1,23 +1,24 @@
 # BetterMirroring by Phone Harness
 
-See your iPhone screen on a Mac or Windows PC. Use Bluetooth to click, swipe
+See your iPhone screen on macOS, Windows or Linux. Use Bluetooth to click, swipe
 and type. You don’t need Developer Mode or an app on the iPhone.
 
 | Build | Get started | What you can do |
 | --- | --- | --- |
 | [macOS](mac/README.md) | [Build and open the app](mac/README.md#open-bettermirroring) | Mirror local iPhones, open cloud phones and switch between tabs or a grid. |
 | [Windows](windows/README.md) (experimental) | Run `phone-harness iphone preview` with Chrome and [uv](https://docs.astral.sh/uv/) installed. | Mirror local iPhones in [tabs or a grid](windows/README.md#local-iphone-tabs-experimental). [CLI control](windows/README.md#connect-for-cli-use) runs separately. |
+| [Linux](linux/README.md) (experimental) | Run `phone-harness iphone preview` with Chromium or Chrome and uv. | Mirror one iPhone locally or view it through an SSH tunnel. Bluetooth control is optional. |
 
 ## Mirror an iPhone
 
 1. Connect the computer and unlocked iPhone to the same trusted Wi-Fi.
-2. Click **Connect iPhone**. Use **+** to add a tab for another iPhone.
+2. Click **Connect iPhone**. On Mac and Windows, use **+** to add a tab for another iPhone.
 3. On the iPhone, open **Control Center → Screen Mirroring**. Choose
    **BetterMirroring** with the four characters from the Mac tab, or
-   the matching numbered **Phone Harness** receiver with your PC’s name on Windows.
+   the matching numbered **Phone Harness** receiver on Windows or Linux.
    Enter the AirPlay code if prompted.
 
-Both previews are muted. For viewing only, you’re done.
+All previews are muted. For viewing only, you’re done.
 
 ## Add control
 
@@ -30,6 +31,9 @@ Pair the **same iPhone** you’re viewing. Confirm Bluetooth codes only if they 
 - **Windows** — On the iPhone, select the PC in **Settings → Bluetooth**.
   Click **Choose Phone** in the matching tab. Your PC needs Bluetooth LE
   peripheral support. [Windows setup](windows/README.md)
+- **Linux** — Select the advertised Bluetooth name in **Settings → Bluetooth**.
+  Control requires a BlueZ LE peripheral with encrypted per-device notifications.
+  [Linux setup](linux/README.md)
 
 For taps and swipes, keep the iPhone upright and turn on **Settings → Accessibility
 → Zoom** at **1×**. Verify the receiver on that iPhone before clicking **Enable Control**.
@@ -50,4 +54,5 @@ Use the power button to end it. [Cloud setup and session controls](mac/README.md
 - **Windows** — [Physical iPhone tests](https://github.com/phone-harness/phone-harness/pull/260)
   confirmed taps, dragging and typing. The first frame can take time to appear
   and video may be choppy.
-- **Linux** — There’s no supported BetterMirroring build or local iPhone receiver.
+- **Linux** — The experimental receiver supports one local iPhone. Raspberry Pi
+  control still needs verification.

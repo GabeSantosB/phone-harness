@@ -155,7 +155,7 @@ class Backend:
 def local_platform(platform):
     """Resolve a personal phone only after cloud and explicit choices are settled."""
     platform = platform.lower()
-    if sys.platform == "win32" and platform in ("ios", "iphone"):
+    if sys.platform in ("win32", "linux") and platform in ("ios", "iphone"):
         return "wireless"
     return platform
 
@@ -196,12 +196,14 @@ def connect(platform=None, **kw):
                         cloud.report_ended(lost)
                     raise cloud.CloudPhoneError(cloud.ended_message(lost))
     platform = local_platform(platform)
-    if sys.platform == "win32" and platform == "wireless":
+    if sys.platform in ("win32", "linux") and platform == "wireless":
         return importlib.import_module(".wireless", __package__).Wireless(**kw)
     if platform in ("ios", "iphone", "ipad"):
         if sys.platform != "darwin":
             if sys.platform == "win32":
                 raise RuntimeError("The Windows receiver supports iPhone, not iPad.")
+            if sys.platform == "linux":
+                raise RuntimeError("The local receiver only supports iPhone.")
             raise RuntimeError("iPhone control needs macOS (it drives the iPhone Mirroring app); "
                                "on this machine use Android: PHONE_HARNESS_PLATFORM=android "
                                "or `phone-harness config set platform android`")

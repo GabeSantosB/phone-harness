@@ -1,7 +1,7 @@
 [project]
 name = "phone-harness"
 version = "0.3.4"
-description = "Let an agent drive a personal iPhone on macOS or Windows, an Android over adb, or a cloud phone"
+description = "Let an agent drive a personal iPhone on macOS, Windows or Linux, an Android over adb, or a cloud phone"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -17,8 +17,8 @@ classifiers = [
     "Topic :: Software Development :: Testing",
 ]
 dependencies = [
-    # iPhone Mirroring and Vision OCR are Mac-only. The Windows receiver
-    # declares its own dependencies in receiver.py and runs in isolation.
+    # iPhone Mirroring and Vision OCR are Mac-only. The Windows and Linux
+    # receivers declare their own dependencies and run in isolation.
     "pyobjc-framework-Quartz; sys_platform == 'darwin'",
     "pyobjc-framework-Vision; sys_platform == 'darwin'",
     "pyobjc-framework-Cocoa; sys_platform == 'darwin'",
@@ -50,6 +50,9 @@ packages = ["src/phone_harness"]
 "agent-workspace/agent_helpers.py" = "phone_harness/agent_workspace/agent_helpers.py"
 # Keep the installed Windows receiver layout stable. The macOS app builds separately.
 "integrations/BetterMirroring/windows/receiver.py" = "phone_harness/wireless_iphone/receiver.py"
+"integrations/BetterMirroring/linux/linux_receiver.py" = "phone_harness/wireless_iphone/linux_receiver.py"
+"integrations/BetterMirroring/linux/linux_ble.py" = "phone_harness/wireless_iphone/linux_ble.py"
+"integrations/BetterMirroring/linux/linux_ocr.py" = "phone_harness/wireless_iphone/linux_ocr.py"
 "integrations/BetterMirroring/shared/airplay.py" = "phone_harness/wireless_iphone/airplay.py"
 "integrations/BetterMirroring/windows/controls.py" = "phone_harness/wireless_iphone/controls.py"
 "integrations/BetterMirroring/windows/windows_preview_audio.py" = "phone_harness/wireless_iphone/windows_preview_audio.py"
@@ -81,6 +84,10 @@ only-include = [
     "integrations/BetterMirroring/mac/artwork/zoom.svg",
     "integrations/BetterMirroring/windows/README.md",
     "integrations/BetterMirroring/windows/receiver.py",
+    "integrations/BetterMirroring/linux/README.md",
+    "integrations/BetterMirroring/linux/linux_receiver.py",
+    "integrations/BetterMirroring/linux/linux_ble.py",
+    "integrations/BetterMirroring/linux/linux_ocr.py",
     "integrations/BetterMirroring/shared/airplay.py",
     "integrations/BetterMirroring/windows/controls.py",
     "integrations/BetterMirroring/windows/windows_preview_audio.py",

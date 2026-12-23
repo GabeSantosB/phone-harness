@@ -29,7 +29,7 @@ def run_doctor(platform=None):
     _failures.clear()
     if platform == "android":
         _doctor_android()
-    elif sys.platform == "win32":
+    elif sys.platform in ("win32", "linux"):
         if local_platform(platform) != "wireless":
             print("  [FAIL] Choose ios for a personal iPhone or android for Android.")
             return 1

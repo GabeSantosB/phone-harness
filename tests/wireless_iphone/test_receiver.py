@@ -65,7 +65,8 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.device.events, [])
 
     async def cli(self, script, *args, platform="wireless"):
-        env = dict(os.environ, LOCALAPPDATA=str(self.home), PH_AGENT_WORKSPACE=str(self.home),
+        env = dict(os.environ, LOCALAPPDATA=str(self.home), XDG_STATE_HOME=str(self.home),
+                   PH_AGENT_WORKSPACE=str(self.home),
                    PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"),
                    PHONE_HARNESS_HOME=str(self.home), PHONE_HARNESS_NO_UPDATE_CHECK="1",
                    DO_NOT_TRACK="1")
@@ -79,7 +80,7 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
         out, err = await proc.communicate(script.encode())
         return proc.returncode, out.decode(), err.decode()
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows personal iPhone onboarding")
+    @unittest.skipUnless(sys.platform in ("win32", "linux"), "Personal iPhone onboarding")
     async def test_ios_default_drives_this_session_without_a_wireless_override(self):
         self.device.touch = True
         self.device.peers[TOUCH] = {"phone": None}
@@ -89,7 +90,8 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
         for args in (("config", "set", "platform", "ios"), ("--doctor",), ("doctor", "ios")):
             code, out, err = await self.cli("", *args, platform=None)
             self.assertEqual(code, 0, out + err)
-        self.assertIn("Windows iPhone connected", out)
+        host = "Linux" if sys.platform == "linux" else "Windows"
+        self.assertIn(host + " iPhone connected", out)
         self.assertFalse(self.device.events)
         code, out, err = await self.cli(
             'print(connection_state(), ensure_device()["w"])\ntap(149, 310)', platform=None)
@@ -97,7 +99,7 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("ready 298", out)
         self.assertEqual(self.device.events.count((TOUCH, EMPTY)), 1)
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows receiver CLI")
+    @unittest.skipUnless(sys.platform in ("win32", "linux"), "Local receiver CLI")
     async def test_cli_waits_for_video_and_stops_with_mirror(self):
         await self.start()
         self.assertFalse(self.file.exists())
@@ -118,7 +120,7 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("phone-harness iphone start", out + err)
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows receiver CLI")
+    @unittest.skipUnless(sys.platform in ("win32", "linux"), "Local receiver CLI")
     async def test_cli_touch_requires_subscription_and_drives_real_helper_calls(self):
         self.device.touch = True
         self.feed()

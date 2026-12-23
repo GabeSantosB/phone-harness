@@ -64,6 +64,8 @@ packages = ["src/phone_harness"]
 "integrations/BetterMirroring/shared/reports.py" = "phone_harness/wireless_iphone/reports.py"
 "integrations/BetterMirroring/windows/tool_access.py" = "phone_harness/wireless_iphone/tool_access.py"
 "integrations/BetterMirroring/windows/windows_ble.py" = "phone_harness/wireless_iphone/windows_ble.py"
+"integrations/BetterMirroring/windows/windows_devices.py" = "phone_harness/wireless_iphone/windows_devices.py"
+"integrations/BetterMirroring/windows/workspace.js" = "phone_harness/wireless_iphone/workspace.js"
 
 [tool.hatch.build.targets.sdist]
 # Use exact paths. An unanchored README.md also matches unrelated subdirectories.
@@ -93,4 +95,6 @@ only-include = [
     "integrations/BetterMirroring/shared/reports.py",
     "integrations/BetterMirroring/windows/tool_access.py",
     "integrations/BetterMirroring/windows/windows_ble.py",
+    "integrations/BetterMirroring/windows/windows_devices.py",
+    "integrations/BetterMirroring/windows/workspace.js",
 ]

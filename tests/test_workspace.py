@@ -231,6 +231,7 @@ class PackagedWorkspace(unittest.TestCase):
             "controls.py", "index.html", "windows_preview_audio.py", "watch.js", "watch.py",
             "airplay.py", "digitizer.py", "gestures.py", "live.py", "navigation.py", "phone_ops.py",
             "receiver.py", "reports.py", "tool_access.py", "windows_ble.py",
+            "windows_devices.py", "workspace.js",
         })
 
     def test_an_installed_wheel_seeds_without_clobbering_edits(self):

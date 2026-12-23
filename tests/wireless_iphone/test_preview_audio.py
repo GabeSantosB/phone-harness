@@ -129,6 +129,38 @@ class AudioTests(unittest.IsolatedAsyncioTestCase):
         serve.await_args.kwargs["receiver_factory"].keywords["count_packet"]()
         self.assertEqual(self.screen.audio_packets, 1)
 
+    async def test_two_receivers_publish_distinct_identities_and_stop_independently(self):
+        screens = [PreviewScreen(1), PreviewScreen(2)]
+        ready = {}
+        async def capture(screen, name, pin):
+            ready[screen.slot] = name
+            await screen.ended.wait()
+        with patch("watch.airplay.route", return_value="127.0.0.1"), \
+                patch("windows_preview_audio.Advertiser", autospec=True) as publish:
+            tasks = [asyncio.create_task(receive_preview(screen, capture)) for screen in screens]
+            try:
+                async with asyncio.timeout(6):
+                    while len(ready) < 2:
+                        for task in tasks:
+                            if task.done():
+                                await task
+                                self.fail("Receiver exited before publication")
+                        await asyncio.sleep(.02)
+                    one, two = [call.args[0] for call in publish.call_args_list]
+                    self.assertEqual(set(ready.values()), {one.name, two.name})
+                    self.assertNotEqual(one.name, two.name)
+                    self.assertNotEqual(one.device_id, two.device_id)
+                    self.assertTrue(one.port and two.port and one.port != two.port)
+                    self.assertTrue(one.features & two.features & Feature.AUDIO)
+                    screens[0].close()
+                    await tasks[0]
+                    self.assertFalse(tasks[1].done())
+                    self.assertFalse(screens[1].ended.is_set())
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
     async def test_discovery_probe_cannot_stop_a_session(self):
         published = self.rx.published = asyncio.Event()
         end = self.rx.on_end = Mock()

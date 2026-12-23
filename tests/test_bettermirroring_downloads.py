@@ -48,6 +48,13 @@ class Downloads(unittest.TestCase):
             archive.parent.mkdir(parents=True)
             archive.write_bytes(b"local fixture")
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            if windows:
+                # Use a local URI to cover first run and cleanup without any network access.
+                url = "https://github.com/phone-harness/phone-harness/archive/"
+                self.assertIn(url, contents)
+                fixture = home / (pin + ".zip")
+                fixture.write_bytes(archive.read_bytes())
+                contents = contents.replace(url, home.as_uri().replace("%", "%%") + "/")
             script.write_text(re.sub(r"=[a-f0-9]{64}\b", "=" + digest, contents), encoding="utf-8")
             env = dict(os.environ, LOCALAPPDATA=folder, XDG_CACHE_HOME=folder, HOME=folder,
                        PATH=folder + os.pathsep + os.environ["PATH"])
@@ -69,7 +76,16 @@ class Downloads(unittest.TestCase):
             self.assertEqual(prepared.returncode, 0, prepared.stderr)
             self.assertEqual(prepared.stdout.strip().strip('"'), str(archive))
             self.assertFalse((home / "invoked").exists())
-            if not windows:
+            if windows:
+                archive.unlink()
+                fresh = run("--prepare")
+                self.assertEqual(fresh.returncode, 0, fresh.stderr)
+                self.assertEqual(archive.read_bytes(), fixture.read_bytes())
+                archive.unlink()
+                fixture.write_bytes(b"damaged download")
+                self.assertNotEqual(run("--prepare").returncode, 0)
+                self.assertFalse(list(archive.parent.iterdir()))
+            else:
                 self.assertEqual(run("--no-browser").returncode, 0)
                 self.assertEqual((home / "invoked").read_text().splitlines(),
                                  ["tool", "run", "--python", "3.12", "--from", str(archive),

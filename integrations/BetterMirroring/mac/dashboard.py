@@ -5,10 +5,11 @@ import AppKit as A
 import Foundation as F
 import objc
 
-from preview_ui import INK, LINE, MUTED, PAPER, POSITIVE, SOFT, ReceiverCard, button, icon, label, session_button
+from preview_ui import (INK, LINE, MUTED, PAPER, POSITIVE, SOFT, SURFACE, ReceiverCard, button,
+                        button_shape, icon, label, session_button)
 from reload_state import parse_layout
 from devices import Devices, PhoneBook
-from cloud_ui import CLOUD, CloudPane, PhoneChooser
+from cloud_ui import BUTTON_STYLE, CLOUD, CloudPane, PhoneChooser
 
 
 class BoardSurface(A.NSView):
@@ -81,15 +82,72 @@ class GridDocument(A.NSView):
 
 class TileCard(ReceiverCard):
     focused = False
+    control_color = None
 
     def drawRect_(self, rect):
         objc.super(TileCard, self).drawRect_(rect)
-        if self.focused:
-            POSITIVE.setStroke()
+        if self.focused or self.control_color:
+            (self.control_color or POSITIVE).setStroke()
             outline = A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
                 A.NSInsetRect(self.bounds(), 1, 1), 16, 16)
             outline.setLineWidth_(2)
             outline.stroke()
+
+
+class CardHomeButton(A.NSButton):
+    """Reveal the shortcut over the title without moving the click target."""
+    tracking = None
+    hover = False
+
+    def updateTrackingAreas(self):
+        objc.super(CardHomeButton, self).updateTrackingAreas()
+        if self.tracking:
+            self.removeTrackingArea_(self.tracking)
+        self.tracking = A.NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
+            A.NSZeroRect, A.NSTrackingMouseEnteredAndExited | A.NSTrackingActiveInKeyWindow |
+            A.NSTrackingInVisibleRect, self, None)
+        self.addTrackingArea_(self.tracking)
+
+    def resetCursorRects(self):
+        if self.isEnabled():
+            self.addCursorRect_cursor_(self.visibleRect(), A.NSCursor.pointingHandCursor())
+
+    def setEnabled_(self, enabled):
+        if self.isEnabled() == enabled:
+            return
+        objc.super(CardHomeButton, self).setEnabled_(enabled)
+        if self.window():
+            self.window().invalidateCursorRectsForView_(self)
+        self.setNeedsDisplay_(True)
+
+    def mouseEntered_(self, event):
+        self.hover = True
+        self.setNeedsDisplay_(True)
+
+    def mouseExited_(self, event):
+        self.hover = False
+        self.setNeedsDisplay_(True)
+
+    def viewDidHide(self):
+        objc.super(CardHomeButton, self).viewDidHide()
+        self.hover = False
+
+    def drawRect_(self, rect):
+        if not self.isEnabled() or not (self.hover or self.isHighlighted()
+                                       or self.window().firstResponder() == self):
+            return
+        # Cover long titles right up to the rounded corners.
+        SURFACE.setFill()
+        A.NSRectFill(self.bounds())
+        shape = button_shape(self.bounds())
+        (LINE if self.isHighlighted() else SOFT).setFill()
+        shape.fill()
+        LINE.setStroke()
+        shape.stroke()
+        objc.super(CardHomeButton, self).drawRect_(rect)
+
+    def drawFocusRingMask(self):
+        button_shape(self.bounds()).fill()
 
 
 def scroll_area(parent, document):
@@ -117,10 +175,19 @@ class Tile:
             A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(10, A.NSFontWeightMedium))
         self.card = TileCard.new()
         board.tiles.addSubview_(self.card)
-        self.heading = label(self.card, 14, A.NSFontWeightSemibold)
-        self.heading.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
+        self.expand = icon(self.card, board, "expand:", "arrow.up.left.and.arrow.down.right.circle.fill", "Expand")
+        self.expand.setContentTintColor_(A.NSColor.systemGreenColor())
+        self.expand.setSymbolConfiguration_(
+            A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(17, A.NSFontWeightMedium))
+        self.tools = icon(self.card, board, "controls:", "slider.horizontal.3", "Phone controls")
+        self.tools.setAccessibilityRole_(A.NSAccessibilityCheckBoxRole)
+        self.heading = label(self.card, 13, A.NSFontWeightSemibold)
+        self.heading.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
+        self.home = self.home_target = None
         self.header.cloud = isinstance(pane, CloudPane)
         if self.header.cloud:
+            self.kind = label(self.card, 11, A.NSFontWeightMedium, MUTED)
+            self.kind.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
             self.retry = session_button(self.card, "Reconnect", pane, "reconnect:", True)
         else:
             self.canvas = type(pane.canvas).new()
@@ -138,13 +205,68 @@ class Tile:
 
     def layout(self, x, y, width, height):
         self.card.setFrame_(((x, y), (width, height)))
-        self.heading.setFrame_(((12, height - 34), (width - 24, 21)))
+        self.expand.setFrame_(((6, height - 37), (26, 26)))
+        self.tools.setFrame_(((33, height - 37), (26, 26)))
         if self.header.cloud:
             self.retry.setFrame_(((width / 2 - 58, height / 2 - 18), (116, 36)))
         else:
             self.canvas.setFrame_(((10, 36), (width - 20, height - 84)))
         self.empty.setFrame_(((8, height / 2 - 24), (width - 16, 40)))
         self.status.setFrame_(((8, 10), (width - 16, 18)))
+
+    def show_controls(self, active):
+        self.card.control_color = (CLOUD if self.header.cloud else POSITIVE) if active else None
+        self.card.setNeedsDisplay_(True)
+        self.tools.setContentTintColor_(self.card.control_color or INK)
+        self.tools.setAccessibilityValue_(int(active))
+        title = ("Hide controls for " if active else "Show controls for ") + self.title
+        self.tools.setToolTip_(title)
+        self.tools.setAccessibilityLabel_(title)
+
+    def home_route(self, pane):
+        if self.header.cloud:
+            if (pane.viewer and not pane.changing and not pane.finished and not pane.disposed
+                    and "nav.home" in pane.actions):
+                return pane.buttons
+        elif (pane.controls and pane.session and not pane.session.stopping
+              and pane.session.screen is pane.controls.screen and pane.device is pane.controls.device
+              and pane.controls.valid()):
+            return pane.controls
+        return None
+
+    def update_home(self, pane):
+        # Both title lines share one native button bound to this exact route.
+        target = self.home_route(pane)
+        if target is not self.home_target:
+            self.home_target = target
+            if self.home:
+                self.home.removeFromSuperview()
+                self.home = None
+            if target:
+                self.home = CardHomeButton.buttonWithTitle_target_action_(
+                    f"Home\n{self.code}", pane.dashboard, "cardHome:")
+                self.home.setBordered_(False)
+                self.home.setFont_(A.NSFont.systemFontOfSize_weight_(12, A.NSFontWeightSemibold))
+                self.home.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("house", None))
+                self.home.setImagePosition_(A.NSImageLeft)
+                self.home.setImageHugsTitle_(True)
+                self.home.setContentTintColor_(CLOUD if self.header.cloud else POSITIVE)
+                self.card.addSubview_(self.home)
+        labels = [self.heading]
+        if self.header.cloud and not self.kind.isHidden():
+            labels.append(self.kind)
+        hint = "Home unavailable for this session" if self.header.cloud else "Enable control to use Home"
+        for field in labels:
+            field.setAccessibilityElement_(self.home is None)
+            field.setToolTip_(None if self.home else f"{self.title} · {hint}")
+        if self.home:
+            text_width = max(field.cell().cellSize().width for field in labels)
+            width = min(self.heading.frame().size.width, max(88, text_width + 12))
+            x = A.NSMidX(self.heading.frame()) - width / 2
+            self.home.setFrame_(((x, self.card.bounds().size.height - 42), (width, 36)))
+            self.home.setAccessibilityLabel_(f"Home on {self.title}")
+            self.home.setToolTip_(f"Go to the Home Screen on {self.title}")
+            self.home.setEnabled_(not self.header.cloud or not pane.sending)
 
     def update(self, pane, selected):
         self.header.selected = selected
@@ -154,17 +276,38 @@ class Tile:
         self.tab.setFont_(A.NSFont.systemFontOfSize_weight_(12, A.NSFontWeightSemibold if selected else A.NSFontWeightRegular))
         if self.header.cloud:
             phone = pane.link.phone
-            name = f"Cloud · {phone.label} · {phone.detail}"
-            self.tab.setTitle_(phone.label)
+            self.code = phone.display_code(pane.link.sid)
+            self.title = phone.display_name(pane.link.sid)
+        else:
+            self.code = self.title = pane.session.name.split()[-1] if pane.session else "Setup"
+        self.heading.setStringValue_(self.title)
+        width, height = self.card.bounds().size
+        room = width - 69
+        stacked = self.header.cloud and self.heading.cell().cellSize().width > room
+        if self.header.cloud:
+            self.kind.setHidden_(not stacked)
+            if stacked:
+                self.kind.setStringValue_(phone.label)
+                self.kind.setFrame_(((61, height - 23), (room, 16)))
+                self.heading.setStringValue_(self.code)
+        self.heading.setFrame_(((61, height - (41 if stacked else 34)), (room, 21)))
+        self.update_home(pane)
+        self.expand.setToolTip_(f"Expand {self.title}")
+        self.expand.setAccessibilityLabel_(self.expand.toolTip())
+        self.show_controls(pane.dashboard.tools.pane is pane)
+        pane.dashboard.tools.refresh(pane)
+        if self.header.cloud:
+            name = f"Cloud · {self.title} · {phone.detail}"
+            self.tab.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("cloud.fill", None))
+            self.tab.setTitle_(self.title)
+            if self.tab.fittingSize().width > self.tab.bounds().size.width:
+                self.tab.setTitle_(self.code)
             self.tab.setAccessibilityLabel_(name)
             self.tab.setToolTip_(name)
-            self.tab.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("cloud.fill", None))
             self.tab.setContentTintColor_(CLOUD)
             self.close.setToolTip_("Close tab" if pane.finished else "Disconnect viewer · Session keeps running")
             self.close.setAccessibilityLabel_(f"Close {name}" if pane.finished else
                                               f"Disconnect {name} without ending the session")
-            self.heading.setStringValue_(phone.label)
-            self.heading.setToolTip_(name)
             self.heading.setTextColor_(CLOUD)
             self.retry.setHidden_(pane.retry.isHidden())
             self.retry.setAccessibilityLabel_(f"Reconnect {name}")
@@ -175,7 +318,7 @@ class Tile:
             self.status.setToolTip_(pane.status.stringValue())
             return
         session = pane.session
-        code = session.name.split()[-1] if session else "Setup"
+        code = self.code
         self.tab.setTitle_(code)
         self.tab.setAccessibilityLabel_(f"Receiver {code}" if session else "Connection setup")
         self.tab.setToolTip_(None)
@@ -192,17 +335,159 @@ class Tile:
         title = f"Close receiver {code}" if session else "Close setup tab"
         self.close.setAccessibilityLabel_(title)
         self.close.setToolTip_(title)
-        self.heading.setStringValue_(code)
         self.empty.setHidden_(bool(pane.last))
         self.canvas.setHidden_(not pane.last)
-        self.empty.setStringValue_(pane.status.stringValue() if session else "Turn off grid view to set up this phone.")
+        self.empty.setStringValue_(pane.status.stringValue() if session else "Expand to set up this phone.")
         text = pane.status.stringValue() if pane.controls else "View only" if pane.last else ""
         if pane.enable_button:
-            text = "Exit grid to enable control"
+            text = "Expand to enable control"
         self.status.setStringValue_(text)
         self.status.setToolTip_(text)
         self.status.setTextColor_(POSITIVE if pane.controls else MUTED)
         self.canvas.setAccessibilityLabel_(f"Receiver {code}. {text}")
+
+
+class GridControls(A.NSView):
+    """A temporary replacement for the tab strip, bound to one visible card."""
+    pane = binding = None
+
+    @objc.python_method
+    def build(self, board):
+        self.dismiss = icon(self, board, "dismissControls:", "xmark", "Close controls and show tabs")
+        self.dismiss.setKeyEquivalent_("\x1b")
+        self.name = label(self, 13, A.NSFontWeightSemibold)
+        self.name.setAlignment_(A.NSTextAlignmentLeft)
+        self.name.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
+        self.items = {}
+        self.setHidden_(True)
+        board.root.addSubview_(self)
+
+    @objc.python_method
+    def snapshot(self, pane):
+        # Rebuild when the stream, input route or the API's capabilities
+        # change. A mouse-up on an old button must never use a new route.
+        if isinstance(pane, CloudPane):
+            return (pane.link, pane.link.sid, pane.viewer, pane.buttons, tuple(pane.actions),
+                    pane.finished, pane.changing, pane.retry.isHidden())
+        return (pane.session, pane.video_screen, pane.controls, pane.device,
+                bool(pane.session and pane.session.stopping))
+
+    @objc.python_method
+    def active(self, pane):
+        board = pane.dashboard
+        return (self.pane is pane and board.in_grid and board.selected(pane) and not self.isHidden()
+                and self.binding == self.snapshot(pane))
+
+    @objc.python_method
+    def bind(self, pane):
+        if self.pane:
+            self.pane.tile.show_controls(False)
+        self.pane, self.binding = pane, None
+        self.setHidden_(pane is None)
+        if pane:
+            pane.tile.show_controls(True)
+            self.refresh(pane)
+        else:
+            self.clear_items()
+
+    @objc.python_method
+    def clear_items(self):
+        for item in self.items.values():
+            item.removeFromSuperview()
+        self.items.clear()
+
+    @objc.python_method
+    def add_item(self, key, title, symbol, width):
+        item = session_button(self, title, self, "invoke:")
+        item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
+        item.setToolTip_(f"{title} · {self.pane.tile.title}")
+        item.setAccessibilityLabel_(item.toolTip())
+        item.full_width = width
+        self.items[key] = item
+
+    @objc.python_method
+    def refresh(self, pane):
+        if self.pane is not pane:
+            return
+        binding = self.snapshot(pane)
+        cloud = isinstance(pane, CloudPane)
+        if self.binding != binding:
+            self.binding = binding
+            self.clear_items()
+            self.name.setTextColor_(CLOUD if cloud else INK)
+            self.name.setToolTip_(pane.tile.title)
+            self.name.setAccessibilityLabel_(pane.tile.title)
+            if cloud:
+                for op in pane.actions:
+                    self.add_item(op, *BUTTON_STYLE[op])
+                if not pane.changing and (pane.viewer or not pane.retry.isHidden()):
+                    self.add_item("reconnect", "Reconnect", "arrow.clockwise", 96)
+                if pane.link.sid and not pane.finished and not pane.changing:
+                    self.add_item("end", "End Cloud Session", "power", 28)
+            elif not pane.session or not pane.session.stopping:
+                if pane.controls:
+                    self.add_item("home", *BUTTON_STYLE["nav.home"])
+                    self.add_item("disconnect", "Stop Control", "hand.raised.slash", 102)
+                else:
+                    self.add_item("setup", "Open Setup", "arrow.up.left.and.arrow.down.right", 100)
+                if pane.session:
+                    self.add_item("details", "Connection Details", "info.circle", 28)
+                    self.add_item("stop", "Stop Session", "power", 28)
+            self.resize()
+        if cloud:
+            for op in pane.actions:
+                self.items[op].setEnabled_(not pane.sending)
+        elif "home" in self.items:
+            self.items["home"].setEnabled_(pane.tile.home_route(pane) is not None)
+
+    @objc.python_method
+    def resize(self):
+        if not self.pane:
+            return
+        w = self.bounds().size.width
+        self.dismiss.setFrame_(((5, 7), (28, 28)))
+        tile = self.pane.tile
+        sizes = [item.full_width for item in self.items.values()]
+        # Reserve room for the identifier even with every API button present.
+        gap = 3 if w < 510 else 6
+        room = w - 116
+        for i in reversed(range(len(sizes))):
+            if sum(sizes) + gap * (len(sizes) - 1) <= room:
+                break
+            sizes[i] = 28
+        x = w - 8 - sum(sizes) - gap * (len(sizes) - 1)
+        self.name.setFrame_(((38, 11), (x - 44, 19)))
+        self.name.setStringValue_(tile.title)
+        if self.name.cell().cellSize().width > x - 44:
+            self.name.setStringValue_(tile.code)
+        for item, width in zip(self.items.values(), sizes):
+            item.setImagePosition_(A.NSImageOnly if width == 28 else A.NSNoImage)
+            item.setFrame_(((x, 6), (width, 30)))
+            x += width + gap
+
+    def invoke_(self, sender):
+        pane = self.pane
+        op = next((key for key, item in self.items.items() if item == sender), None)
+        if (not op or not sender.isEnabled() or not pane or not self.active(pane)
+                or self.window().attachedSheet()):
+            return
+        if isinstance(pane, CloudPane):
+            if op == "reconnect":
+                pane.reconnect_(sender)
+            elif op == "end":
+                pane.endSession_(sender)
+            else:
+                pane.run_action(op, sender)
+        elif op == "home" and pane.tile.home_route(pane) is pane.controls:
+            pane.home_(sender)
+        elif op == "disconnect":
+            pane.act_(sender)
+        elif op == "setup":
+            pane.dashboard.expand_(pane.tile.expand)
+        elif op == "details":
+            pane.details_(sender)
+        elif op == "stop":
+            pane.stopSession_(sender)
 
 
 class Dashboard(F.NSObject):
@@ -224,6 +509,8 @@ class Dashboard(F.NSObject):
             "square.grid.2x2.fill", None))
         self.toggle.setAccessibilityRole_(A.NSAccessibilityCheckBoxRole)
         self.directory = icon(self.root, self, "devices:", "list.bullet", "Local devices")
+        self.tools = GridControls.new()
+        self.tools.build(self)
         self.book = PhoneBook()
         self.listing = Devices.new()
         self.listing.build(self)
@@ -262,6 +549,7 @@ class Dashboard(F.NSObject):
         if (not self.in_grid or self.current is pane or pane not in self.panes
                 or self.grid.isHidden() or self.window.attachedSheet()):
             return
+        self.dismissControls_(None)
         previous, self.current = self.current, pane
         previous.tile.update(previous, False)
         pane.tile.update(pane, True)
@@ -296,6 +584,7 @@ class Dashboard(F.NSObject):
     @objc.python_method
     def show(self, pane):
         """Select a phone without changing the user's grid toggle."""
+        self.dismissControls_(None)
         self.listing.setHidden_(True)
         self.chooser.dismiss()
         self.release_contacts()
@@ -443,6 +732,53 @@ class Dashboard(F.NSObject):
         self.in_grid = not self.in_grid
         self.show(self.current)
 
+    def expand_(self, sender):
+        if self.grid.isHidden() or self.window.attachedSheet():
+            return
+        for pane in self.panes:
+            if pane.tile.expand == sender:
+                self.in_grid = False
+                self.show(pane)
+                return
+
+    def cardHome_(self, sender):
+        if not sender or self.grid.isHidden() or self.window.attachedSheet():
+            return
+        pane = next((p for p in self.panes if p.tile.home == sender), None)
+        if not pane or not sender.isEnabled() or pane.tile.home_target is not pane.tile.home_route(pane):
+            return
+        self.window.makeFirstResponder_(None)
+        self.engage(pane)
+        if isinstance(pane, CloudPane):
+            pane.press(pane.tile.home_target, "nav.home", from_title=True)
+        else:
+            pane.home_(sender)
+
+    def controls_(self, sender):
+        if self.grid.isHidden() or self.window.attachedSheet():
+            return
+        for pane in self.panes:
+            if pane.tile.tools == sender:
+                self.release_contacts()
+                self.window.makeFirstResponder_(None)
+                self.engage(pane)
+                self.tools.bind(None if self.tools.pane is pane else pane)
+                self.sync_strip()
+                return
+
+    def dismissControls_(self, sender):
+        if self.tools.pane:
+            self.tools.bind(None)
+            self.sync_strip()
+
+    @objc.python_method
+    def sync_strip(self):
+        listing = not self.listing.isHidden() or not self.chooser.isHidden()
+        if (listing or not self.in_grid) and self.tools.pane:
+            self.tools.bind(None)
+        for control in (self.strip, self.toggle, self.plus, self.directory):
+            control.setHidden_(listing or self.tools.pane is not None)
+
     def settings_(self, sender):
         owner = self.first if isinstance(self.current, CloudPane) else self.current
         owner.settings_(sender)
@@ -456,8 +792,9 @@ class Dashboard(F.NSObject):
         n = len(self.panes)
         bar = 42
         body = ((0, 0), (w, h - bar))
-        for control in (self.strip, self.toggle, self.plus, self.directory):
-            control.setHidden_(listing)
+        self.sync_strip()
+        self.tools.setFrame_(((0, h - bar), (w, bar)))
+        self.tools.resize()
         self.directory.setFrame_(((w - 118, h - 37), (32, 32)))
         self.toggle.setFrame_(((w - 80, h - 37), (32, 32)))
         self.toggle.setContentTintColor_(POSITIVE if self.in_grid else INK)
@@ -467,7 +804,8 @@ class Dashboard(F.NSObject):
         self.plus.setFrame_(((w - 42, h - 37), (32, 32)))
         resized = self.strip.frame().size.width != w - 126
         self.strip.setFrame_(((3, h - bar), (w - 126, bar)))
-        tab_width = max(110, min(160, int((w - 126) / n)))
+        minimum = 128 if any(p.tile.header.cloud for p in self.panes) else 110
+        tab_width = max(minimum, min(160, int((w - 126) / n)))
         self.tabs.setFrameSize_((max(n * tab_width, w - 126), bar))
         self.grid.setHidden_(not self.in_grid or listing)
         self.grid.setFrame_(body)

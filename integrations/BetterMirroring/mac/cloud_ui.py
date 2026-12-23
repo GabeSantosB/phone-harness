@@ -50,14 +50,14 @@ def confirm_start(window, phone, minutes, accepted):
         detail = "Saved Android keeps your data between sessions."
     else:
         detail = f"iPhone · {phone.id}"
-    confirm(window, f"Start {phone.label} for {minutes} min?",
+    confirm(window, f"Start {phone.display_name()} for {minutes} min?",
             f"{detail}\nThis uses your Phone Harness Cloud plan or credits. "
             "Closing the tab keeps the session running. Use the power button to end it early.",
             "Start Session", accepted)
 
 
-def ending(window, phone, accepted):
-    name = phone.label if phone.platform == "ios" else f"{phone.detail} Android"
+def ending(window, phone, accepted, sid=None):
+    name = phone.display_name(sid)
     warning = "This discards the temporary phone’s data. " if phone.temporary else ""
     confirm(window, f"End the session on {name}?",
             warning + "This stops the cloud phone for every viewer and any CLI scripts using this session. "
@@ -171,10 +171,9 @@ class PhoneChooser(A.NSView):
             card = ReceiverCard.alloc().initWithFrame_(((0, rows_y + step * i), (width, row)))
             self.document.addSubview_(card)
             room = width - (155 if phone.sid else 117)
-            duplicate = sum((row.label, row.detail) == (phone.label, phone.detail) for row in self.catalog) > 1
-            suffix = (phone.id or phone.sid or "")[-6:]
-            name = f"{phone.label} · {suffix}" if duplicate else phone.label
+            name = phone.display_name()
             title = line(card, name, 14, title_y, room, 14, bold=True)
+            title.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
             title.setToolTip_(f"{name} · {phone.detail}")
             state = phone.state.replace("_", " ").capitalize()
             if phone.platform == "android" and phone.available and not phone.sid:
@@ -398,12 +397,13 @@ class CloudPane(F.NSObject):
         else:
             self.spinner.startAnimation_(None)
         self.status.setToolTip_(f"{source} · {text}")
-        self.name.setStringValue_(self.link.phone.label)
-        self.name.setToolTip_(self.link.phone.label)
+        name = phone.display_name(self.link.sid)
+        self.name.setStringValue_(name)
+        self.name.setToolTip_(name)
         self.message.setStringValue_(text)
         self.retry.setHidden_(not retry)
         self.position_message()
-        self.retry.setAccessibilityLabel_(f"Reconnect {self.link.phone.label}")
+        self.retry.setAccessibilityLabel_(f"Reconnect {name}")
         self.stop.setEnabled_(bool(self.link.sid) and not self.finished and not self.changing)
         self.refresh.setHidden_(self.viewer is None)
         if hasattr(self, "tile"):
@@ -491,7 +491,7 @@ class CloudPane(F.NSObject):
         self.viewer.setUnderPageBackgroundColor_(PAPER)
         self.viewer.setNavigationDelegate_(self)
         self.viewer.setAllowsBackForwardNavigationGestures_(False)
-        self.viewer.setAccessibilityLabel_("Cloud phone " + self.link.phone.label)
+        self.viewer.setAccessibilityLabel_("Cloud phone " + self.link.phone.display_name(self.link.sid))
         self.deadline = grant.expires
         self.next_check = time.monotonic() + 12
         self.notice("Connecting viewer…")
@@ -539,6 +539,7 @@ class CloudPane(F.NSObject):
                     item.setAccessibilityLabel_(title)
                     self.actions[op] = item
             self.layout()
+            self.tile.update(self, self.dashboard.current is self)
         background(lambda: link.buttons(expires), finish)
 
     @objc.python_method
@@ -551,7 +552,16 @@ class CloudPane(F.NSObject):
 
     def phoneAction_(self, sender):
         op = next((key for key, button in self.actions.items() if sender == button), None)
-        if not op or not self.dashboard.showing(self) or self.sending:
+        if op and self.dashboard.showing(self):
+            self.run_action(op, sender)
+
+    @objc.python_method
+    def actions_visible(self):
+        return self.dashboard.showing(self) or self.dashboard.tools.active(self)
+
+    @objc.python_method
+    def run_action(self, op, sender):
+        if op not in self.actions or not self.actions_visible() or self.sending:
             return
         buttons = self.buttons
         if op != "device.rotate":
@@ -567,16 +577,18 @@ class CloudPane(F.NSObject):
 
     def rotatePhone_(self, sender):
         buttons, direction = sender.representedObject()
-        if buttons is self.buttons and self.dashboard.showing(self):
+        if buttons is self.buttons and self.actions_visible():
             confirm(self.view.window(), "Rotate this phone?",
                     "This can change Orientation Lock in Settings and take a couple of minutes.",
                     "Rotate", lambda: self.press(buttons, "device.rotate", direction))
 
     @objc.python_method
-    def press(self, buttons, op, direction=None):
+    def press(self, buttons, op, direction=None, *, from_title=False):
+        visible = (op == "nav.home" and self.dashboard.in_grid and self.dashboard.selected(self)
+                   and self.tile.home_target is buttons) if from_title else self.actions_visible()
         if (not buttons or buttons is not self.buttons or op not in self.actions or self.sending
                 or self.disposed or self.finished or self.changing or not self.viewer
-                or not self.dashboard.showing(self) or self.view.window().attachedSheet()):
+                or not visible or self.view.window().attachedSheet()):
             return
         self.sending = True
         for item in self.actions.values():
@@ -596,7 +608,7 @@ class CloudPane(F.NSObject):
                 self.notice(str(error) if isinstance(error, api.Problem) else "Action unconfirmed")
                 return
             self.notice("Viewer open")
-            if op == "screen.capture" and self.dashboard.showing(self):
+            if op == "screen.capture" and self.actions_visible():
                 self.save_capture(result)
         background(lambda: buttons.press(op, direction), finish)
 
@@ -710,7 +722,7 @@ class CloudPane(F.NSObject):
                 else:
                     self.ended()
             background(link.end, finish)
-        ending(self.view.window(), link.phone, stop)
+        ending(self.view.window(), link.phone, stop, sid=link.sid)
 
     @objc.python_method
     def position_message(self):

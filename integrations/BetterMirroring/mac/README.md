@@ -71,8 +71,18 @@ Click **+ → Set up a new iPhone** and repeat the steps with the second phone.
 Match each phone to its own tab and pair one at a time. Click **Grid view**
 to see all phones. Click a controlled tile to tap or drag. The focused tile
 receives typing. Interacting with a phone selects its tab. You can also click
-a tab to select it without sending input. Click **Grid view** again to open the
-selected tab for setup or controls.
+a tab to select it without sending input.
+
+At the top left of each card, click the **green expand button** to open that
+phone’s tab, or the **sliders** to use its controls without leaving the grid.
+The outline and top bar show which phone you’re controlling. Click **×** or
+press **Esc** to bring back the tabs. Turning off **Grid view** opens the last
+selected tab.
+
+Hover over a **card title** to reveal **Home**. Click it to go to that phone’s
+Home Screen without leaving the grid. This works with local control enabled
+or when the cloud session offers Home. Expand a local iPhone to finish
+Bluetooth setup and verification.
 
 We tested two physical iPhones together and confirmed clicks reached only
 the intended phone. Each needs its own Bluetooth connection and confirmation.
@@ -89,8 +99,12 @@ the intended phone. Each needs its own Bluetooth connection and confirmation.
 4. Click the phone in its tab or grid tile to control it. Cloud phones use
    the hosted viewer without AirPlay or Bluetooth.
 
-Turn off **Grid view** to see the selected phone’s controls. The bottom bar shows only actions offered
-by this session, such as **Home**, **Back** or **Recents**. Hover over compact
+Cloud phones show the last six characters of the device or saved profile ID.
+Temporary Android phones use the session ID once started. Narrow tabs show
+just the short ID. Hover over one for the phone name.
+
+Click the **sliders** on a grid card or use the bottom bar in its tab.
+Phone actions depend on the session, such as **Home**, **Back** or **Recents**. Hover over compact
 icons for their names. **Reconnect** reopens the viewer for the same running
 session and checks the available buttons again. It doesn't extend the session.
 
@@ -98,9 +112,9 @@ During startup, the tab and grid show the queue position and estimated time
 remaining when the service provides them. Estimates can change. If there's no
 estimate, look for elapsed time or **Still starting…**.
 
-**×** and quitting the app disconnect the viewer. The session keeps running
+Closing a tab or quitting the app disconnects the viewer. The session keeps running
 and may continue using credits. Click **+** and **Open** to return to it.
-To end it, click the power button in the tab or the cloud list and confirm.
+To end it, click the power button in the tab, grid controls or cloud list and confirm.
 This also stops any scripts using that session. Opening a tab leaves the CLI’s
 selected phone unchanged.
 

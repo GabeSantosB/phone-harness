@@ -64,6 +64,15 @@ class Phone:
             return self.system
         return "Temporary" if self.temporary else "Saved"
 
+    def display_code(self, sid=None):
+        # A temporary emulator has no device/profile ID. Its session may
+        # have been created after the catalog entry was read.
+        identifier = (sid or self.sid or "") if self.temporary else self.id
+        return identifier[-6:] or self.detail
+
+    def display_name(self, sid=None):
+        return f"{self.label} · {self.display_code(sid)}"
+
     def matches(self, session):
         if session.get("platform") != self.platform:
             return False

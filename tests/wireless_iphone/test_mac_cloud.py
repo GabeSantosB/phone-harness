@@ -383,7 +383,9 @@ class CloudWindowTests(unittest.TestCase):
         b.toggle.performClick_(None)
         self.assertTrue(b.in_grid)
         self.assertIsInstance(pane.tile.heading, self.a.NSTextField)
-        self.assertEqual(pane.tile.heading.stringValue(), self.phone.label)
+        self.assertEqual(pane.tile.heading.stringValue(), "studio")
+        self.assertEqual(pane.tile.kind.stringValue(), "Studio iPhone")
+        self.assertIn("studio", pane.tile.tab.title())
         self.assertFalse(pane.tile.heading.isEditable())
         pane.tile.tab.performClick_(None)
         self.assertIs(b.current, pane)
@@ -624,7 +626,9 @@ class CloudWindowTests(unittest.TestCase):
             prompt.call_args.args[-1]()
             tab = b.current
             self.pump(lambda: not tab.busy)
-        self.assertEqual(tab.tile.tab.title(), "Android")
+        self.assertIn("temp", tab.tile.tab.title())
+        self.assertIn("temp", tab.tile.heading.stringValue())
+        self.assertEqual(tab.name.stringValue(), "Android · temp")
         self.assertIn("Temporary", tab.tile.tab.accessibilityLabel())
         self.assertIs(b.cloud_tab(replace(tab.link.phone, sid="temp")), tab)
         self.assertIsNone(b.cloud_tab(replace(tab.link.phone, sid="other")))
@@ -686,6 +690,114 @@ class CloudWindowTests(unittest.TestCase):
         pane.deadline = time.time() + 60
         pane.layout()
         return pane
+
+    def test_grid_title_home_obeys_api_and_expires_on_reconnect(self):
+        from .test_mac_preview import MacTests
+        board = self.board
+        pane = self.open_test_viewer(self.phone)
+        board.toggle.performClick_(None)
+        self.http.return_value = {"ops": ["nav.recents"]}
+        pane.webView_didFinishNavigation_(pane.viewer, None)
+        self.pump(lambda: bool(pane.actions))
+        self.assertIsNone(pane.tile.home)
+        self.assertIn("unavailable", pane.tile.heading.toolTip())
+        self.http.return_value = {"ops": ["nav.home"]}
+        pane.fetch_buttons(pane.viewer)
+        self.pump(lambda: pane.tile.home is not None)
+        board.show(self.first)
+        old = pane.tile.home
+        MacTests().assert_button_clickable(board.root, old)
+        for field in (pane.tile.kind, pane.tile.heading):
+            point = field.convertPoint_toView_((self.a.NSMidX(field.bounds()), self.a.NSMidY(field.bounds())),
+                                              board.root.superview())
+            self.assertEqual(board.root.hitTest_(point), old)
+        self.http.reset_mock()
+        self.http.return_value = {"result": None}
+        old.mouseEntered_(None)
+        self.assertEqual(old.title(), "Home\nstudio")
+        self.assertIs(board.current, self.first)
+        self.http.assert_not_called()
+        old.performClick_(None)
+        self.pump(lambda: not pane.sending)
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(self.http.call_args.args, ("POST", "/sessions/abc/op", {"op": "nav.home", "kw": {}}))
+        self.assertIs(board.current, pane)
+        self.assertTrue(board.in_grid)
+        self.assertTrue(board.tools.isHidden())
+        self.http.reset_mock()
+        pane.tile.tools.performClick_(None)
+        board.tools.items["reconnect"].performClick_(None)
+        self.pump(lambda: not pane.busy)
+        self.assertTrue(board.tools.isHidden())
+        self.assertIsNone(pane.tile.home)
+        self.assertEqual(pane.link.sid, "abc")
+        self.assertTrue(board.in_grid)
+        board.cardHome_(old)
+        self.http.assert_not_called()
+
+    def test_grid_toolbar_follows_offered_actions_and_rejects_stale_buttons(self):
+        from .test_mac_preview import MacTests
+        from cloud_ui import BUTTON_STYLE
+        from preview_ui import apply_appearance
+        board = self.board
+        ios = self.open_test_viewer(self.phone)
+        self.me["available"][1].update(id="phone-5A981D", session="droid", state="running")
+        android = self.open_test_viewer(api.phones(self.me)[1])
+        board.toggle.performClick_(None)
+        tools = board.tools
+        android.tile.tools.performClick_(None)
+        self.assertIs(tools.pane, android)
+        self.assertIn("5A981D", android.tile.tab.title())
+        self.assertEqual(android.tile.heading.stringValue(), "5A981D")
+        self.assertEqual(android.tile.kind.stringValue(), "Android")
+        self.http.return_value = {"ops": list(BUTTON_STYLE) + ["unsupported"]}
+        android.webView_didFinishNavigation_(android.viewer, None)
+        self.pump(lambda: bool(android.actions))
+        self.assertEqual(set(tools.items), set(BUTTON_STYLE) | {"reconnect", "end"})
+        for theme, size in ((1, (382, 480)), (2, (382, 480)), (1, (980, 700))):
+            apply_appearance(theme)
+            self.window.setContentSize_(size)
+            board.layout()
+            self.assertIn("5A981D", tools.name.stringValue())
+            self.assertIn("5A981D", android.tile.heading.stringValue())
+            self.assertLessEqual(android.tile.heading.cell().cellSize().width, android.tile.heading.frame().size.width)
+            self.assertEqual(android.tile.kind.isHidden(), size[0] > 382)
+            for button in [tools.dismiss, *tools.items.values()]:
+                self.assertIsNotNone(button.image())
+                self.assertTrue(button.accessibilityLabel())
+                MacTests().assert_button_clickable(board.root, button)
+        self.http.reset_mock()
+        self.http.return_value = {"result": None}
+        android.phoneAction_(android.actions["nav.home"])
+        self.http.assert_not_called()
+        back = tools.items["nav.back"]
+        back.performClick_(None)
+        self.pump(lambda: not android.sending)
+        self.assertEqual(self.http.call_args.args, ("POST", "/sessions/droid/op", {"op": "nav.back", "kw": {}}))
+        self.assertTrue(board.in_grid)
+        self.http.return_value = {"ops": ["nav.home"]}
+        ios.webView_didFinishNavigation_(ios.viewer, None)
+        self.pump(lambda: bool(ios.actions))
+        ios.tile.tools.performClick_(None)
+        self.assertEqual(set(tools.items), {"nav.home", "reconnect", "end"})
+        self.http.reset_mock()
+        tools.invoke_(back)
+        self.http.assert_not_called()
+        with patch("cloud_ui.confirm") as confirm:
+            tools.items["end"].performClick_(None)
+            self.assertIn("studio", confirm.call_args.args[1])
+        self.http.assert_not_called()
+        home = tools.items["nav.home"]
+        ios.ended()
+        self.assertEqual(set(tools.items), {"reconnect"})
+        tools.invoke_(home)
+        self.http.assert_not_called()
+        tools.dismiss.performClick_(None)
+        self.assertTrue(board.in_grid)
+        self.assertFalse(board.strip.isHidden())
+        android.tile.expand.performClick_(None)
+        self.assertTrue(board.showing(android))
+        self.assertIs(android.viewer.superview(), android.view)
 
     def test_android_footer_controls_reconnect_and_late_actions(self):
         from .test_mac_preview import MacTests

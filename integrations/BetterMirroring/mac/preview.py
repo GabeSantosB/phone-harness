@@ -698,7 +698,8 @@ class Preview(F.NSObject):
     def home_(self, sender):
         if self.controls and self.controls.valid():
             self.controls.shortcut("cmd+h")
-            self.window.makeFirstResponder_(self.canvas)
+            self.window.makeFirstResponder_(self.tile.canvas if self.dashboard and self.dashboard.in_grid
+                                             else self.canvas)
 
     @objc.python_method
     def pairing_guide(self):

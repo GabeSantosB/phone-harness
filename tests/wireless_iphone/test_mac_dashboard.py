@@ -221,7 +221,7 @@ class DashboardTests(unittest.TestCase):
             board.chooser.new_local.performClick_(None)
         setup = board.current
         self.assertTrue(board.in_grid)
-        self.assertIn("Turn off grid view", setup.tile.empty.stringValue())
+        self.assertIn("Expand to set up", setup.tile.empty.stringValue())
         self.assertTrue(setup.view.isHidden())
         board.directory.performClick_(None)
         board.listing.open_phone(self.first.phone, self.first)
@@ -366,7 +366,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIsNone(pane.controls)
         pane.tile.canvas.mouseDown_(None)
         self.assertTrue(self.board.in_grid)
-        self.assertIn("Exit grid", pane.tile.status.stringValue())
+        self.assertIn("Expand to enable", pane.tile.status.stringValue())
         self.board.toggle.performClick_(None)
         self.assertFalse(self.board.in_grid)
         self.assertIsNone(pane.controls)
@@ -492,6 +492,132 @@ class DashboardTests(unittest.TestCase):
         self.start(second, "B456", "blue")
         self.first.tick_(None)
         return second
+
+    def test_title_hover_reveals_home_without_selecting_or_sending(self):
+        from preview_ui import apply_appearance
+        board, first, second = self.board, self.first, self.add_second()
+        first.device = MagicMock(error=None, link=None)
+        first.controls = Controls(first.device, first.session.screen, first.last)
+        self.window.setContentSize_((382, 480))
+        board.toggle.performClick_(None)
+        home = first.tile.home
+        self.assertIsNone(second.tile.home)
+        self.assertIn("Home Screen", home.toolTip())
+        self.assertEqual(home.title(), "Home\nA123")
+        self.assertIsNotNone(home.image())
+        home.updateTrackingAreas()
+        self.assertIn(home.tracking, home.trackingAreas())
+
+        def pixels():
+            card = first.tile.card
+            bounds = home.frame()
+            rep = card.bitmapImageRepForCachingDisplayInRect_(bounds)
+            card.cacheDisplayInRect_toBitmapImageRep_(bounds, rep)
+            return bytes(rep.representationUsingType_properties_(self.a.NSBitmapImageFileTypePNG, {}))
+
+        for theme in (1, 2):
+            apply_appearance(theme)
+            original = pixels()
+            frame = home.frame()
+            home.mouseEntered_(None)
+            self.assertNotEqual(pixels(), original)
+            self.assertEqual(home.frame(), frame)
+            home.setEnabled_(False)
+            self.assertEqual(pixels(), original)
+            home.setEnabled_(True)
+            home.mouseExited_(None)
+            self.assertEqual(pixels(), original)
+        self.assertIs(board.current, second)
+        first.device.send.assert_not_called()
+
+    def test_title_home_requires_the_same_live_verified_local_route(self):
+        from .test_mac_preview import MacTests
+        board, first, second = self.board, self.first, self.add_second()
+        board.toggle.performClick_(None)
+        self.assertIsNone(first.tile.home)
+        self.assertIn("Enable control", first.tile.heading.toolTip())
+        for pane in (first, second):
+            pane.device = MagicMock(error=None, link=None)
+            pane.controls = Controls(pane.device, pane.session.screen, pane.last)
+        board.layout()
+        home = first.tile.home
+        self.assertIn("Home on A123", home.accessibilityLabel())
+        MacTests().assert_button_clickable(board.root, home)
+        second.tile.tools.performClick_(None)
+        with patch.object(first.controls, "shortcut") as shortcut:
+            home.performClick_(None)
+            shortcut.assert_called_once_with("cmd+h")
+        self.assertTrue(board.in_grid)
+        self.assertTrue(board.tools.isHidden())
+        self.assertIs(board.current, first)
+        self.assertEqual(self.window.firstResponder(), first.tile.canvas)
+        first.controls = Controls(first.device, first.session.screen, first.last)
+        board.cardHome_(home)
+        first.tile.update(first, True)
+        self.assertIsNot(first.tile.home, home)
+        board.cardHome_(home)
+        first.device.ready.return_value = False
+        board.cardHome_(first.tile.home)
+        first.tile.update(first, True)
+        self.assertIsNone(first.tile.home)
+        first.device.send.assert_not_called()
+        second.device.send.assert_not_called()
+
+    def test_grid_card_controls_target_only_the_explicit_receiver(self):
+        from .test_mac_preview import MacTests
+        board, first, second = self.board, self.first, self.add_second()
+        for pane in (first, second):
+            pane.device = MagicMock(error=None, link=None)
+            pane.controls = Controls(pane.device, pane.session.screen, pane.last)
+        self.window.setContentSize_((382, 480))
+        board.toggle.performClick_(None)
+        for pane in (first, second):
+            for button in (pane.tile.expand, pane.tile.tools):
+                self.assertIsNotNone(button.image())
+                self.assertIn(pane.tile.code, button.accessibilityLabel())
+                MacTests().assert_button_clickable(board.root, button)
+        tools = board.tools
+        first.tile.tools.performClick_(None)
+        self.assertIs(board.current, first)
+        self.assertTrue(board.in_grid)
+        self.assertEqual(tools.name.stringValue(), "A123")
+        self.assertTrue(all(item.isHidden() for item in (board.strip, board.toggle, board.plus, board.directory)))
+        self.assertEqual(set(tools.items), {"home", "disconnect", "details", "stop"})
+        for button in [tools.dismiss, *tools.items.values()]:
+            MacTests().assert_button_clickable(board.root, button)
+        first.device.send.assert_not_called()
+        home = tools.items["home"]
+        home.performClick_(None)
+        self.assertTrue(first.device.send.called)
+        self.assertEqual(self.window.firstResponder(), first.tile.canvas)
+        first.device.send.reset_mock()
+        second.tile.tools.performClick_(None)
+        self.assertIs(tools.pane, second)
+        self.assertEqual(tools.name.stringValue(), "B456")
+        tools.invoke_(home)
+        first.device.send.assert_not_called()
+        second.device.send.assert_not_called()
+        board.engage(first)
+        self.assertTrue(tools.isHidden())
+        self.assertFalse(board.strip.isHidden())
+        self.assertTrue(board.in_grid)
+        first.tile.tools.performClick_(None)
+        stale = tools.items["home"]
+        first.controls = None
+        tools.invoke_(stale)
+        first.tile.update(first, True)
+        self.assertNotIn("home", tools.items)
+        self.assertIn("setup", tools.items)
+        first.tile.tools.performClick_(None)
+        self.assertTrue(tools.isHidden())
+        first.tile.tools.performClick_(None)
+        second.tile.expand.performClick_(None)
+        self.assertTrue(tools.isHidden())
+        self.assertFalse(board.in_grid)
+        self.assertTrue(board.showing(second))
+        self.assertFalse(board.toggle.state())
+        first.device.send.assert_not_called()
+        second.device.send.assert_not_called()
 
     def test_grid_input_and_focus_are_local_to_the_clicked_tile(self):
         from reports import KEYBOARD

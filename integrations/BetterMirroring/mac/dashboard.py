@@ -5,8 +5,8 @@ import AppKit as A
 import Foundation as F
 import objc
 
-from preview_ui import (CLOUD, EXPAND, INK, LINE, MUTED, PAPER, POSITIVE, SOFT, SURFACE, ReceiverCard, button,
-                        button_shape, icon, label, session_button)
+from preview_ui import (CLOUD, EXPAND, INK, LINE, MUTED, PAPER, POSITIVE, SOFT, SURFACE, ReceiverCard,
+                        SettingsSheet, button, button_shape, icon, label, session_button)
 from reload_state import parse_layout
 from devices import Devices, PhoneBook
 from cloud_ui import BUTTON_STYLE, CloudPane, PhoneChooser
@@ -511,14 +511,15 @@ class Dashboard(F.NSObject):
         self.tiles = GridDocument.new()
         self.grid = scroll_area(self.root, self.tiles)
         self.grid.setHasVerticalScroller_(True)
-        self.plus = icon(self.root, self, "add:", "plus", "Add a phone")
+        self.settings_button = icon(self.root, self, "settings:", "gearshape", "Settings")
+        self.directory = icon(self.root, self, "devices:", "list.bullet", "Local devices")
         self.toggle = icon(self.root, self, "toggle:", "square.grid.2x2", "Grid view")
         self.toggle.setButtonType_(A.NSButtonTypeToggle)
         self.toggle.setAlternateImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
             "square.grid.2x2.fill", None))
         self.toggle.setAccessibilityRole_(A.NSAccessibilityCheckBoxRole)
-        self.directory = icon(self.root, self, "devices:", "list.bullet", "Local devices")
-        self.settings_button = icon(self.root, self, "settings:", "gearshape", "Settings")
+        self.plus = icon(self.root, self, "add:", "plus", "Add a phone")
+        self.toolbar_buttons = (self.settings_button, self.directory, self.toggle, self.plus)
         self.tools = GridControls.new()
         self.tools.build(self)
         self.book = PhoneBook()
@@ -705,6 +706,32 @@ class Dashboard(F.NSObject):
                 self.show(pane)
                 return
 
+    def stepTab_(self, sender):
+        if self.window.attachedSheet() or not self.selected(self.current) or len(self.panes) < 2:
+            return
+        index = (self.panes.index(self.current) + sender.tag()) % len(self.panes)
+        self.show(self.panes[index])
+
+    def numberedTab_(self, sender):
+        if self.window.attachedSheet() or not self.selected(self.current):
+            return
+        number = sender.tag()
+        if number == 9 or number <= len(self.panes):
+            self.show(self.panes[-1 if number == 9 else number - 1])
+
+    def closeActiveTab_(self, sender):
+        # Close the visible surface first. Never stop a phone behind a sheet.
+        sheet = self.window.attachedSheet()
+        if sheet:
+            if isinstance(sheet, SettingsSheet):
+                sheet.cancelOperation_(sender)
+        elif not self.chooser.isHidden():
+            self.chooser.done_(sender)
+        elif not self.listing.isHidden():
+            self.listing.done_(sender)
+        else:
+            self.closeTab_(self.current.tile.close)
+
     def closeTab_(self, sender):
         pane = next((p for p in self.panes if sender == p.tile.close), None)
         if not pane or self.window.attachedSheet():
@@ -716,7 +743,9 @@ class Dashboard(F.NSObject):
             self.remove(pane)
             return
         session = pane.session
-        if session and pane.last:
+        if pane.close_when_stopped:
+            return
+        if session and pane.last and not session.stopping:
             alert = A.NSAlert.new()
             alert.setMessageText_(f"Close {session.name}?")
             alert.setInformativeText_("This ends video and control for this receiver.")
@@ -735,14 +764,13 @@ class Dashboard(F.NSObject):
     def remove(self, pane):
         if pane not in self.panes:
             return
+        if len(self.panes) == 1:
+            self.window.performClose_(None)
+            return
         if pane.session:
-            pane.close_when_stopped = len(self.panes) > 1
+            pane.close_when_stopped = True
             pane.stopSession_(None)
             return
-        if len(self.panes) == 1:
-            if not isinstance(pane, CloudPane):
-                return
-            self.new_tab()
         if isinstance(pane, CloudPane):
             pane.shutdown()
         else:
@@ -804,7 +832,7 @@ class Dashboard(F.NSObject):
         listing = not self.listing.isHidden() or not self.chooser.isHidden()
         if (listing or not self.in_grid) and self.tools.pane:
             self.tools.bind(None)
-        for control in (self.strip, self.toggle, self.plus, self.directory, self.settings_button):
+        for control in (self.strip, *self.toolbar_buttons):
             control.setHidden_(listing or self.tools.pane is not None)
 
     def settings_(self, sender):
@@ -826,13 +854,14 @@ class Dashboard(F.NSObject):
         self.tools.setFrame_(((0, h - bar), (w, bar)))
         self.tools.resize()
         spacing = 34 if w < 440 else 38
-        for i, item in enumerate((self.settings_button, self.plus, self.toggle, self.directory)):
-            item.setFrame_(((w - 40 - spacing * i, h - 37), (32, 32)))
+        left = w - 40 - spacing * (len(self.toolbar_buttons) - 1)
+        for i, item in enumerate(self.toolbar_buttons):
+            item.setFrame_(((left + spacing * i, h - 37), (32, 32)))
         self.toggle.setContentTintColor_(POSITIVE if self.in_grid else INK)
         self.toggle.setState_(int(self.in_grid))
         self.toggle.setAccessibilityValue_(int(self.in_grid))
         self.toggle.setToolTip_("Turn off grid view" if self.in_grid else "Show all phones")
-        room = self.directory.frame().origin.x - 8
+        room = left - 8
         resized = self.strip.frame().size.width != room
         self.strip.setFrame_(((3, h - bar), (room, bar)))
         minimum = 116 if any(p.tile.header.cloud for p in self.panes) else 110
@@ -854,7 +883,6 @@ class Dashboard(F.NSObject):
             tile.layout(12 + index % cols * tw, 12 + index // cols * th, tw - 12, th - 12)
             pane.layout()
             tile.update(pane, pane is self.current)
-            tile.close.setHidden_(n == 1 and not pane.session and not isinstance(pane, CloudPane))
             if isinstance(pane, CloudPane):
                 continue
             if self.in_grid:

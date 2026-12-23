@@ -7,6 +7,7 @@ import Foundation as F
 import objc
 
 from control_picker import CONTROL_MENU, ControlPicker
+from session import APP_NAME
 import cloud_client
 
 
@@ -589,8 +590,8 @@ class SettingsSheet(A.NSPanel):
             "Settings\n", {A.NSFontAttributeName: A.NSFont.systemFontOfSize_weight_(22, A.NSFontWeightSemibold),
                            A.NSForegroundColorAttributeName: INK})
         heading.appendAttributedString_(F.NSAttributedString.alloc().initWithString_attributes_(
-            "Better Mirroring by Phone Harness", {A.NSFontAttributeName: A.NSFont.systemFontOfSize_(12),
-                                                  A.NSForegroundColorAttributeName: MUTED}))
+            f"{APP_NAME} by Phone Harness", {A.NSFontAttributeName: A.NSFont.systemFontOfSize_(12),
+                                             A.NSForegroundColorAttributeName: MUTED}))
         title = A.NSTextField.labelWithAttributedString_(heading)
         title.sizeToFit()
         # Account for the extra leading above the larger first line.

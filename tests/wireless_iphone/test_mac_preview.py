@@ -199,7 +199,7 @@ class MacTests(unittest.TestCase):
         header = panel.contentView().subviews()
         logo = next(v for v in header if isinstance(v, a.NSImageView))
         title = next(v for v in header if isinstance(v, a.NSTextField))
-        self.assertEqual(title.stringValue(), "Settings\nBetter Mirroring by Phone Harness")
+        self.assertEqual(title.stringValue(), "Settings\nBetterMirroring by Phone Harness")
         self.assertAlmostEqual(a.NSMidY(title.frame()), a.NSMidY(logo.frame()), delta=2)
         self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Account", "Cloud", "Setup"])
         self.assertFalse(panel.preferences.isHidden())

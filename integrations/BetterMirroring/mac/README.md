@@ -87,6 +87,21 @@ Bluetooth setup and verification.
 We tested two physical iPhones together and confirmed clicks reached only
 the intended phone. Each needs its own Bluetooth connection and confirmation.
 
+## Tab shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘T | Open Add a Phone |
+| ⌘W | Close the selected tab, including the focused phone in grid view |
+| ⇧⌘W | Close the whole window |
+| ⌘1–8 / ⌘9 | Select a tab by position / select the last tab |
+| ⌃Tab / ⌃⇧Tab | Select the next / previous tab |
+| ⇧⌘] / ⇧⌘[ | Select the next / previous tab |
+
+With Settings, Devices or Add a Phone open, **⌘W** dismisses that view first.
+Closing a live local tab asks for confirmation. Closing a cloud tab disconnects
+the viewer and leaves the session running. Closing the last tab closes the window.
+
 ## Find a phone
 
 Click **+** and search by name, platform, local receiver code or cloud ID.
@@ -97,7 +112,7 @@ stays in the cloud list so you can join it.
 
 ## Cloud phones
 
-1. Open **Settings → Account** from the top-right gear or press **⌘,**.
+1. Open **Settings → Account** from the gear in the top bar or press **⌘,**.
    BetterMirroring shares the CLI login on this Mac. Choose **Sign In with
    Browser** and approve the request. If the browser asks for a code, click
    **Show one-time code**. New users can choose **Create one** first.
@@ -176,7 +191,7 @@ iPhone. Saved phones stay in **Devices**. Closing the window ends all local sess
 
 ## Appearance and audio
 
-Click the top-right gear to open **Settings**. In **Preferences**, choose **System**,
+Click the gear in the top bar to open **Settings**. In **Preferences**, choose **System**,
 **Light** or **Dark**. System follows your Mac. **Mute** is the only available
 audio mode. The **Setup** tab has the illustrated guide.
 

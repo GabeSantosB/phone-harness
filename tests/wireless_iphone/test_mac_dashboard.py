@@ -20,8 +20,31 @@ if sys.platform == "darwin" and find_spec("AppKit"):
     import AppKit as A
 
     class OffscreenBoardWindow(A.NSWindow):
+        close_requests = 0
+
         def isKeyWindow(self):
             return True
+
+        def performClose_(self, sender):
+            self.close_requests += 1
+
+
+def tab_shortcuts(test):
+    """Exercise AppKit menu matching offscreen, without posting system events."""
+    import preview
+    test.addCleanup(A.NSApp.setMainMenu_, A.NSApp.mainMenu())
+    preview.menu(test.board)
+    bar = A.NSApp.mainMenu()
+    # The offscreen test window isn't in the app's key-window responder chain.
+    bar.itemWithTitle_("File").submenu().itemWithTitle_("Close Window").setTarget_(test.window)
+
+    def press(text, code, flags=A.NSEventModifierFlagCommand):
+        event = A.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(
+            A.NSEventTypeKeyDown, (0, 0), flags, time.monotonic(), test.window.windowNumber(),
+            None, text, text, False, code)
+        test.assertTrue(bar.performKeyEquivalent_(event))
+
+    return press
 
 
 def picture(color):
@@ -179,6 +202,11 @@ class DashboardTests(unittest.TestCase):
                 self.window.setContentSize_(size)
                 board.layout()
                 self.assertFalse(self.a.NSIntersectsRect(self.first.tile.card.frame(), second.tile.card.frame()))
+                right = self.a.NSMaxX(board.strip.frame())
+                for button in (board.settings_button, board.directory, board.toggle, board.plus):
+                    self.assertGreater(button.frame().origin.x, right)
+                    right = self.a.NSMaxX(button.frame())
+                    MacTests().assert_button_clickable(board.root, button)
                 for pane in board.panes:
                     self.assertEqual(pane.tile.canvas.image(), pane.canvas.image())
                     self.assertTrue(pane.view.isHidden())
@@ -186,7 +214,7 @@ class DashboardTests(unittest.TestCase):
                     self.assertIsInstance(pane.tile.heading, self.a.NSTextField)
                     self.assertEqual(pane.tile.heading.stringValue(), pane.session.name.split()[-1])
                     self.assertFalse(pane.tile.heading.isEditable())
-                    for button in (pane.tile.tab, pane.tile.close, board.plus, board.toggle):
+                    for button in (pane.tile.tab, pane.tile.close):
                         MacTests().assert_button_clickable(board.root, button)
         for target in (self.first, second, self.first):
             target.tile.tab.performClick_(None)
@@ -235,6 +263,65 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(self.first.view.isHidden())
         board.toggle.performClick_(None)
         self.assertFalse(self.first.view.isHidden())
+
+    def test_tab_shortcuts_select_and_close_only_the_active_grid_tab(self):
+        board, first = self.board, self.first
+        second, third = board.new_tab(), board.new_tab()
+        board.toggle_(None)
+        press = tab_shortcuts(self)
+        cmd, shift, ctrl = (A.NSEventModifierFlagCommand, A.NSEventModifierFlagShift,
+                            A.NSEventModifierFlagControl)
+        for text, code, flags, expected in [
+                ("1", 18, cmd, first), ("9", 25, cmd, third), ("{", 33, cmd | shift, second),
+                ("}", 30, cmd | shift, third), (A.NSTabCharacter, 48, ctrl, first),
+                (A.NSBackTabCharacter, 48, ctrl | shift, third), ("2", 19, cmd, second)]:
+            press(text, code, flags)
+            self.assertIs(board.current, expected)
+        press("w", 13)
+        self.assertEqual(board.panes, [first, third])
+        self.assertIs(board.current, third)
+        self.assertTrue(board.in_grid)
+        self.assertFalse(first.session.stopping)
+        self.assertEqual(self.window.close_requests, 0)
+        press("W", 13, cmd | shift)
+        self.assertEqual(self.window.close_requests, 1)
+        self.assertEqual(board.panes, [first, third])
+
+    def test_command_w_respects_sheets_overlays_and_live_close_confirmation(self):
+        from preview_ui import SettingsSheet
+        second = self.add_second()
+        board = self.board
+        press = tab_shortcuts(self)
+        with patch("cloud_ui.background"):
+            press("t", 17)
+            self.assertFalse(board.chooser.isHidden())
+            press("w", 13)
+            self.assertTrue(board.chooser.isHidden())
+        board.devices_(None)
+        press("w", 13)
+        self.assertTrue(board.listing.isHidden())
+        with patch("dashboard.A.NSAlert") as alerts:
+            with patch.object(board, "window") as window:
+                window.attachedSheet.return_value = MagicMock()
+                press("w", 13)
+                settings = window.attachedSheet.return_value = MagicMock(spec=SettingsSheet)
+                press("w", 13)
+                settings.cancelOperation_.assert_called_once()
+                alerts.new.assert_not_called()
+            for result in (A.NSAlertSecondButtonReturn, A.NSAlertFirstButtonReturn):
+                press("w", 13)
+                alert = alerts.new.return_value
+                self.assertEqual(alert.setMessageText_.call_args.args, ("Close BetterMirroring B456?",))
+                alert.beginSheetModalForWindow_completionHandler_.call_args.args[1](result)
+                self.assertEqual(second.session.stopping, result == A.NSAlertFirstButtonReturn)
+            second.session.worker.is_alive.return_value = False
+            second.tick_(None)
+        self.assertEqual(board.panes, [self.first])
+        self.assertFalse(self.first.session.stopping)
+        self.assertEqual(self.window.close_requests, 0)
+        self.first.idle()
+        press("w", 13)
+        self.assertEqual(self.window.close_requests, 1)
 
     def test_close_inactive_tab_requires_confirmation_and_leaves_current_receiver(self):
         second = self.add_second()

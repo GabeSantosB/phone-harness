@@ -1061,6 +1061,30 @@ class CloudWindowTests(unittest.TestCase):
         pane.layout()
         return pane
 
+    def test_command_w_disconnects_focused_web_viewer_without_ending_cloud_session(self):
+        from .test_mac_dashboard import tab_shortcuts
+        pane = self.open_test_viewer(self.phone)
+        self.assertTrue(self.window.makeFirstResponder_(pane.viewer))
+        press = tab_shortcuts(self)
+        press("w", 13)
+        self.assertTrue(pane.disposed)
+        self.assertIsNone(pane.viewer)
+        self.assertEqual(self.board.panes, [self.first])
+        self.assertIs(self.board.current, self.first)
+        self.assertEqual(self.window.close_requests, 0)
+        self.http.assert_not_called()
+
+    def test_command_w_keeps_an_unconfirmed_cloud_start_visible(self):
+        from .test_mac_dashboard import tab_shortcuts
+        with patch("cloud_ui.background"):
+            self.board.open_cloud(api.phones(account())[0], 15)
+            pane = self.board.current
+            tab_shortcuts(self)("w", 13)
+            self.assertIs(self.board.current, pane)
+            self.assertFalse(pane.disposed)
+            self.assertIn("Waiting for start confirmation", pane.message.stringValue())
+            self.http.assert_not_called()
+
     def test_grid_title_home_obeys_api_and_expires_on_reconnect(self):
         from .test_mac_preview import MacTests
         board = self.board

@@ -170,10 +170,35 @@ def menu(owner):
     app_menu.addItemWithTitle_action_keyEquivalent_("Hide " + APP_NAME, "hide:", "h")
     app_menu.addItem_(A.NSMenuItem.separatorItem())
     app_menu.addItemWithTitle_action_keyEquivalent_("Quit " + APP_NAME, "terminate:", "q")
+    file_menu = A.NSMenu.alloc().initWithTitle_("File")
+    bar.addItemWithTitle_action_keyEquivalent_("File", None, "").setSubmenu_(file_menu)
+    file_menu.addItemWithTitle_action_keyEquivalent_("Add a Phone…", "add:", "t").setTarget_(owner)
+    file_menu.addItem_(A.NSMenuItem.separatorItem())
+    file_menu.addItemWithTitle_action_keyEquivalent_("Close Tab", "closeActiveTab:", "w").setTarget_(owner)
+    file_menu.addItemWithTitle_action_keyEquivalent_("Close Window", "performClose:", "W")
     window = A.NSMenu.alloc().initWithTitle_("Window")
     bar.addItemWithTitle_action_keyEquivalent_("Window", None, "").setSubmenu_(window)
     window.addItemWithTitle_action_keyEquivalent_("Minimize", "performMiniaturize:", "m")
-    window.addItemWithTitle_action_keyEquivalent_("Close", "performClose:", "w")
+    window.addItem_(A.NSMenuItem.separatorItem())
+    for title, key, step in (("Previous Tab", "{", -1), ("Next Tab", "}", 1)):
+        item = window.addItemWithTitle_action_keyEquivalent_(title, "stepTab:", key)
+        item.setTarget_(owner)
+        item.setTag_(step)
+        # AppKit represents Shift-Tab with a distinct character.
+        tab = A.NSBackTabCharacter if step < 0 else A.NSTabCharacter
+        alternate = window.addItemWithTitle_action_keyEquivalent_(title, "stepTab:", tab)
+        alternate.setKeyEquivalentModifierMask_(A.NSEventModifierFlagControl)
+        alternate.setTarget_(owner)
+        alternate.setTag_(step)
+        alternate.setHidden_(True)
+        alternate.setAllowsKeyEquivalentWhenHidden_(True)
+    for number in range(1, 10):
+        title = "Last Tab" if number == 9 else f"Tab {number}"
+        item = window.addItemWithTitle_action_keyEquivalent_(title, "numberedTab:", str(number))
+        item.setTarget_(owner)
+        item.setTag_(number)
+        item.setHidden_(True)
+        item.setAllowsKeyEquivalentWhenHidden_(True)
     A.NSApp.setMainMenu_(bar)
 
 

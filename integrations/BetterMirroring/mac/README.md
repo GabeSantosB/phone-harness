@@ -1,9 +1,23 @@
 # BetterMirroring for macOS
 
-[All builds and availability](../README.md) · [Windows setup](../windows/README.md)
+[All builds](../README.md) · [Local iPhone](#set-up-your-iphone) · [Cloud phones](#cloud-phones) · [Tab shortcuts](#tab-shortcuts)
 
-Mirror an unlocked iPhone over AirPlay. Add Bluetooth control to click, swipe
-and type. You don't need Developer Mode or an app on the iPhone.
+Mirror an iPhone over AirPlay and add Bluetooth control for clicks, swipes
+and typing. Local mirroring is muted. You don’t need Developer Mode or an
+app on the iPhone. You can also open cloud phones without pairing a device.
+
+## Open BetterMirroring
+
+Open **BetterMirroring** in Applications. To build it from source, install
+[uv](https://docs.astral.sh/uv/) and run these commands from the repository root.
+
+```sh
+./integrations/BetterMirroring/mac/build.sh
+open "$HOME/Applications/BetterMirroring.app"
+```
+
+The gear in the top bar opens **Settings**. Choose **System**, **Light** or
+**Dark** in **Preferences**. The **Setup** tab has the illustrated iPhone guide.
 
 ## Set up your iPhone
 
@@ -18,9 +32,8 @@ the AirPlay code if asked. Mirroring is muted.
 
 <img src="artwork/mirror.svg" width="340" alt="Screen Mirroring in Control Center and the matching BetterMirroring receiver">
 
-For viewing only, you’re done. **Already paired?** Open **Paired Devices…**,
-choose this iPhone and go to step 3. This chooses which phone receives input.
-You still start Screen Mirroring on the iPhone.
+For viewing only, you’re done. For a paired phone, open **Paired Devices…**,
+select the iPhone you’re viewing and skip to step 3.
 
 ### 2. Pair a new iPhone
 
@@ -42,10 +55,10 @@ for taps and swipes. If the screen enlarges, double-tap with three fingers.
 
 ### 4. Check the phone
 
-Keep the iPhone upright. Check that **Screen Mirroring** on the selected iPhone
-shows this tab’s receiver. BetterMirroring can’t match the two automatically.
-If they match, click **Enable Control** below the preview. To keep watching
-without control, click **Disconnect Input**.
+Keep the iPhone upright. AirPlay supplies video and Bluetooth sends input.
+BetterMirroring can’t match them automatically. On the iPhone selected for
+control, check that **Screen Mirroring** shows the receiver in this tab.
+Only then click **Enable Control** below the preview.
 
 Click to tap, drag to swipe or type in a text field. **Home** goes to the
 Home Screen. **Option–Delete** deletes a word in supported fields.
@@ -53,40 +66,82 @@ Paste uses the iPhone's clipboard.
 
 ## Save and reconnect
 
-Click **Save Phone** under the picture and give it a label. Next time,
-choose **+ → Saved on this Mac** or open **Devices**. Click **Open** for a running
-receiver. **Reconnect** starts a receiver and requests the saved Bluetooth
-connection if you set up control. On that iPhone, select the new receiver in
-**Screen Mirroring**. Verify the phone and click **Enable Control** below the preview.
-If the saved target is unavailable, you can still watch the screen.
+Click **Save Phone** and give the iPhone a name. **Devices** shows what
+you’ve set up and what’s connected now. Saved names, setup history and
+confirmed Bluetooth identifiers stay on this Mac. Removing a saved phone
+leaves the system pairing intact.
 
-**Devices** shows past configuration under **Setup** and current status under
-**Now**. Saved labels, setup history and confirmed Bluetooth identifiers stay
-on your Mac in `~/Library/Application Support/BetterMirroring/devices.json`.
-Removing a saved phone leaves system pairings alone.
+| What happened | What to do |
+| --- | --- |
+| The iPhone went to sleep or stopped mirroring | Keep the tab open. At **Ready to reconnect**, unlock the phone and choose the same receiver in **Screen Mirroring**. Use the code shown in the tab if asked. |
+| You stopped the receiver or closed its tab | Click **+ → Saved on this Mac → Reconnect** and choose the new receiver on the iPhone. |
+| Video works but control is off | If needed, select the phone in **Paired Devices…**. Check the receiver on that iPhone and click **Enable Control**. |
+| The phone was manually disconnected | Reconnect the Mac in **AssistiveTouch → Devices → Bluetooth Devices** on the iPhone. |
+| The phone says **In use** | Stop control in the indicated tab first. |
+
+**Stop Control** leaves video running. The **power button** stops the local
+receiver. You can reuse its tab. Closing the window ends all local sessions.
+
+## Cloud phones
+
+1. Open **Settings → Account → Sign In with Browser**. Approve the request
+   in the browser. Choose **Show one-time code** only if prompted.
+2. Click **+** and choose an assigned iPhone or an Android phone. **Saved**
+   Android keeps its data between sessions. **Temporary** starts fresh
+   and discards its data when the session ends.
+3. Choose **Open** for a running session. **Open all** opens the running
+   sessions in your search results, skipping open tabs. **Start…** asks
+   you to confirm the length before starting a new session.
+4. Click or drag in the viewer. The bottom bar shows controls the phone
+   supports. During startup, the app shows a queue position or time
+   estimate when available.
+
+**Closing a tab leaves the session running and it can still use credits.**
+To end it for everyone, including scripts using that phone, click the
+power button and confirm. **Reconnect** rejoins a running session without
+extending it. If a saved phone’s session ended, you can confirm a new start.
+
+**Settings → Cloud** sets the requested minutes for new sessions. Choose
+**Use CLI default** to follow `cloud.minutes`. The service checks the length
+and sets the deadline, including startup time. The CLI’s `cloud.max_minutes`
+cap applies only to starts from the CLI.
+
+### Account and privacy
+
+BetterMirroring shares the CLI login when both use the same configuration
+directory. **Settings → Account → Sign Out** signs out both on this Mac.
+It disconnects cloud viewers and leaves local iPhones connected. Opening
+a tab leaves the CLI’s selected phone unchanged. If you switch accounts
+in the CLI, refresh the phone list. An environment API key takes priority
+over browser sign-in.
+
+Treat viewer links and sign-in codes as private. BetterMirroring opens the
+hosted viewer directly in a temporary web view. It doesn’t save viewer links
+with local devices. Cloud viewing in the Mac app is experimental. The
+[public API](https://phone-harness.com/docs/openapi.json) documents the
+owner viewer and limits supported embedding to the Phone Harness dashboard.
+
+## Find a phone
+
+Click **+** to search by name, platform, receiver code or cloud ID. Choose
+**Open** under **Already open** to jump to a tab. Cloud tabs show the last
+six characters of the device or saved profile ID. Temporary Android tabs
+use the session ID. Hover over a shortened title for the full label.
 
 ## Multiple local iPhones (experimental)
 
-Click **+ → Set up a new iPhone** and repeat the steps with the second phone.
-Match each phone to its own tab and pair one at a time. Click **Grid view**
-to see all phones. Click a controlled tile to tap or drag. The focused tile
-receives typing. Interacting with a phone selects its tab. You can also click
-a tab to select it without sending input.
+Click **+ → Set up a new iPhone**. Repeat the [setup steps](#set-up-your-iphone)
+for that phone. Pair one phone at a time and match each receiver separately.
+We verified independent clicks on two physical iPhones.
 
-At the top left of each card, click the **green expand button** to open that
-phone’s tab. Hover over the card and click **Menu** (the sliders) to use its
-controls without leaving the grid. Hover over a shortened name to see the full name and ID.
-The outline and top bar show which phone you’re controlling. Click **×** or
-press **Esc** to bring back the tabs. Turning off **Grid view** opens the last
-selected tab.
+Click **Grid view** to see all phones. Interacting with a phone selects its
+tab and directs typing to it. Turn off the grid to open that tab.
 
-Hover over a card to reveal **Home** in place of the status below the screen.
-Click **Home** or the phone’s title to go to its Home Screen. This works with
-local control enabled or when the cloud session offers Home. Expand a local iPhone to finish
-Bluetooth setup and verification.
-
-We tested two physical iPhones together and confirmed clicks reached only
-the intended phone. Each needs its own Bluetooth connection and confirmation.
+- **Expand** opens a card’s tab directly.
+- **Menu** appears over the sliders when you hover. Click it to show that
+  phone’s controls in the top bar. Press **Esc** to return to the tabs.
+- **Home** replaces the status on hover when local control is enabled or
+  the cloud phone offers Home. Clicking the title also goes Home.
 
 ## Tab shortcuts
 
@@ -103,116 +158,12 @@ With Settings, Devices or Add a Phone open, **⌘W** dismisses that view first.
 Closing a live local tab asks for confirmation. Closing a cloud tab disconnects
 the viewer and leaves the session running. Closing the last tab closes the window.
 
-## Find a phone
-
-Click **+** and search by name, platform, local receiver code or cloud ID.
-The muted rows under **Already open** show which tabs are live, waiting
-for a phone or need attention. Click **Open** to go straight to that tab
-without starting a new session. A cloud session running outside the app
-stays in the cloud list so you can join it.
-
-## Cloud phones
-
-1. Open **Settings → Account** from the gear in the top bar or press **⌘,**.
-   BetterMirroring shares the CLI login on this Mac. Choose **Sign In with
-   Browser** and approve the request. If the browser asks for a code, click
-   **Show one-time code**. New users can choose **Create one** first.
-2. Click **+** and choose your iPhone or **Android** under **Phone Harness /
-   cloud**. **Saved** Android keeps your data
-   between sessions. **Temporary** starts fresh and discards data when the
-   session ends.
-3. Click **Open** to join one running session, or **Open all** to open every
-   running session in the current search results in its own tab. **Open all**
-   skips open tabs and never starts a new session. **Start…** shows the
-   session length before you confirm. Cloud sessions can use credits.
-4. Click the phone in its tab or grid tile to control it. Cloud phones use
-   the hosted viewer without AirPlay or Bluetooth.
-
-**Settings → Account → Sign Out** signs out both BetterMirroring and the CLI on this Mac. Local
-iPhones stay connected. Cloud viewers disconnect, and sessions can keep
-using credits. End them first with the power button if you’re done. To switch
-accounts, sign out and then click **Sign In with Browser**. After changing the login in the
-CLI, return to the app or click the refresh button. If the app uses
-`PHONE_HARNESS_API_KEY`, that environment variable takes priority over
-browser sign-in.
-
-Cloud phones show the last six characters of the device or saved profile ID.
-Temporary Android phones use the session ID once started. Narrow tabs show
-just the short ID. Hover over one for the phone name.
-
-Click the **sliders** on a grid card or use the bottom bar in its tab.
-Phone actions depend on the session, such as **Home**, **Back** or **Recents**. Hover over compact
-icons for their names. **Reconnect** reopens the viewer for the same running
-session and checks the available buttons again. It doesn't extend the session.
-
-During startup, the tab and grid show the queue position and estimated time
-remaining when the service provides them. Estimates can change. If there's no
-estimate, look for elapsed time or **Still starting…**.
-
-Closing a tab or quitting the app disconnects the viewer. The session keeps running
-and may continue using credits. Click **+** and **Open** to return to it.
-To end it, click the power button in the tab, grid controls or cloud list and confirm.
-This also stops any scripts using that session. Opening a tab leaves the CLI’s
-selected phone unchanged.
-
-**Reconnect** in an ended tab or grid tile checks for a running session on the
-same saved phone before offering a new one. A temporary session cannot be
-restored after it ends. Choose another running temporary session from **+** or
-confirm a fresh start when available.
-
-In **Settings → Cloud**, enter a positive whole number of minutes and click
-**Done**. **Use CLI default** follows `cloud.minutes`. The CLI’s
-`cloud.max_minutes` cap applies only to CLI starts.
-
-Phone Harness Cloud checks the requested length when you start a phone. The
-[session API](https://phone-harness.com/docs/openapi.json) includes startup time
-in that length. Changing the default or reconnecting leaves a running session’s
-deadline unchanged.
-
-The app and CLI must use the same configuration directory. Finder launches
-use the default location unless you configure the same environment. Cloud
-viewer links and phone credentials are never saved with the local tabs.
-
-## Stop or restart a local session
-
-If the AirPlay stream ends, leave the tab open. Once it says **Ready to reconnect**,
-unlock the iPhone and choose the same **BetterMirroring** receiver in
-**Control Center → Screen Mirroring**. Use the current AirPlay code if asked.
-This also applies when you stop mirroring from the phone.
-
-Input pauses when video ends. If the Bluetooth connection stayed active,
-verify the phone and click **Enable Control** again. Otherwise, select the
-iPhone in **Paired Devices…** first. The Mac can’t tell why a stream ended
-or start Screen Mirroring on your iPhone.
-
-**Stop Control** disconnects input and leaves video running. If
-the phone says **In use**, stop control in the indicated tab first.
-The **power button** ends the session. You can reuse that tab for any
-iPhone. Saved phones stay in **Devices**. Closing the window ends all local sessions.
-
-## Appearance and audio
-
-Click the gear in the top bar to open **Settings**. In **Preferences**, choose **System**,
-**Light** or **Dark**. System follows your Mac. **Mute** is the only available
-audio mode. The **Setup** tab has the illustrated guide.
-
-## Open BetterMirroring
-
-Open `~/Applications/BetterMirroring.app`. To build it from source, install
-[uv](https://docs.astral.sh/uv/) and run these commands from the repository root.
-
-```sh
-./integrations/BetterMirroring/mac/build.sh
-open "$HOME/Applications/BetterMirroring.app"
-```
-
-### Reload during local development
+## Reload during local development
 
 Run `./integrations/BetterMirroring/mac/build.sh --watch` to rebuild on changes,
-or use `--reload` for a single update. After signing and self-testing, the
-build reopens the same app and restores local receiver tabs. Cloud viewers disconnect. On
-each iPhone, select its tab’s new receiver. Open **Paired Devices…**, select your
-phone and verify it again. A reload never restores a control assignment.
+or use `--reload` once. The app restores local receiver tabs. Choose each new
+receiver on the iPhone and verify control again. Cloud viewers disconnect.
+Use **+ → Open all** to reopen running cloud sessions.
 
 ## Verification
 

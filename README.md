@@ -70,24 +70,12 @@ The agent installs the CLI, asks which phone to use, and walks you through the s
 
 `phone-harness doctor` checks the setup. Full details: [install.md](install.md) and [setup/](setup/).
 
-Want a window for an unlocked iPhone? [BetterMirroring by Phone Harness](integrations/BetterMirroring/README.md)
-uses AirPlay for viewing and Bluetooth for optional control. Choose the
-[macOS build](integrations/BetterMirroring/mac/README.md) or the experimental
-[Windows build](integrations/BetterMirroring/windows/README.md). See
-[availability in the EU and on Linux](integrations/BetterMirroring/README.md#availability).
-
-<details>
-<summary>Set up BetterMirroring on macOS</summary>
-
-1. Connect both devices to the same trusted Wi-Fi. On your Mac, open **BetterMirroring** and click **Connect iPhone**.
-2. On your unlocked iPhone, open **Control Center → Screen Mirroring**. Choose **BetterMirroring** with the four characters shown in the Mac tab. Enter the AirPlay code if asked. Video is muted. For viewing only, you're done.
-3. For control, click **Pair for Control → Start Pairing**. On that iPhone, open **Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices**. Tap your Mac's name. Confirm the Bluetooth codes on both devices only if they match. Already paired? Use **Choose Bluetooth target…** and select this iPhone instead.
-4. Turn on **Settings → Accessibility → Zoom** on the iPhone and leave it at **1×**. Keep the phone upright.
-5. At **Input ready**, click **Check Control…**. Verify the Bluetooth target and the Screen Mirroring receiver on the same iPhone before clicking **Enable Control**.
-
-See the [illustrated Mac guide](integrations/BetterMirroring/mac/README.md#set-up-your-iphone) for setup, saving a phone and controlling multiple phones. You can also open **Settings → Setup** in the app.
-
-</details>
+**[BetterMirroring](integrations/BetterMirroring/README.md)** lets you view a local
+iPhone over AirPlay and control it over Bluetooth without Developer Mode.
+Follow the [illustrated Mac setup](integrations/BetterMirroring/mac/README.md#set-up-your-iphone)
+or the [Windows guide](integrations/BetterMirroring/windows/README.md). The Mac app
+also opens [cloud phones](integrations/BetterMirroring/mac/README.md#cloud-phones)
+in tabs or a grid. [EU and Linux availability](integrations/BetterMirroring/README.md#availability)
 
 **MCP:** add `https://mcp.phone-harness.com/mcp` to any MCP client ([setup](https://github.com/phone-harness/mcp)). Cloud Android and iPhone only for now.
 

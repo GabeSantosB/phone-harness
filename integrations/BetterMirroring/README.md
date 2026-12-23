@@ -1,66 +1,51 @@
 # BetterMirroring by Phone Harness
 
-Mirror an unlocked iPhone on your computer over AirPlay. Add Bluetooth control
-to click, swipe and type. You don't need Developer Mode or an app on the phone.
+See your iPhone screen on a Mac or Windows PC. Use Bluetooth to click, swipe
+and type. You don’t need Developer Mode or an app on the iPhone.
 
-## macOS
+| Build | Get started | What you can do |
+| --- | --- | --- |
+| [macOS](mac/README.md) | [Build and open the app](mac/README.md#open-bettermirroring) | Mirror local iPhones, open cloud phones and switch between tabs or a grid. |
+| [Windows](windows/README.md) (experimental) | Run `phone-harness iphone preview` with Chrome and [uv](https://docs.astral.sh/uv/) installed. | Mirror and control a local iPhone. [CLI control](windows/README.md#connect-for-cli-use) runs separately. |
 
-Open **BetterMirroring** in Applications or [build it locally](mac/README.md#open-bettermirroring).
-Click **+** to set up a new local iPhone, open a saved one, or choose a cloud
-iPhone or Android. Android offers **Saved** and **Temporary** when available.
-[Cloud setup](mac/README.md#cloud-phones) uses the CLI login. Closing a cloud tab
-leaves the session running. Use the power button to end it.
+## Mirror an iPhone
 
-For a local iPhone, use the same trusted Wi-Fi on both devices. Local mirroring is muted.
+1. Connect the computer and unlocked iPhone to the same trusted Wi-Fi.
+2. On Mac, click **Connect iPhone**. On Windows, click **Start Session**.
+3. On the iPhone, open **Control Center → Screen Mirroring**. Choose
+   **BetterMirroring** with the four characters from the Mac tab, or
+   **Phone Harness** with your PC’s name. Enter the AirPlay code if prompted.
 
-1. Click **Connect iPhone**. Allow Local Network access if asked.
-2. On the unlocked iPhone, open **Control Center → Screen Mirroring**.
-   Choose **BetterMirroring** with the four characters shown in this tab.
-   Enter the AirPlay code if asked. For viewing only, you're done.
+Both previews are muted. For viewing only, you’re done.
 
-### Add Bluetooth control
+## Add control
 
-Allow Bluetooth on the Mac. Use the same iPhone that's sending video.
+Pair the **same iPhone** you’re viewing. Confirm Bluetooth codes only if they match.
 
-- **New phone** — Click **Pair for Control → Start Pairing**. On the iPhone, open
-  **Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices**.
-  **Tap your Mac's name.** Confirm the Bluetooth codes on both devices only if they match.
-- **Already paired** — Click **Paired Devices…** and select your iPhone.
+- **Mac** — Click **Pair for Control → Start Pairing**. On the iPhone, open
+  **Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices**
+  and tap your Mac’s name. For a paired phone, use **Paired Devices…** in the Mac app.
+  [Illustrated Mac setup](mac/README.md#set-up-your-iphone)
+- **Windows** — On the iPhone, select the PC in **Settings → Bluetooth**.
+  Your PC needs Bluetooth LE peripheral support. [Windows setup](windows/README.md)
 
-**Taps and swipes require Zoom.** On the iPhone, open **Settings → Accessibility → Zoom**
-and leave Zoom on at **1×**. Keep the phone upright.
+For taps and swipes, keep the iPhone upright and turn on **Settings → Accessibility
+→ Zoom** at **1×**. Verify the receiver on that iPhone before clicking **Enable Control**.
 
-On the iPhone you chose for control, check that **Screen Mirroring** shows
-this tab’s receiver. If it matches, click **Enable Control** below the preview.
+## Cloud phones on Mac
 
-See the [illustrated Mac guide](mac/README.md#set-up-your-iphone) to save a phone or
-[add a second iPhone](mac/README.md#multiple-local-iphones-experimental).
-
-## Windows (experimental)
-
-Install Phone Harness with the Windows receiver, Google Chrome and [uv](https://docs.astral.sh/uv/).
-Run `phone-harness iphone preview` in PowerShell and click **Start Session** in
-the Chrome window. Connect both devices to the same trusted Wi-Fi. On your
-iPhone, open **Control Center → Screen Mirroring** and choose **Phone Harness**
-with your PC's name. Click **Show AirPlay code** if prompted.
-
-The preview is muted and has no countdown. Click **Stop Session** or close the
-window when you're done. The separate [CLI command](windows/README.md#connect-for-cli-use)
-`phone-harness iphone start` has a ten-minute limit.
-See [Windows setup](windows/README.md) for Bluetooth control.
+Open **Settings → Account** to sign in with your Phone Harness CLI account.
+Click **+** to open an assigned iPhone or a saved or temporary Android phone.
+Closing a tab leaves the session running and it can still use credits.
+Use the power button to end it. [Cloud setup and session controls](mac/README.md#cloud-phones)
 
 ## Availability
 
-- **European Union.** [Apple lists iPhone Mirroring as unavailable in the EU](https://support.apple.com/en-ie/120421)
-  and recommends [AirPlay for viewing](https://support.apple.com/en-ie/102661).
-  Both BetterMirroring builds use AirPlay Screen Mirroring, so viewing should
-  work where AirPlay is available, including in the EU. We haven't verified
-  this on a device in the EU. Control depends on a separate Bluetooth connection.
-- **Windows.** You can mirror directly to a PC without a Mac. [Tests with a physical iPhone](https://github.com/phone-harness/phone-harness/pull/260)
-  confirmed taps, dragging and typing on Windows. The first frame could take
-  time to appear and video was sometimes choppy.
-- **Linux.** This repository has no BetterMirroring build or supported local
-  iPhone receiver for Linux.
-
-The [macOS build](mac/) and [Windows build](windows/) share [AirPlay and input
-modules](shared/). Phone Harness's Mac CLI still uses Apple's iPhone Mirroring.
+- **European Union** — BetterMirroring uses [AirPlay Screen Mirroring](https://support.apple.com/en-ie/102661),
+  so viewing should work where AirPlay is available, including in the EU.
+  We haven’t verified this on a device in the EU. Apple’s [iPhone Mirroring](https://support.apple.com/en-ie/120421)
+  is a separate feature that the Phone Harness Mac CLI still uses.
+- **Windows** — [Physical iPhone tests](https://github.com/phone-harness/phone-harness/pull/260)
+  confirmed taps, dragging and typing. The first frame can take time to appear
+  and video may be choppy.
+- **Linux** — There’s no supported BetterMirroring build or local iPhone receiver.

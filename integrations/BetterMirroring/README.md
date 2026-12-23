@@ -6,15 +6,16 @@ and type. You don’t need Developer Mode or an app on the iPhone.
 | Build | Get started | What you can do |
 | --- | --- | --- |
 | [macOS](mac/README.md) | [Build and open the app](mac/README.md#open-bettermirroring) | Mirror local iPhones, open cloud phones and switch between tabs or a grid. |
-| [Windows](windows/README.md) (experimental) | Run `phone-harness iphone preview` with Chrome and [uv](https://docs.astral.sh/uv/) installed. | Mirror and control a local iPhone. [CLI control](windows/README.md#connect-for-cli-use) runs separately. |
+| [Windows](windows/README.md) (experimental) | Run `phone-harness iphone preview` with Chrome and [uv](https://docs.astral.sh/uv/) installed. | Mirror local iPhones in [tabs or a grid](windows/README.md#local-iphone-tabs-experimental). [CLI control](windows/README.md#connect-for-cli-use) runs separately. |
 
 ## Mirror an iPhone
 
 1. Connect the computer and unlocked iPhone to the same trusted Wi-Fi.
-2. On Mac, click **Connect iPhone**. On Windows, click **Start Session**.
+2. Click **Connect iPhone**. Use **+** to add a tab for another iPhone.
 3. On the iPhone, open **Control Center → Screen Mirroring**. Choose
    **BetterMirroring** with the four characters from the Mac tab, or
-   **Phone Harness** with your PC’s name. Enter the AirPlay code if prompted.
+   the matching numbered **Phone Harness** receiver with your PC’s name on Windows.
+   Enter the AirPlay code if prompted.
 
 Both previews are muted. For viewing only, you’re done.
 
@@ -27,7 +28,8 @@ Pair the **same iPhone** you’re viewing. Confirm Bluetooth codes only if they 
   and tap your Mac’s name. For a paired phone, use **Paired Devices…** in the Mac app.
   [Illustrated Mac setup](mac/README.md#set-up-your-iphone)
 - **Windows** — On the iPhone, select the PC in **Settings → Bluetooth**.
-  Your PC needs Bluetooth LE peripheral support. [Windows setup](windows/README.md)
+  Click **Choose Phone** in the matching tab. Your PC needs Bluetooth LE
+  peripheral support. [Windows setup](windows/README.md)
 
 For taps and swipes, keep the iPhone upright and turn on **Settings → Accessibility
 → Zoom** at **1×**. Verify the receiver on that iPhone before clicking **Enable Control**.

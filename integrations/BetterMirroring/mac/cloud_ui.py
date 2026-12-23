@@ -11,7 +11,7 @@ import WebKit as W
 
 import cloud_client as api
 from devices import ListDocument, active_phones, line, states
-from preview_ui import BRAND, CLOUD, GRID, INK, MUTED, PAPER, ReceiverCard, icon, illustration, label, session_button
+from preview_ui import BRAND, CLOUD, INK, MUTED, PAPER, Paper, ReceiverCard, icon, illustration, label, session_button
 
 
 VIEWER_LAYOUT = Path(__file__).with_name("cloud_viewer.js").read_text(encoding="utf-8")
@@ -84,24 +84,16 @@ def cloud_mark(parent, x, y):
     return logo, brand, suffix
 
 
-class CloudAccount(A.NSView):
+class CloudAccount(Paper):
     """Settings owns the browser approval flow. The CLI owns the login."""
     job = code = login = None
     signing_out = False
 
-    def drawRect_(self, rect):
-        PAPER.setFill()
-        A.NSRectFill(self.bounds())
-        GRID.setFill()
-        w, h = self.bounds().size
-        for x in range(int(w / 2) % 40, int(w), 40):
-            A.NSRectFill(((x, 0), (.5, h)))
-        for y in range(int(h), 0, -40):
-            A.NSRectFill(((0, y), (w, .5)))
-
     @objc.python_method
     def build(self, board):
         self.board = board
+        # The sheet can invalidate a larger area than the Account pane.
+        self.setClipsToBounds_(True)
         w, h = self.bounds().size
         self.logo, self.brand, self.suffix = cloud_mark(self, round((w - 216) / 2), h - 51)
         self.headline = label(self, 26, A.NSFontWeightBold)
@@ -398,7 +390,7 @@ class PhoneChooser(A.NSView):
                 if isinstance(pane, CloudPane) and not phone.temporary}
         sessions = {}
         for phone in cloud:
-            if not phone.sid or phone.key in busy or phone.state in ("ended", "closing", "closed"):
+            if not phone.sid or phone.key in busy or phone.state in api.ENDED_STATES:
                 continue
             sessions.setdefault((phone.uid, phone.sid), phone)
             if not phone.temporary:

@@ -29,6 +29,8 @@ def info(**changes):
 
 class CloudTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(api.VIEWERS, ios="https://ios.example.invalid",
+                                     android="https://android.example.invalid"))
         self.me = account("abc")
         self.phone = api.phones(self.me)[0]
         self.link = api.Connection(self.phone)
@@ -115,7 +117,7 @@ class CloudTests(unittest.TestCase):
 
     def test_existing_uses_owner_grant_no_watch_or_start(self):
         self.link.open(15)
-        url = "https://api.phone-harness.com/iphone/v/temporary/"
+        url = "https://ios.example.invalid/test-viewer"
         self.http.side_effect = [info(), dict(url=url, expires_at=time.time()+500)]
         grant = self.link.check(True)
         self.assertEqual(grant.url, url)
@@ -128,7 +130,7 @@ class CloudTests(unittest.TestCase):
         me["available"][1].update(session="abc", state="running")
         self.identity.return_value = (me, "private")
         link = api.Connection(api.phones(me)[1])
-        url = "https://live.phone-harness.com/viewer?mode=control"
+        url = "https://android.example.invalid/test-viewer"
         self.http.side_effect = [info(platform="android", profile="saved", device_id=None),
                                  dict(url=url, expires_at=time.time()+100)]
         self.assertEqual(link.check(True).url, url)
@@ -204,13 +206,22 @@ class CloudTests(unittest.TestCase):
             self.link.open(15)
         self.http.assert_not_called()
 
+    def test_cloud_diagnostics_keep_account_and_viewer_data_private(self):
+        phone = replace(self.phone, id="device-example", label="personal-label", sid="session-example")
+        for value in (phone.uid, phone.id, phone.label, phone.sid):
+            self.assertNotIn(value, repr(phone))
+        url = "https://ios.example.invalid/view?example=private"
+        self.assertNotIn(url, repr(api.Viewer(url, time.time() + 60)))
+        for error in (api.cloud.CloudError(403, {"error": url}), OSError(url), ValueError(url)):
+            self.assertNotIn("private", api.explain(error))
+
     def test_untrusted_viewer_and_expiry(self):
-        for url in ("http://api.phone-harness.com", "https://api.phone-harness.com.evil.test",
-                    "https://api.phone-harness.com@evil.test", "https://live.phone-harness.com",
-                    "https://api.phone-harness.com/#leak", "https://api.phone-harness.com\\@example.test"):
+        for url in ("http://ios.example.invalid", "https://ios.example.invalid.evil.test",
+                    "https://ios.example.invalid@evil.test", "https://android.example.invalid",
+                    "https://ios.example.invalid/#leak", "https://ios.example.invalid\\@example.test"):
             self.assertFalse(api.viewer_allowed(url, "ios"))
         for expiry in (None, 0, float("inf"), time.time()+1234):
-            self.http.side_effect = [info(), dict(url="https://api.phone-harness.com/", expires_at=expiry)]
+            self.http.side_effect = [info(), dict(url="https://ios.example.invalid/", expires_at=expiry)]
             with self.assertRaises(api.Problem):
                 self.link.check(True)
 
@@ -696,7 +707,7 @@ class CloudWindowTests(unittest.TestCase):
         self.assertIs(pane, self.board.current)
         self.assertEqual(pane.link.sid, "new")
         late(None, api.Ended())
-        late(api.Viewer("https://api.phone-harness.com/should-not-open", time.time()+60), None)
+        late(api.Viewer("https://ios.example.invalid/should-not-open", time.time()+60), None)
         self.assertFalse(pane.finished)
         self.assertIsNone(pane.viewer)
         self.assertEqual(self.board.panes, [self.first, pane])

@@ -17,7 +17,9 @@ if not getattr(sys, "frozen", False):
 from phone_harness import cloud
 
 AUTH_LOCK = threading.Lock()
-VIEWERS = {"ios": "https://api.phone-harness.com", "android": "https://live.phone-harness.com"}
+# Trust only the hosted viewer origins. Cloud supplies each signed URL at runtime.
+VIEWERS = {"ios": cloud.API, "android": "https://live.phone-harness.com"}
+ENDED_STATES = ("ended", "closing", "closed")
 
 
 class Problem(Exception):
@@ -37,8 +39,8 @@ class Ended(Problem):
 class Phone:
     uid: str = field(repr=False)
     platform: str
-    id: str
-    label: str
+    id: str = field(repr=False)
+    label: str = field(repr=False)
     state: str
     sid: str | None = field(repr=False)
     temporary: bool = False
@@ -85,6 +87,10 @@ class Phone:
         return session.get(key) == self.id
 
 
+def session_ended(info):
+    return info.get("state") in ENDED_STATES or info.get("close_requested") is not None
+
+
 def phones(me, sessions=()):
     rows = []
     for item in cloud._catalog(me):
@@ -99,8 +105,7 @@ def phones(me, sessions=()):
                 rows.append(replace(fresh, state="refresh to check"))
                 continue
             running = [replace(fresh, sid=s["id"], state=s.get("state") or "running") for s in sessions
-                       if s.get("id") and fresh.matches(s) and s.get("close_requested") is None
-                       and s.get("state") not in ("ended", "closing", "closed")]
+                       if s.get("id") and fresh.matches(s) and not session_ended(s)]
             rows.extend(running or [fresh])
         elif item.get("id"):
             label = (item.get("label") or "iPhone") if platform == "ios" else "Android"
@@ -421,7 +426,7 @@ class Connection:
             raise
         if info.get("id") != self.sid or not self.phone.matches(info):
             raise Problem("Couldn’t verify this phone. Open + and refresh.")
-        if info.get("state") in ("ended", "closed", "closing") or info.get("close_requested") is not None:
+        if session_ended(info):
             raise Ended("Cloud session ended.")
         return info
 

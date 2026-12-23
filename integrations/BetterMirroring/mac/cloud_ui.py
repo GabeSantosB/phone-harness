@@ -301,6 +301,7 @@ class PhoneChooser(A.NSView):
         self.logo, self.brand, self.suffix = cloud_mark(self.cloud_header, 0, 4)
         self.account_link = session_button(self.document, "Account Settings…", board, "settings:")
         self.account_link.setToolTip_("Open Settings → Account")
+        self.open_all = session_button(self.cloud_header, "Open all", self, "openAll:")
         self.refresh = icon(self.cloud_header, self, "refresh:", "arrow.clockwise", "Refresh cloud phones")
         self.info = label(self.document, 13, color=MUTED)
         self.info.setAlignment_(A.NSTextAlignmentLeft)
@@ -390,6 +391,21 @@ class PhoneChooser(A.NSView):
         return saved, cloud, opened
 
     @objc.python_method
+    def unopened_sessions(self, cloud):
+        # Only join listed sessions. Never replace an active viewer based
+        # on a stale catalog entry for the same device or saved profile.
+        busy = {phone.key for phone, pane, _, _ in self.open_snapshot
+                if isinstance(pane, CloudPane) and not phone.temporary}
+        sessions = {}
+        for phone in cloud:
+            if not phone.sid or phone.key in busy or phone.state in ("ended", "closing", "closed"):
+                continue
+            sessions.setdefault((phone.uid, phone.sid), phone)
+            if not phone.temporary:
+                busy.add(phone.key)
+        return list(sessions.values())
+
+    @objc.python_method
     def resize(self):
         w, h = self.board.root.bounds().size
         self.setFrame_(self.board.root.bounds())
@@ -448,6 +464,13 @@ class PhoneChooser(A.NSView):
             self.local_rows[enter] = phone
         self.cloud_header.setHidden_(not show_cloud)
         self.cloud_header.setFrame_(((0, cloud_y), (width, 40)))
+        count = len(self.unopened_sessions(cloud))
+        self.open_all.setHidden_(not count)
+        self.open_all.setFrame_(((width - 116, 4), (78, 32)))
+        scope = "matching " if terms else ""
+        hint = f"Open {count} {scope}running cloud session{'s' if count != 1 else ''} in tabs"
+        self.open_all.setAccessibilityLabel_(hint)
+        self.open_all.setToolTip_(hint + ". No new sessions will start.")
         self.refresh.setFrame_(((width - 34, 4), (32, 32)))
         info_width = width if self.account_link.isHidden() else width - 148
         info_height = min(46, self.info.cell().cellSizeForBounds_(((0, 0), (info_width, 80))).height + 2)
@@ -507,6 +530,17 @@ class PhoneChooser(A.NSView):
                 stop.setFrame_(((width - 45, row / 2 - 17), (32, 34)))
                 stop.setAccessibilityLabel_(f"End session on {name}, {phone.detail}")
                 self.rows[stop] = phone
+
+    def openAll_(self, sender):
+        if self.isHidden() or self.stopping or self.board.window.attachedSheet():
+            return
+        self.sync_login()
+        if self.job:
+            return
+        _, cloud, _ = self.choices(self.search.stringValue().casefold().split())
+        phones = self.unopened_sessions(cloud)
+        if phones:
+            self.board.open_cloud_tabs(phones)
 
     def openTab_(self, sender):
         entry = self.open_rows.get(sender)

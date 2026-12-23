@@ -447,6 +447,100 @@ class CloudWindowTests(unittest.TestCase):
         self.assertEqual(b.panes, [self.first])
         self.http.assert_not_called()
 
+    def test_open_all_joins_running_sessions_once_and_keeps_existing_tabs(self):
+        from .test_mac_preview import MacTests
+        from preview_ui import apply_appearance
+        b, chooser = self.board, self.board.chooser
+        ended = self.ended_tab()
+        self.check.reset_mock()
+        self.me["available"][1].update(session="saved-session", state="running")
+        self.me["available"].append(dict(platform="ios", kind="device", id="idle", state="available"))
+        temporary = dict(platform="android", kind="emulator", profile=None, state="ready")
+        self.http.return_value = [dict(temporary, id=sid) for sid in ("one", "two")]
+        phones = api.phones(self.me, self.http.return_value)
+        self.catalog.return_value = (phones + [phones[-1]], 15)
+        b.add_(None)
+        self.pump(lambda: chooser.job is None)
+        self.assertIn("4 running cloud sessions", chooser.open_all.accessibilityLabel())
+        for theme in (1, 2):
+            apply_appearance(theme)
+            b.layout()
+            MacTests().assert_button_clickable(b.root, chooser.open_all)
+            MacTests().assert_button_clickable(b.root, chooser.refresh)
+        with patch("cloud_ui.confirm_start") as start, patch.object(api.cloud, "_save_state") as save:
+            chooser.open_all.performClick_(None)
+            chooser.openAll_(chooser.open_all)  # A second, late click can't queue more viewers.
+            self.assertTrue(chooser.isHidden())
+            self.assertIs(b.current, ended)
+            self.pump(lambda: all(not p.busy for p in b.panes[1:]))
+            self.assertIs(b.panes[0], self.first)
+            self.assertEqual([p.link.sid for p in b.panes[1:]], ["abc", "saved-session", "one", "two"])
+            self.assertTrue(all(not p.finished for p in b.panes[1:]))
+            self.assertEqual(self.check.call_count, 4)
+            self.assertTrue(all(c.args == ("GET", "/sessions") for c in self.http.call_args_list))
+            start.assert_not_called()
+            save.assert_not_called()
+        b.add_(None)
+        self.pump(lambda: chooser.job is None)
+        self.assertTrue(chooser.open_all.isHidden())
+        self.assertEqual(len(chooser.open_rows), 4)
+
+    def test_open_all_respects_search_grid_and_existing_viewer(self):
+        b, chooser = self.board, self.board.chooser
+        pane = self.open_test_viewer(self.phone)
+        viewer = pane.viewer
+        self.me["available"][1].update(session="saved-session", state="running")
+        self.me["available"].append(dict(platform="ios", kind="device", id="other",
+                                         session="other-session", state="running"))
+        self.catalog.return_value = api.phones(self.me), 15
+        self.check.return_value = api.Loading("Starting…")
+        b.toggle_(None)
+        b.add_(None)
+        self.pump(lambda: chooser.job is None)
+        self.assertIn("2 running cloud sessions", chooser.open_all.accessibilityLabel())
+        chooser.search.setStringValue_("local")
+        chooser.filterPhones_(None)
+        self.assertTrue(chooser.open_all.isHidden())
+        chooser.search.setStringValue_("android")
+        chooser.filterPhones_(None)
+        self.assertIn("1 matching running cloud session", chooser.open_all.accessibilityLabel())
+        chooser.open_all.performClick_(None)
+        self.pump(lambda: not b.current.busy)
+        self.assertTrue(b.in_grid)
+        self.assertIs(pane.viewer, viewer)
+        self.assertEqual([p.link.sid for p in b.panes[1:]], ["abc", "saved-session"])
+        self.http.assert_not_called()
+
+    def test_open_all_does_not_restart_a_session_that_just_ended(self):
+        b, chooser = self.board, self.board.chooser
+        self.me["available"][1].update(session="saved-session", state="running")
+        self.catalog.return_value = api.phones(self.me), 15
+        b.add_(None)
+        self.pump(lambda: chooser.job is None)
+        self.me["available"][2].update(session=None, state="available")
+        chooser.open_all.performClick_(None)
+        self.assertEqual(len(b.panes), 3)
+        self.pump(lambda: all(not p.busy for p in b.panes[1:]))
+        self.assertTrue(b.panes[1].finished)
+        self.assertFalse(b.panes[2].finished)
+        self.assertEqual(b.panes[2].link.sid, "saved-session")
+        self.check.assert_called_once()
+        self.http.assert_not_called()
+
+    def test_open_all_ignores_idle_phones_and_stale_replacements(self):
+        b, chooser = self.board, self.board.chooser
+        pane = self.open_test_viewer(self.phone)
+        link = pane.link
+        self.catalog.return_value = (api.phones(account("replacement")), 15)
+        b.add_(None)
+        self.pump(lambda: chooser.job is None)
+        self.assertTrue(chooser.open_all.isHidden())
+        chooser.openAll_(chooser.open_all)
+        self.assertFalse(chooser.isHidden())
+        self.assertEqual(b.panes, [self.first, pane])
+        self.assertIs(pane.link, link)
+        self.http.assert_not_called()
+
     def test_plus_offers_local_setup_while_cloud_loads_and_ignores_late_reply(self):
         b = self.board
         with patch("cloud_ui.background") as jobs:

@@ -541,7 +541,7 @@ class Dashboard(F.NSObject):
         self.layout()
 
     @objc.python_method
-    def attach(self, pane):
+    def attach(self, pane, *, select=True):
         pane.dashboard = self
         if not isinstance(pane, CloudPane):
             pane.welcome.picker.saved_choices = pane.saved_choices
@@ -550,7 +550,8 @@ class Dashboard(F.NSObject):
         self.root.addSubview_(pane.view)
         pane.tile = Tile(self, pane)
         self.panes.append(pane)
-        self.show(pane)
+        if select:
+            self.show(pane)
 
     @objc.python_method
     def engage(self, pane):
@@ -627,7 +628,7 @@ class Dashboard(F.NSObject):
         self.show(self.blank_tab())
 
     @objc.python_method
-    def cloud_tab(self, phone):
+    def cloud_tab(self, phone, *, reuse_ended=True):
         tabs = [p for p in self.panes if isinstance(p, CloudPane) and p.link.phone.key == phone.key]
         if phone.temporary:
             # Temporary phones have no persistent identity. Never replace a
@@ -635,21 +636,37 @@ class Dashboard(F.NSObject):
             for p in tabs:
                 if p.link.sid == phone.sid:
                     return p
+            if not reuse_ended:
+                return None
             return next((p for p in tabs if p.finished and not p.changing), None)
         return next(iter(tabs), None)
 
     @objc.python_method
     def open_cloud(self, phone, minutes):
-        pane = self.cloud_tab(phone)
-        if pane:
-            self.show(pane)
-            if pane.changing or pane.already_open(phone):
-                return
-        else:
-            pane = CloudPane.new()
-            pane.build(self, phone)
-            self.attach(pane)
-        pane.begin(phone, minutes)
+        self.open_cloud_tabs([phone], minutes)
+
+    @objc.python_method
+    def open_cloud_tabs(self, phones, minutes=None):
+        if not phones or (len(phones) > 1 and any(not phone.sid for phone in phones)):
+            return  # Only a single, confirmed start may create a session.
+        # Lay out the tabs and move focus once. For a batch, reserve ended
+        # temporary tabs for exact session matches later in the list.
+        first = None
+        pending = []
+        for phone in phones:
+            pane = self.cloud_tab(phone, reuse_ended=len(phones) == 1)
+            if pane is None:
+                pane = CloudPane.new()
+                pane.build(self, phone)
+                self.attach(pane, select=False)
+                pending.append((pane, phone))
+            elif not pane.changing and not pane.already_open(phone):
+                pending.append((pane, phone))
+            if first is None:
+                first = pane
+        self.show(first)
+        for pane, phone in pending:
+            pane.begin(phone, minutes)
 
     @objc.python_method
     def blank_tab(self):

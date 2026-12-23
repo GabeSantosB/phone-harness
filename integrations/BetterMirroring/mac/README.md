@@ -105,8 +105,10 @@ stays in the cloud list so you can join it.
    cloud**. **Saved** Android keeps your data
    between sessions. **Temporary** starts fresh and discards data when the
    session ends.
-3. Click **Open** to join a running session. **Start…** shows the session length
-   before you confirm. Cloud sessions can use credits.
+3. Click **Open** to join one running session, or **Open all** to open every
+   running session in the current search results in its own tab. **Open all**
+   skips open tabs and never starts a new session. **Start…** shows the
+   session length before you confirm. Cloud sessions can use credits.
 4. Click the phone in its tab or grid tile to control it. Cloud phones use
    the hosted viewer without AirPlay or Bluetooth.
 

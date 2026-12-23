@@ -42,10 +42,10 @@ for taps and swipes. If the screen enlarges, double-tap with three fingers.
 
 ### 4. Check the phone
 
-Keep the iPhone upright. When you see **Input ready**, click **Check Control…**.
-On the iPhone you chose for Bluetooth control, check that **Screen Mirroring**
+Keep the iPhone upright. Check that **Screen Mirroring** on the selected iPhone
 shows this tab’s receiver. BetterMirroring can’t match the two automatically.
-Click **Enable Control** only when you're sure.
+If they match, click **Enable Control** below the preview. To keep watching
+without control, click **Disconnect Input**.
 
 Click to tap, drag to swipe or type in a text field. **Home** goes to the
 Home Screen. **Option–Delete** deletes a word in supported fields.
@@ -57,7 +57,7 @@ Click **Save Phone** under the picture and give it a label. Next time,
 choose **+ → Saved on this Mac** or open **Devices**. Click **Open** for a running
 receiver. **Reconnect** starts a receiver and requests the saved Bluetooth
 connection if you set up control. On that iPhone, select the new receiver in
-**Screen Mirroring**, then use **Check Control…** to verify it again.
+**Screen Mirroring**. Verify the phone and click **Enable Control** below the preview.
 If the saved target is unavailable, you can still watch the screen.
 
 **Devices** shows past configuration under **Setup** and current status under
@@ -68,9 +68,11 @@ Removing a saved phone leaves system pairings alone.
 ## Multiple local iPhones (experimental)
 
 Click **+ → Set up a new iPhone** and repeat the steps with the second phone.
-Match each phone to its own tab and pair one at a time. Click the **grid**
-to see both. Click a controlled tile to tap or drag. The highlighted tile
-receives typing. A view-only tile opens its tab.
+Match each phone to its own tab and pair one at a time. Click **Grid view**
+to see all phones. Click a controlled tile to tap or drag. The focused tile
+receives typing. Interacting with a phone selects its tab. You can also click
+a tab to select it without sending input. Click **Grid view** again to open the
+selected tab for setup or controls.
 
 We tested two physical iPhones together and confirmed clicks reached only
 the intended phone. Each needs its own Bluetooth connection and confirmation.
@@ -87,7 +89,7 @@ the intended phone. Each needs its own Bluetooth connection and confirmation.
 4. Click the phone in its tab or grid tile to control it. Cloud phones use
    the hosted viewer without AirPlay or Bluetooth.
 
-Open the tab for the phone controls. The bottom bar shows only actions offered
+Turn off **Grid view** to see the selected phone’s controls. The bottom bar shows only actions offered
 by this session, such as **Home**, **Back** or **Recents**. Hover over compact
 icons for their names. **Reconnect** reopens the viewer for the same running
 session and checks the available buttons again. It doesn't extend the session.
@@ -121,6 +123,16 @@ use the default location unless you configure the same environment. Cloud
 viewer links and phone credentials are never saved with the local tabs.
 
 ## Stop or restart a local session
+
+If the AirPlay stream ends, leave the tab open. Once it says **Ready to reconnect**,
+unlock the iPhone and choose the same **BetterMirroring** receiver in
+**Control Center → Screen Mirroring**. Use the current AirPlay code if asked.
+This also applies when you stop mirroring from the phone.
+
+Input pauses when video ends. If the Bluetooth connection stayed active,
+verify the phone and click **Enable Control** again. Otherwise, select the
+iPhone in **Paired Devices…** first. The Mac can’t tell why a stream ended
+or start Screen Mirroring on your iPhone.
 
 **Stop Control** disconnects input and leaves video running. If
 the phone says **In use**, stop control in the indicated tab first.

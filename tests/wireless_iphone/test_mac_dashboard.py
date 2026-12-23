@@ -29,6 +29,62 @@ def picture(color):
 
 
 class ReceiverTests(unittest.TestCase):
+    def test_stream_end_republishes_same_receiver_until_explicit_stop(self):
+        from pathlib import Path
+
+        def wait_for(predicate):
+            end = time.monotonic() + 8
+            while not predicate() and time.monotonic() < end:
+                time.sleep(.01)
+            self.assertTrue(predicate(), session.error)
+
+        async def stream(rx):
+            rx.on_session(None)
+            rx.on_video(picture("blue"))
+
+        session = Session()
+        with patch("airplay.route", return_value="127.0.0.1"), patch("stream.Announcement") as advert:
+            advert.return_value.start = AsyncMock()
+            advert.return_value.stop = AsyncMock()
+            session.worker.start()
+            try:
+                wait_for(lambda: session.pin)
+                original = session.receiver
+                screen = session.screen
+                state = Path(session._state_path)
+                self.assertTrue(state.exists())
+                asyncio.run_coroutine_threadsafe(stream(original), session.loop).result(2)
+                self.assertTrue(screen.usable())
+                session.loop.call_soon_threadsafe(original.on_end, None)
+                wait_for(lambda: session.receiver is not original and session.pin)
+                new = session.receiver
+                self.assertFalse(original._server.is_serving())
+                self.assertTrue(new._server.is_serving())
+                self.assertIsNone(screen.frame)
+                self.assertIsNot(session.screen, screen)
+                self.assertFalse(session.screen.usable())
+                self.assertIn("AirPlay video connection closed", session.previous_end)
+                self.assertEqual(new.name, original.name)
+                self.assertEqual(new.device_id, original.device_id)
+                self.assertEqual(new.info_plist()["pk"], original.info_plist()["pk"])
+                self.assertEqual(advert.return_value.start.await_count, 2)
+                self.assertEqual(advert.return_value.stop.await_count, 1)
+                with socket.create_connection(("127.0.0.1", new.port), timeout=2) as probe:
+                    probe.sendall(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+                    self.assertIn(b"200 OK", probe.recv(1024))
+                wait_for(lambda: not new._control_tasks)
+                self.assertFalse(session.screen.ended.is_set())
+                asyncio.run_coroutine_threadsafe(stream(new), session.loop).result(2)
+                self.assertTrue(session.screen.usable())
+                screen.close()
+                self.assertTrue(session.screen.usable())
+            finally:
+                session.stop()
+            self.assertFalse(session.worker.is_alive())
+            self.assertFalse(state.exists())
+            self.assertEqual(advert.return_value.start.await_count, 2)
+            self.assertEqual(advert.return_value.stop.await_count, 2)
+
     def test_independent_listeners_frames_and_shutdown(self):
         first, second = Session(), Session()
         with patch("airplay.route", return_value="127.0.0.1"), patch("stream.Announcement") as advert:
@@ -127,10 +183,24 @@ class DashboardTests(unittest.TestCase):
                     self.assertEqual(pane.tile.canvas.image(), pane.canvas.image())
                     self.assertTrue(pane.view.isHidden())
                     self.assertEqual(pane.tile.status.stringValue(), "View only")
-                    for button in (pane.tile.tab, pane.tile.close, pane.tile.open, board.plus, board.toggle):
+                    self.assertIsInstance(pane.tile.heading, self.a.NSTextField)
+                    self.assertEqual(pane.tile.heading.stringValue(), pane.session.name.split()[-1])
+                    self.assertFalse(pane.tile.heading.isEditable())
+                    for button in (pane.tile.tab, pane.tile.close, board.plus, board.toggle):
                         MacTests().assert_button_clickable(board.root, button)
-        self.first.tile.open.performClick_(None)
+        for target in (self.first, second, self.first):
+            target.tile.tab.performClick_(None)
+            self.assertTrue(board.in_grid)
+            self.assertEqual(board.toggle.state(), 1)
+            self.assertEqual(board.toggle.accessibilityValue(), 1)
+            self.assertIs(board.current, target)
+            self.assertEqual(target.tile.tab.accessibilityValue(), 1)
+            self.assertFalse(board.grid.isHidden())
+            self.assertTrue(all(p.view.isHidden() for p in board.panes))
+        board.toggle.performClick_(None)
         self.assertFalse(board.in_grid)
+        self.assertEqual(board.toggle.accessibilityValue(), 0)
+        self.assertFalse(self.first.view.isHidden())
         self.assertEqual(board.current, self.first)
         self.first.stop_button.performClick_(None)
         self.first.session.worker.is_alive.return_value = False
@@ -142,6 +212,29 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(board.panes, [second])
         second.tick_(None)
         self.assertEqual(second.existing.title(), "Paired Devices…")
+
+    def test_grid_survives_setup_devices_and_removal_of_selected_tab(self):
+        board = self.board
+        board.toggle.performClick_(None)
+        with patch("cloud_ui.background"):
+            board.plus.performClick_(None)
+            board.chooser.new_local.performClick_(None)
+        setup = board.current
+        self.assertTrue(board.in_grid)
+        self.assertIn("Turn off grid view", setup.tile.empty.stringValue())
+        self.assertTrue(setup.view.isHidden())
+        board.directory.performClick_(None)
+        board.listing.open_phone(self.first.phone, self.first)
+        self.assertTrue(board.in_grid)
+        self.assertIs(board.current, self.first)
+        setup.tile.tab.performClick_(None)
+        setup.tile.close.performClick_(None)
+        self.assertTrue(board.in_grid)
+        self.assertEqual(board.panes, [self.first])
+        self.assertIs(board.current, self.first)
+        self.assertTrue(self.first.view.isHidden())
+        board.toggle.performClick_(None)
+        self.assertFalse(self.first.view.isHidden())
 
     def test_close_inactive_tab_requires_confirmation_and_leaves_current_receiver(self):
         second = self.add_second()
@@ -181,6 +274,25 @@ class DashboardTests(unittest.TestCase):
             self.assertIn(code, tab.welcome.guide.stringValue())
             self.assertEqual(tab.status.stringValue(), "Waiting for iPhone")
 
+    def test_reconnect_clears_old_confirmation_even_if_video_returns_between_ticks(self):
+        from airplay import Screen
+        tab = self.first
+        old = tab.device = MagicMock(error=None, link=None)
+        old.peer.identifier.return_value = "A"
+        tab.tick_(None)
+        previous = tab.enable_button
+        tab.session.screen.close()
+        tab.session.screen = Screen()
+        tab.session.screen.video(picture("green"))
+        tab.enableControl_(previous)
+        self.assertIsNone(tab.controls)
+        self.assertIsNone(tab.enable_button)
+        self.assertIsNone(tab.device)
+        old.stop.assert_called_once()
+        old.send.assert_not_called()
+        self.assertTrue(tab.session.screen.usable())
+        self.assertIs(tab.video_screen, tab.session.screen)
+
     def test_unexpected_end_displays_the_observed_event_until_reconnect(self):
         first = self.first
         from datetime import datetime, timezone
@@ -215,10 +327,87 @@ class DashboardTests(unittest.TestCase):
         board.toggle.performClick_(None)
         second.tile.canvas.mouseDown_(None)
         self.assertIs(board.current, second)
-        self.assertFalse(board.in_grid)
+        self.assertTrue(board.in_grid)
+        self.assertTrue(second.view.isHidden())
         self.first.device.send.assert_not_called()
 
-    def test_two_targeted_links_require_a_check_then_send_to_distinct_phones(self):
+    def test_enable_control_stays_in_footer_and_never_forwards_the_click(self):
+        from .test_mac_preview import MacTests
+        import preview_ui as ui
+        pane = self.first
+        self.assertIsNone(pane.enable_button)
+        self.assertFalse(pane.canvas.contentFilters())
+        device = pane.device = MagicMock(error=None, link=None)
+        device.peer.identifier.return_value = "012345ABCDEF"
+        pane.tick_(None)
+        enable = pane.enable_button
+        self.assertEqual(enable.title(), "Enable Control")
+        self.assertIn("ABCDEF", pane.status.stringValue())
+        self.assertIn("A123", enable.accessibilityHelp())
+        self.assertFalse(pane.canvas.contentFilters())
+        self.assertFalse(pane.tile.canvas.contentFilters())
+        self.assertIs(enable.superview(), pane.actions)
+        self.addCleanup(self.a.NSApp.setAppearance_, self.a.NSApp.appearance())
+        for theme in (1, 2):
+            ui.apply_appearance(theme)
+            for size in (self.window.contentMinSize(), (414, 842), (870, 538)):
+                self.window.setContentSize_(size)
+                self.board.layout()
+                MacTests().assert_button_clickable(self.board.root, enable)
+                MacTests().assert_button_clickable(self.board.root, pane.action)
+                self.assertFalse(self.a.NSIntersectsRect(enable.frame(), pane.action.frame()))
+                button = enable.convertRect_toView_(enable.bounds(), pane.view)
+                self.assertLessEqual(self.a.NSMaxY(button), self.a.NSMinY(pane.canvas.frame()))
+                self.assertFalse(pane.verify.isHidden())
+                self.assertLessEqual(pane.verify.intrinsicContentSize().width, pane.verify.bounds().size.width)
+                self.assertFalse(self.a.NSIntersectsRect(pane.verify.frame(), pane.actions.frame()))
+        self.board.toggle.performClick_(None)
+        pane.enableControl_(enable)
+        self.assertIsNone(pane.controls)
+        pane.tile.canvas.mouseDown_(None)
+        self.assertTrue(self.board.in_grid)
+        self.assertIn("Exit grid", pane.tile.status.stringValue())
+        self.board.toggle.performClick_(None)
+        self.assertFalse(self.board.in_grid)
+        self.assertIsNone(pane.controls)
+        pane.enable_button.performClick_(None)
+        self.assertTrue(pane.controls.valid())
+        self.assertIsNone(pane.enable_button)
+        self.assertFalse(pane.canvas.contentFilters())
+        self.assertEqual(self.window.firstResponder(), pane.canvas)
+        self.assertFalse(pane.home.isHidden())
+        device.send.assert_not_called()
+
+    def test_old_footer_button_cannot_enable_replacement_device_or_receiver(self):
+        pane = self.first
+        old = pane.device = MagicMock(error=None, link=None)
+        old.peer.identifier.return_value = "original"
+        pane.tick_(None)
+        enable = pane.enable_button
+        old.peer.identifier.return_value = "different"
+        pane.enableControl_(enable)
+        self.assertIsNone(pane.controls)
+        self.assertIsNot(pane.enable_button, enable)
+        self.assertIn("ferent", pane.status.stringValue())
+        previous = pane.enable_button
+        pane.session.worker.is_alive.return_value = False
+        pane.tick_(None)
+        self.start(pane, "D555", "black")
+        current = pane.device = MagicMock(error=None, link=None)
+        current.peer.identifier.return_value = "different"
+        pane.tick_(None)
+        pane.enableControl_(previous)
+        self.assertIsNone(pane.controls)
+        self.assertIn("D555", pane.verify.stringValue())
+        current.ready.return_value = False
+        pane.enable_button.performClick_(None)
+        self.assertIsNone(pane.controls)
+        self.assertIsNone(pane.enable_button)
+        self.assertFalse(pane.canvas.contentFilters())
+        old.send.assert_not_called()
+        current.send.assert_not_called()
+
+    def test_one_click_per_target_then_send_to_distinct_phones(self):
         from existing import CB, ExistingLink
         from digitizer import TOUCH
         from reports import KEYBOARD
@@ -254,10 +443,8 @@ class DashboardTests(unittest.TestCase):
 
             subscribe(first, a)
             self.assertIsNone(first.controls)
-            with patch("preview.A.NSAlert") as alerts:
-                first.existing.performClick_(None)
-                _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-                confirm(self.a.NSAlertFirstButtonReturn)
+            self.assertIn("Studio iPhone", first.enable_button.toolTip())
+            first.enable_button.performClick_(None)
             self.assertTrue(first.controls.valid())
             second = self.add_second_with_control()
             second.use_target(b)
@@ -265,16 +452,13 @@ class DashboardTests(unittest.TestCase):
             factory.alloc.assert_called_once()
         self.assertIsNone(second.controls)
         self.assertTrue(first.controls.valid())
-        self.assertEqual(second.existing.title(), "Check Control…")
+        self.assertTrue(second.existing.isHidden())
+        self.assertEqual(second.enable_button.title(), "Enable Control")
+        self.assertIn("Other iPhone", second.status.stringValue())
+        self.assertIn("B456", second.verify.stringValue())
         with patch("preview.A.NSAlert") as alerts:
-            second.existing.performClick_(None)
-            sheet = alerts.new.return_value
-            _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
-            answer(self.a.NSAlertSecondButtonReturn)
-            self.assertIsNone(second.controls)
-            second.existing.performClick_(None)
-            _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
-            answer(self.a.NSAlertFirstButtonReturn)
+            second.enable_button.performClick_(None)
+            alerts.new.assert_not_called()
         self.assertTrue(second.controls.valid())
         self.board.toggle.performClick_(None)
         send = manager.updateValue_forCharacteristic_onSubscribedCentrals_
@@ -285,10 +469,19 @@ class DashboardTests(unittest.TestCase):
             event = MagicMock()
             event.locationInWindow.return_value = canvas.convertPoint_toView_((w / 2, h / 2), None)
             canvas.mouseDown_(event)
+            self.assertTrue(self.board.in_grid)
+            self.assertIs(self.board.current, pane)
+            self.assertTrue(pane.tile.header.selected)
+            self.assertEqual(pane.tile.tab.accessibilityValue(), 1)
             canvas.mouseUp_(event)
             self.assertGreaterEqual(send.call_count, 2)
             self.assertTrue(all(call.args[2] == [target] for call in send.call_args_list))
             send.reset_mock()
+        self.board.toggle.performClick_(None)
+        self.assertIs(self.board.current, first)
+        self.assertFalse(first.view.isHidden())
+        self.assertTrue(second.view.isHidden())
+        send.assert_not_called()
         first.stopSession_(None)
         self.assertTrue(second.controls.valid())
         manager.removeAllServices.assert_not_called()
@@ -317,6 +510,7 @@ class DashboardTests(unittest.TestCase):
             self.window.makeFirstResponder_(one)
             one.keyDown_(key)
             two.keyDown_(key)
+            self.assertIs(self.board.current, self.first)
             self.assertEqual(self.first.device.send.call_count, 2)
             self.assertEqual(self.first.device.send.call_args.args[0], KEYBOARD)
             second.device.send.assert_not_called()
@@ -330,6 +524,7 @@ class DashboardTests(unittest.TestCase):
             self.first.device.send.assert_not_called()
             self.assertEqual(second.device.send.call_count, 2)
             self.assertTrue(second.tile.card.focused)
+            self.assertIs(self.board.current, second)
             self.assertFalse(self.first.tile.card.focused)
         self.board.toggle.performClick_(None)
         self.assertFalse(second.tile.card.focused)
@@ -459,15 +654,18 @@ class DashboardTests(unittest.TestCase):
                 device.peripheralManager_central_didSubscribeToCharacteristic_(manager, peer, device.inputs[kind])
             second.tick_(None)
             self.assertIsNone(second.controls)
-            self.assertEqual(second.existing.title(), "Check Control…")
+            enable = second.enable_button
+            self.assertEqual(enable.title(), "Enable Control")
             self.assertEqual(second.action.title(), "Disconnect Input")
-            second.existing.performClick_(None)
-            sheet = alerts.new.return_value
-            _, confirm = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
-            self.assertIn("B456", sheet.setInformativeText_.call_args.args[0])
+            self.assertIn("B456", enable.accessibilityHelp())
+            self.assertIn("matching codes", enable.accessibilityHelp())
+            self.assertIn("Enable Control", guide.next_step.stringValue())
             second.session.worker.is_alive.return_value = False
             second.tick_(None)
-            confirm(self.a.NSAlertFirstButtonReturn)
+            self.assertIsNone(second.enable_button)
+            self.assertFalse(second.canvas.contentFilters())
+            second.enableControl_(enable)
+            alerts.new.assert_not_called()
         self.assertIsNone(second.controls)
         self.assertFalse(second.phone.subscriber)
         self.assertTrue(self.first.session.screen.usable())
@@ -530,18 +728,17 @@ class DashboardTests(unittest.TestCase):
                 device.peripheralManager_central_didSubscribeToCharacteristic_(pm, peer, device.inputs[kind])
             second.tick_(None)
             self.assertIsNone(second.controls)
-            with patch("preview.A.NSAlert") as alerts:
-                second.existing.performClick_(None)
-                sheet = alerts.new.return_value
-                self.assertIn("Saved 1", sheet.setInformativeText_.call_args.args[0])
-                self.assertIn("B456", sheet.setInformativeText_.call_args.args[0])
-                _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
-                answer(self.a.NSAlertSecondButtonReturn)
-                self.assertIsNone(second.controls)
-                self.assertIsNot(second.phone, phone)
-                second.existing.performClick_(None)
-                _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
-                answer(self.a.NSAlertFirstButtonReturn)
+            enable = second.enable_button
+            self.assertIn("Saved 1", enable.toolTip())
+            self.assertIn("Test phone", enable.toolTip())
+            self.assertIn("B456", enable.toolTip())
+            self.assertIn(str(key)[-6:], second.status.stringValue())
+            board.show(first)
+            second.enableControl_(enable)
+            self.assertIsNone(second.controls)
+            self.assertIsNot(second.phone, phone)
+            board.show(second)
+            second.enable_button.performClick_(None)
             self.assertTrue(second.controls.valid())
             self.assertIs(second.phone, phone)
             self.assertIsNone(second.pending_phone)
@@ -576,10 +773,13 @@ class DashboardTests(unittest.TestCase):
             self.assertTrue(guide.isHiddenOrHasHiddenAncestor())
             second.startPairing_(guide.start)
             radio.alloc.assert_not_called()
-            self.board.show(second, True)
+            self.board.show(second)
+            self.board.toggle.performClick_(None)
             second.startPairing_(guide.start)
             radio.alloc.assert_not_called()
             self.board.show(second)
+            self.assertTrue(guide.isHiddenOrHasHiddenAncestor())
+            self.board.toggle.performClick_(None)
             self.assertFalse(guide.isHiddenOrHasHiddenAncestor())
             guide.start.performClick_(None)
             radio.alloc.assert_called_once()
@@ -753,18 +953,22 @@ class DashboardTests(unittest.TestCase):
             tab.canvas.touch(None, "down")
             device.peripheralManager_central_didSubscribeToCharacteristic_(pm, peer, device.inputs[TOUCH])
             tab.tick_(None)
-            self.assertEqual(tab.status.stringValue(), "Live · Input ready")
-            self.assertEqual(tab.existing.title(), "Check Control…")
+            self.assertIn("Paired iPhone", tab.status.stringValue())
+            self.assertTrue(tab.existing.isHidden())
+            self.assertEqual(tab.enable_button.title(), "Enable Control")
             self.assertEqual(tab.action.title(), "Disconnect Input")
             tab.canvas.touch(None, "down")
             tab.tick_(None)
-            self.assertIn("Tap not sent · Check Control", tab.status.stringValue())
+            self.assertIn("Tap not sent · Enable Control", tab.notice)
+            self.assertIn("B456", tab.verify.stringValue())
             pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
             self.assertTrue(tab.pair_tip.isHidden())
             self.assertIsNone(tab.controls)
-            for button in (tab.action, tab.existing):
+            for button in (tab.action, tab.enable_button):
                 MacTests().assert_button_clickable(self.board.root, button)
             tab.action.performClick_(None)
+            self.assertIsNone(tab.enable_button)
+            self.assertFalse(tab.canvas.contentFilters())
             self.assertEqual(tab.status.stringValue(), "Live · View only")
             self.assertIsNone(tab.device)
             self.assertIsNone(tab.controls)
@@ -814,11 +1018,9 @@ class DashboardTests(unittest.TestCase):
             subscribe("new")
             self.assertTrue(device.ready())
             self.assertEqual(device.peer.identifier(), "new")
-            self.assertEqual(other.existing.title(), "Check Control…")
             self.assertIsNone(other.controls)
-            other.existing.performClick_(None)
-            _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            confirm(self.a.NSAlertFirstButtonReturn)
+            other.enable_button.performClick_(None)
+            alerts.new.assert_not_called()
             self.assertTrue(other.controls.valid())
             self.assertIsNone(other.guide)
             self.assertIsNone(device.pairing_filter)
@@ -952,13 +1154,9 @@ class DashboardTests(unittest.TestCase):
         self.board.devices_(None)
         self.assertEqual(sum(1 for phone, _ in self.board.listing.rows.values() if phone is profile), 1)
         self.board.listing.done.performClick_(None)
-        with patch("preview.A.NSAlert") as alerts:
-            first.existing.performClick_(None)
-            sheet = alerts.new.return_value
-            self.assertIn(session.name, sheet.setInformativeText_.call_args.args[0])
-            self.assertIn(profile.label, sheet.setInformativeText_.call_args.args[0])
-            _, answer = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
-            answer(self.a.NSAlertFirstButtonReturn)
+        self.assertIn(session.name, first.enable_button.toolTip())
+        self.assertIn(profile.label, first.enable_button.toolTip())
+        first.enable_button.performClick_(None)
         self.assertIs(first.phone, profile)
         self.assertTrue(first.controls.valid())
         self.assertIn(profile.label, first.tile.tab.title())

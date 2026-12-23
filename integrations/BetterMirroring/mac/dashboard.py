@@ -117,10 +117,8 @@ class Tile:
             A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(10, A.NSFontWeightMedium))
         self.card = TileCard.new()
         board.tiles.addSubview_(self.card)
-        self.open = session_button(self.card, "", board, "select:")
-        self.open.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("arrow.up.right", None))
-        self.open.setImagePosition_(A.NSImageRight)
-        self.open.setImageHugsTitle_(True)
+        self.heading = label(self.card, 14, A.NSFontWeightSemibold)
+        self.heading.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
         self.header.cloud = isinstance(pane, CloudPane)
         if self.header.cloud:
             self.retry = session_button(self.card, "Reconnect", pane, "reconnect:", True)
@@ -140,7 +138,7 @@ class Tile:
 
     def layout(self, x, y, width, height):
         self.card.setFrame_(((x, y), (width, height)))
-        self.open.setFrame_(((12, height - 39), (width - 24, 28)))
+        self.heading.setFrame_(((12, height - 34), (width - 24, 21)))
         if self.header.cloud:
             self.retry.setFrame_(((width / 2 - 58, height / 2 - 18), (116, 36)))
         else:
@@ -165,9 +163,9 @@ class Tile:
             self.close.setToolTip_("Close tab" if pane.finished else "Disconnect viewer · Session keeps running")
             self.close.setAccessibilityLabel_(f"Close {name}" if pane.finished else
                                               f"Disconnect {name} without ending the session")
-            self.open.setTitle_("☁  " + phone.label)
-            self.open.cell().setLineBreakMode_(A.NSLineBreakByTruncatingTail)
-            self.open.setAccessibilityLabel_(f"Open {name}")
+            self.heading.setStringValue_(phone.label)
+            self.heading.setToolTip_(name)
+            self.heading.setTextColor_(CLOUD)
             self.retry.setHidden_(pane.retry.isHidden())
             self.retry.setAccessibilityLabel_(f"Reconnect {name}")
             self.empty.setHidden_(pane.viewer is not None or not pane.retry.isHidden())
@@ -194,11 +192,13 @@ class Tile:
         title = f"Close receiver {code}" if session else "Close setup tab"
         self.close.setAccessibilityLabel_(title)
         self.close.setToolTip_(title)
-        self.open.setTitle_(f"Open {code}" if session else "Connect")
+        self.heading.setStringValue_(code)
         self.empty.setHidden_(bool(pane.last))
         self.canvas.setHidden_(not pane.last)
-        self.empty.setStringValue_(pane.status.stringValue() if session else "No active session")
+        self.empty.setStringValue_(pane.status.stringValue() if session else "Turn off grid view to set up this phone.")
         text = pane.status.stringValue() if pane.controls else "View only" if pane.last else ""
+        if pane.enable_button:
+            text = "Exit grid to enable control"
         self.status.setStringValue_(text)
         self.status.setToolTip_(text)
         self.status.setTextColor_(POSITIVE if pane.controls else MUTED)
@@ -218,7 +218,11 @@ class Dashboard(F.NSObject):
         self.grid = scroll_area(self.root, self.tiles)
         self.grid.setHasVerticalScroller_(True)
         self.plus = icon(self.root, self, "add:", "plus", "Add a phone")
-        self.toggle = icon(self.root, self, "toggle:", "square.grid.2x2", "Show all phones")
+        self.toggle = icon(self.root, self, "toggle:", "square.grid.2x2", "Grid view")
+        self.toggle.setButtonType_(A.NSButtonTypeToggle)
+        self.toggle.setAlternateImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
+            "square.grid.2x2.fill", None))
+        self.toggle.setAccessibilityRole_(A.NSAccessibilityCheckBoxRole)
         self.directory = icon(self.root, self, "devices:", "list.bullet", "Local devices")
         self.book = PhoneBook()
         self.listing = Devices.new()
@@ -252,9 +256,24 @@ class Dashboard(F.NSObject):
         self.show(pane)
 
     @objc.python_method
+    def engage(self, pane):
+        # Change the tab highlight only. Moving a tile, reparenting a viewer
+        # or resetting focus here could swallow the first tap or interrupt a drag.
+        if (not self.in_grid or self.current is pane or pane not in self.panes
+                or self.grid.isHidden() or self.window.attachedSheet()):
+            return
+        previous, self.current = self.current, pane
+        previous.tile.update(previous, False)
+        pane.tile.update(pane, True)
+        pane.tile.header.scrollRectToVisible_(pane.tile.header.bounds())
+
+    @objc.python_method
+    def selected(self, pane):
+        return self.current is pane and self.listing.isHidden() and self.chooser.isHidden()
+
+    @objc.python_method
     def showing(self, pane):
-        return (self.current is pane and not self.in_grid
-                and self.listing.isHidden() and self.chooser.isHidden())
+        return self.selected(pane) and not self.in_grid
 
     @objc.python_method
     def multiple(self):
@@ -275,21 +294,23 @@ class Dashboard(F.NSObject):
             self.current.last_state = None
 
     @objc.python_method
-    def show(self, pane, grid=False):
+    def show(self, pane):
+        """Select a phone without changing the user's grid toggle."""
         self.listing.setHidden_(True)
         self.chooser.dismiss()
         self.release_contacts()
         self.window.makeFirstResponder_(None)
         self.reset_picker()
-        self.current, self.in_grid = pane, grid
+        self.current = pane
         self.layout()
-        if not grid:
-            pane.tile.header.scrollRectToVisible_(pane.tile.header.bounds())
-            if isinstance(pane, CloudPane):
-                if pane.viewer:
-                    self.window.makeFirstResponder_(pane.viewer)
-            elif pane.controls:
-                self.window.makeFirstResponder_(pane.canvas)
+        pane.tile.header.scrollRectToVisible_(pane.tile.header.bounds())
+        if self.in_grid:
+            pane.tile.card.scrollRectToVisible_(pane.tile.card.bounds())
+        elif isinstance(pane, CloudPane):
+            if pane.viewer:
+                self.window.makeFirstResponder_(pane.viewer)
+        elif pane.controls:
+            self.window.makeFirstResponder_(pane.canvas)
 
     def add_(self, sender):
         if self.window.attachedSheet() or not self.chooser.isHidden():
@@ -358,11 +379,12 @@ class Dashboard(F.NSObject):
                 # connection and the user chooses where control goes again.
                 pane.reloaded_from = previous
                 pane.startSession_(None)
-        self.show(self.panes[selected], grid)
+        self.in_grid = grid
+        self.show(self.panes[selected])
 
     def select_(self, sender):
         for pane in self.panes:
-            if sender in (pane.tile.tab, pane.tile.open):
+            if sender == pane.tile.tab:
                 self.show(pane)
                 return
 
@@ -413,12 +435,13 @@ class Dashboard(F.NSObject):
         for view in (pane.view, pane.tile.header, pane.tile.card):
             view.removeFromSuperview()
         if self.current is pane:
-            self.show(self.panes[min(index, len(self.panes) - 1)], self.in_grid)
+            self.show(self.panes[min(index, len(self.panes) - 1)])
         else:
             self.layout()
 
     def toggle_(self, sender):
-        self.show(self.current, not self.in_grid)
+        self.in_grid = not self.in_grid
+        self.show(self.current)
 
     def settings_(self, sender):
         owner = self.first if isinstance(self.current, CloudPane) else self.current
@@ -438,8 +461,9 @@ class Dashboard(F.NSObject):
         self.directory.setFrame_(((w - 118, h - 37), (32, 32)))
         self.toggle.setFrame_(((w - 80, h - 37), (32, 32)))
         self.toggle.setContentTintColor_(POSITIVE if self.in_grid else INK)
-        self.toggle.setToolTip_("Return to tab" if self.in_grid else "Show all phones")
-        self.toggle.setAccessibilityLabel_(self.toggle.toolTip())
+        self.toggle.setState_(int(self.in_grid))
+        self.toggle.setAccessibilityValue_(int(self.in_grid))
+        self.toggle.setToolTip_("Turn off grid view" if self.in_grid else "Show all phones")
         self.plus.setFrame_(((w - 42, h - 37), (32, 32)))
         resized = self.strip.frame().size.width != w - 126
         self.strip.setFrame_(((3, h - bar), (w - 126, bar)))
@@ -460,7 +484,7 @@ class Dashboard(F.NSObject):
             tile.layout_header(index, tab_width)
             tile.layout(12 + index % cols * tw, 12 + index // cols * th, tw - 12, th - 12)
             pane.layout()
-            tile.update(pane, not self.in_grid and pane is self.current)
+            tile.update(pane, pane is self.current)
             tile.close.setHidden_(n == 1 and not pane.session and not isinstance(pane, CloudPane))
             if isinstance(pane, CloudPane):
                 continue
@@ -468,7 +492,7 @@ class Dashboard(F.NSObject):
                 tile.canvas.setImage_(pane.canvas.image())
             else:
                 tile.canvas.setImage_(None)
-        if resized and not listing and not self.in_grid:
+        if resized and not listing:
             header = self.current.tile.header
             header.scrollRectToVisible_(header.bounds())
         self.listing.refresh()

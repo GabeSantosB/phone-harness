@@ -30,9 +30,8 @@ Allow Bluetooth on the Mac. Use the same iPhone that's sending video.
 **Taps and swipes require Zoom.** On the iPhone, open **Settings → Accessibility → Zoom**
 and leave Zoom on at **1×**. Keep the phone upright.
 
-At **Input ready**, click **Check Control…**. On the iPhone you chose for Bluetooth
-control, verify that **Screen Mirroring** shows this tab’s receiver. Then click
-**Enable Control**.
+On the iPhone you chose for control, check that **Screen Mirroring** shows
+this tab’s receiver. If it matches, click **Enable Control** below the preview.
 
 See the [illustrated Mac guide](mac/README.md#set-up-your-iphone) to save a phone or
 [add a second iPhone](mac/README.md#multiple-local-iphones-experimental).

@@ -259,7 +259,7 @@ class PhoneChooser(A.NSView):
 
     def done_(self, sender):
         if not self.stopping:
-            self.board.show(self.board.current, self.board.in_grid)
+            self.board.show(self.board.current)
 
     @objc.python_method
     def dismiss(self):
@@ -325,6 +325,28 @@ BUTTON_STYLE = {
 }
 
 
+class PhoneViewer(W.WKWebView):
+    """Reflect interaction in the tab strip without intercepting WebKit input."""
+
+    @objc.python_method
+    def engage(self):
+        pane = self.navigationDelegate()
+        if pane and pane.viewer is self:
+            pane.dashboard.engage(pane)
+
+    def mouseDown_(self, event):
+        self.engage()
+        objc.super(PhoneViewer, self).mouseDown_(event)
+
+    def keyDown_(self, event):
+        self.engage()
+        objc.super(PhoneViewer, self).keyDown_(event)
+
+    def scrollWheel_(self, event):
+        self.engage()
+        objc.super(PhoneViewer, self).scrollWheel_(event)
+
+
 class CloudPane(F.NSObject):
     """WebKit owns direct screen input. The native buttons use this cloud session's API."""
     session = controls = device = None
@@ -385,7 +407,7 @@ class CloudPane(F.NSObject):
         self.stop.setEnabled_(bool(self.link.sid) and not self.finished and not self.changing)
         self.refresh.setHidden_(self.viewer is None)
         if hasattr(self, "tile"):
-            self.tile.update(self, self.dashboard.current is self and not self.dashboard.in_grid)
+            self.tile.update(self, self.dashboard.current is self)
 
     @objc.python_method
     def already_open(self, phone):
@@ -465,7 +487,7 @@ class CloudPane(F.NSObject):
             script = W.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
                 VIEWER_LAYOUT, W.WKUserScriptInjectionTimeAtDocumentEnd, True)
             config.userContentController().addUserScript_(script)
-        self.viewer = W.WKWebView.alloc().initWithFrame_configuration_(self.view.bounds(), config)
+        self.viewer = PhoneViewer.alloc().initWithFrame_configuration_(self.view.bounds(), config)
         self.viewer.setUnderPageBackgroundColor_(PAPER)
         self.viewer.setNavigationDelegate_(self)
         self.viewer.setAllowsBackForwardNavigationGestures_(False)
@@ -657,7 +679,7 @@ class CloudPane(F.NSObject):
                 return
             phone = matches[0]
             self.ended()
-            if not self.dashboard.showing(self) or self.view.window().attachedSheet():
+            if not self.dashboard.selected(self) or self.view.window().attachedSheet():
                 return
             if phone.sid:
                 self.dashboard.open_cloud(phone, None)

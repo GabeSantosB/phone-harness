@@ -211,7 +211,7 @@ class Devices(A.NSView):
                      bold=state in ("Live", "On"))
 
     def done_(self, sender):
-        self.board.show(self.board.current, self.board.in_grid)
+        self.board.show(self.board.current)
 
     def add_(self, sender):
         pane = self.board.blank_tab()

@@ -1,7 +1,9 @@
 """One AirPlay session and the input mapping for the Mac preview."""
 import asyncio
 import secrets
+import tempfile
 import threading
+from pathlib import Path
 
 from airplay import Screen, serve
 from stream import PreviewReceiver
@@ -20,10 +22,28 @@ class Session:
         self.worker = threading.Thread(target=self.run, daemon=True)
         self.loop = None
         self.stopping = False
+        self.previous_end = None
+        self._state_path = None
 
     def run(self):
         try:
-            asyncio.run(self.receive())
+            # Keep the library's accessory identity for this tab only. Each
+            # stream still has its own code, sockets, callbacks and decoder.
+            with tempfile.TemporaryDirectory(prefix="bettermirroring-") as folder:
+                self._state_path = str(Path(folder) / "state.json")
+                while not self.stopping:
+                    # Let asyncio.run drain all connections before advertising
+                    # the same receiver again. Old callbacks own the old Screen.
+                    asyncio.run(self.receive())
+                    reason = getattr(self.receiver, "end_reason", None)
+                    if self.stopping or not reason or not (self.screen.count or self.previous_end):
+                        break
+                    if self.screen.count:
+                        at = self.receiver.ended_at
+                        when = at.strftime(" · %Y-%m-%d %H:%M:%S UTC") if at else ""
+                        self.previous_end = f"{reason}{when}\n{self.playback_status()}"
+                    self.pin = self.receiver = None
+                    self.screen = Screen()
         except Exception as exc:
             self.error = str(exc) or "The receiver stopped."
 
@@ -36,6 +56,8 @@ class Session:
                     receiver_factory=self.make_receiver, session_timeout=None)
 
     def make_receiver(self, **kwargs):
+        if self._state_path:
+            kwargs["state_path"] = self._state_path
         self.receiver = PreviewReceiver(**kwargs)
         return self.receiver
 

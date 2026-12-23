@@ -467,10 +467,7 @@ class MacTests(unittest.TestCase):
             self.assertEqual(app.canvas.frame(), app.welcome.frame())
             device = app.device = MagicMock(error=None, link=None)
             app.tick_(None)
-            with patch("preview.A.NSAlert") as alerts:
-                app.existing.performClick_(None)
-                _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-                confirm(preview.A.NSAlertFirstButtonReturn)
+            app.enable_button.performClick_(None)
             self.assertTrue(app.controls.valid())
             self.assert_button_clickable(app.window.contentView(), app.home)
             self.assert_button_clickable(app.window.contentView(), app.action)
@@ -516,8 +513,9 @@ class MacTests(unittest.TestCase):
         for item in ("Connect iPhone", "Screen Mirroring", "Paired Devices",
                      "Pair for Control → Start Pairing",
                      "Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices",
-                     "Accessibility → Zoom", "1×", "Check Control", "Enable Control", "Stop Session"):
+                     "Accessibility → Zoom", "1×", "Enable Control", "Stop Session"):
             self.assertIn(item, text)
+        self.assertNotIn("Check Control", text)
         self.assertNotIn("Settings → Bluetooth", text)
         self.assertNotIn("PH Keys", text)
         images = [v.image() for v in page.subviews() if isinstance(v, a.NSImageView)]
@@ -613,17 +611,16 @@ class MacTests(unittest.TestCase):
         device = delegate.device = MagicMock(error=None, link=None)
         device.ready.return_value = True
         delegate.tick_(None)
-        self.assertEqual(delegate.existing.title(), "Check Control…")
+        self.assertTrue(delegate.existing.isHidden())
+        self.assertEqual(delegate.enable_button.title(), "Enable Control")
         self.assertEqual(delegate.action.title(), "Disconnect Input")
         delegate.canvas.touch(None, "down")
-        self.assertIn("Check Control", delegate.notice)
+        self.assertIn("Enable Control", delegate.notice)
         self.assertIsNone(delegate.controls)
         device.send.assert_not_called()
         with patch("preview.A.NSAlert") as alerts:
-            delegate.existing.performClick_(None)
-            _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            self.assertIsNone(delegate.controls)
-            confirm(preview.A.NSAlertFirstButtonReturn)
+            delegate.enable_button.performClick_(None)
+            alerts.new.assert_not_called()
         self.assertEqual(delegate.notice, "")
         device.send.assert_not_called()
         self.assertTrue(delegate.controls.valid())

@@ -293,7 +293,7 @@ class Welcome(Paper):
 
     @objc.python_method
     def show(self, session=None, *, ended=False, error=None):
-        ready = bool(session and session.pin and not session.stopping)
+        ready = bool(session and session.pin and not session.stopping and not session.screen.ended.is_set())
         self.detail.setStringValue_(error or "")
         self.detail.setHidden_(not error)
         self.control_row.setHidden_(session is not None)
@@ -387,15 +387,19 @@ class SetupPage(SheetBackground):
                   "If the screen enlarges, double-tap with three fingers.", bold=("Leave Zoom on at 1×.",))
         self.picture("zoom", 104, ZOOM_ART)
         self.text("4. Check the phone", True)
-        self.text("Keep your iPhone upright. At Input ready, click Check Control… Verify that the phone "
-                  "you chose for Bluetooth control is mirroring to this receiver. Only then click Enable Control.")
+        self.text("Keep the iPhone upright. Check that Screen Mirroring on the selected iPhone shows this "
+                  "tab’s receiver. Then click Enable Control below the preview.", bold=("Enable Control",))
         self.text("Click to tap, drag to swipe or type in a text field.")
         self.y += 14
         self.text("Save and reconnect", True)
         self.text("Click Save Phone. Next time, click + and Reconnect to start a receiver and request saved "
                   "Bluetooth control. Select the new receiver on your iPhone and check the phone again.")
-        self.text("Choose + → Set up a new iPhone for another receiver. Pair one phone at a time. The grid shows all tabs. Stop Control "
+        self.text("Choose + → Set up a new iPhone for another receiver. Pair one phone at a time. Stop Control "
                   "frees the target. The power button (Stop Session) resets the tab for any iPhone.")
+        self.text("If mirroring drops, choose the same receiver again in Screen Mirroring. "
+                  "Check the phone before clicking Enable Control again.")
+        self.text("Turn on Grid view to see all phones. Using a phone selects its tab. "
+                  "Turn off Grid view to open its tab.", bold=("Grid view",))
         self.y += 14
         self.text("Phone Harness Cloud", True)
         self.text("Click + and look under Phone Harness Cloud. Sign in if prompted. The CLI shares this login. "
@@ -475,21 +479,23 @@ class PairingGuide(SheetBackground):
         self.page.setFrameSize_((width, y))
 
     @objc.python_method
-    def arrange(self, device, live, stacked):
+    def arrange(self, device, live, stacked, can_enable):
         w, h = self.bounds().size
         x = round((w - self.page.bounds().size.width) / 2)
         ready = bool(device and device.ready())
-        state = (bool(device), ready, live, stacked)
+        state = (bool(device), ready, live, stacked, can_enable)
         if self.state != state:
             self.state = state
             self.start.setHidden_(bool(device))
             self.next_step.setHidden_(not device or stacked)
-            if ready:
-                text = ("Click Check Control… and verify both connections on this iPhone." if live else
-                        "Choose this receiver in Screen Mirroring, then click Check Control…")
+            if can_enable:
+                text = "Check that this iPhone is mirroring to this tab, then click Enable Control below the preview."
+            elif ready:
+                text = ("Keep the iPhone upright and check the input status below the preview." if live else
+                        "Select this receiver in Screen Mirroring on the iPhone you just paired.")
             else:
                 text = "Waiting for your iPhone… If you don’t see the Mac prompt, check behind this window."
-            set_sheet_text(self.next_step, text, ("Check Control…", "Waiting for your iPhone…"))
+            set_sheet_text(self.next_step, text, ("Enable Control", "Waiting for your iPhone…"))
         compact = h < 608
         if self.compact != compact:
             self.steps(compact)

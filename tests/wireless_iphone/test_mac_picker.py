@@ -241,11 +241,8 @@ class PickerTests(unittest.TestCase):
         self.assertIsNone(self.app.controls)
         self.app.canvas.touch(None, "down")
         pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
-        import AppKit
-        with patch("preview.A.NSAlert") as alerts:
-            self.app.existing.performClick_(None)
-            _, accept = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            accept(AppKit.NSAlertFirstButtonReturn)
+        self.assertIn("Studio iPhone", self.app.enable_button.toolTip())
+        self.app.enable_button.performClick_(None)
         self.assertTrue(self.app.controls.valid())
         self.assertIn("Studio iPhone", self.app.status.stringValue())
         self.app.controls.key(0, "a")

@@ -7,16 +7,21 @@ Settings, then wait.
 
 ## 0. Look before you ask
 
-Check the OS, shell, network and installed CLI version. Wait to run
-`phone-harness doctor` until the user chooses a phone. On Windows and
-Linux an iPhone diagnostic can download receiver dependencies.
+Check the OS, shell, network availability and `phone-harness --version`.
+Wait for the user's phone choice before running `phone-harness doctor`.
+On Windows and Linux even iPhone diagnostics can download dependencies.
+Ask for permission first.
 
 ## 1. Choose a phone
 
-If the user hasn’t already chosen, ask which phone to set up first. Offer
-**their own iPhone on macOS, Windows or Linux**, a local Android, or a
-Phone Harness Cloud phone. Having no Mac or no phone attached yet does
-not rule out a personal iPhone. Ask which should be the default if needed.
+If the user hasn’t already chosen, ask which phone they want.
+
+> Which phone should be your default — your iPhone, an Android on your desk,
+> or a phone in the cloud (Android or iPhone)?
+
+Offer **their own iPhone on macOS, Windows or Linux** even if no phone is
+plugged in. If they want both local phones, ask which to set up first and
+which should be the default.
 
 For a personal iPhone, follow step 2. For Android, go to step 3. For a
 cloud phone, go to step 6. If installs are unavailable, explain that
@@ -24,10 +29,9 @@ constraint and offer the [API](setup/api.md) for cloud phones.
 
 ## 2. Personal iPhone
 
-Use the section for the computer running the agent. Keep any attached cloud
-session separate. Set `PHONE_HARNESS_PLATFORM=ios` for personal phone commands
-during verification and the demo. Only change the default with
-`phone-harness config set platform ios` if the user chose it.
+Follow the section for the computer running the agent. Keep attached cloud
+sessions separate. Use `PHONE_HARNESS_PLATFORM=ios` only for personal iPhone
+commands in this session, including verification and the demo.
 
 ### Windows and Linux
 
@@ -42,20 +46,31 @@ receiver. If the user already approved this session, reuse that approval.
 Do not switch devices or rent a phone. On Windows, use a Windows terminal
 outside WSL. On Linux, use the Linux receiver directly.
 
-1. Run `phone-harness iphone --help`. If the command is missing, use the
-   [older CLI instructions](install.md#older-cli) for this session. The CLI
-   includes the receiver and uv fetches its dependencies when needed.
-2. Run `phone-harness doctor ios`. If the phone is ready, verify it’s the
-   intended phone and skip to **Verify**. Otherwise check Bluetooth and OCR,
-   then run `phone-harness iphone start` in another terminal. Keep it
-   running. `iphone preview` is for manual use.
-3. Give the user the receiver name. On the same trusted Wi-Fi, have them
-   unlock the iPhone, pair with that computer in **Settings → Bluetooth**
-   and choose the matching receiver in **Control Center → Screen Mirroring**.
-   Have them accept only matching codes. For touch, keep the phone upright
-   and turn on **Settings → Accessibility → Zoom** at **1×**.
-4. Go to **Verify** below. Stop the receiver you started after the demo,
-   if the user skips it or if they cancel. Leave pre-existing sessions alone.
+1. Check `phone-harness iphone --help` for `start`. If supported, use the
+   installed CLI. If the command is missing, follow [Older CLI](install.md#older-cli).
+   After `--prepare`, use the command with that exact verified archive
+   in place of `phone-harness` for every operation in this iPhone session,
+   in every terminal. Stop if preparation or verification fails. Keep
+   following this guide even if the archive's bundled skill is older.
+2. Run `phone-harness doctor ios`. If the chosen phone is already connected,
+   skip to **Verify**. If unsure of the target, stop and ask. A failed
+   connection check is expected before pairing. Proceed only if the
+   Bluetooth and OCR checks pass.
+3. `phone-harness iphone preview` is for manual use. Even **Enable Control**
+   there gives no agent access. Ask the user to close their preview if open.
+   Run `phone-harness iphone start` in a separate terminal and keep it running.
+4. Give the user the printed Bluetooth and Screen Mirroring names. On the
+   same trusted Wi-Fi, have them unlock **one iPhone**, pair it in
+   **Settings → Bluetooth** and choose the receiver in **Control Center →
+   Screen Mirroring** on that same phone. Have the user confirm matching
+   codes and enter the AirPlay code on the phone only if prompted.
+   For touch, keep the phone upright with **Settings → Accessibility →
+   Zoom** on at **1×**.
+5. Wait for **Ready** (live video, keyboard and touch), then go to **Verify**.
+
+After the demo, on refusal or if setup is interrupted, stop only the
+receiver you started. Use Ctrl+C or have the user stop Screen Mirroring.
+Leave pre-existing sessions alone.
 
 If a check fails, help with the specific requirement in the
 [Windows guide](integrations/BetterMirroring/windows/README.md#connect-for-cli-use)
@@ -83,8 +98,8 @@ decline or the install fails, continue with Apple’s setup.
   takes effect after that app restarts.
 
 Check first — `phone-harness doctor ios` — and only ask for what is missing.
-Whenever you capture or verify the screen, bring the Mirroring window forward
-so the user can see what you're doing.
+Keep the physical iPhone **locked**. Bring the Mirroring window forward
+for verification. If it shows a prompt, wait for the user to clear it.
 
 ## 3. Android
 
@@ -102,17 +117,34 @@ Check with `phone-harness android` and `phone-harness --doctor android`.
 
 ## 4. Verify
 
-Run `phone-harness doctor ios` or `phone-harness doctor android` for the
-chosen phone. With `PHONE_HARNESS_PLATFORM` set to that platform for this
-process, run `ensure_device()`, `screenshot()` and `screen()`. Describe
-what came back to the user.
+Confirm the chosen local phone first. If a cloud Android makes the adb
+target uncertain, stop and ask. Use `PHONE_HARNESS_PLATFORM=ios` or
+`PHONE_HARNESS_PLATFORM=android` for that process only. Run the matching
+`phone-harness doctor ios` or `phone-harness doctor android`. For an iPhone
+using the verified archive, keep using it through the demo.
+
+Check that `connection_state()` returns `ready`. If it doesn’t, stop and
+report the status. On Mac the physical iPhone stays locked. Have the user
+clear any prompts in the Mirroring window. For a Windows or Linux iPhone
+or a desk Android, keep the phone unlocked and check `ensure_device()`.
+
+For a read-only proof, inspect `screenshot()` and read `screen()`. Describe
+what you see to the user. If the picture is blank or text is missing, ask
+them to show a readable screen and wait. Send no taps, swipes or keystrokes.
+
+If the user chose this iPhone as their default, run
+`phone-harness config set platform ios` with the same CLI after the proof.
 
 ## 5. Demo (opt-in)
 
 Ask whether to open phone-harness.com on the phone (Safari on iPhone, Chrome
-on Android), tap "Star on GitHub" and star the repo for them — only if they say
-yes. If the phone is locked or the session is paused, report the doctor status
-instead.
+on Android), tap "Star on GitHub" and star the repo for them. Wait for an
+explicit yes before opening the browser. If they decline, finish here.
+
+Verify the page and repository before acting. Leave an existing star in
+place. Let the user handle any sign-in. Check the result on screen.
+If the session pauses, disconnects, changes phones or shows a lock screen,
+stop and report the status. Repeat verification before resuming.
 
 ## 6. Then, a cloud Android (offer it once, after the demo)
 
@@ -130,17 +162,23 @@ For an iPhone user the pitch is testing on Android without owning one; for an
 Android user it is a second, always-available phone. If they say no, note it
 in the summary and move on. If yes:
 
-- `phone-harness cloud login` — a URL and a code print, and their browser
-  opens. They sign in, or create an account right there if they have none.
+- If sign-in is needed, `phone-harness cloud login` prints a URL and code.
+  Their browser opens. They sign in or create an account themselves.
   (If sign-ups happen to be on a waitlist at the time, they join it there;
   the sign-in then times out and they come back once invited.) Never click
   Sign up, Join or Approve for them.
-- Once signed in: `phone-harness cloud start` (it opens the live view in their
-  browser), then the same demo as step 5 on the cloud phone — open
-  phone-harness.com in Chrome, offer the star — and `phone-harness cloud
-  stop`. Keep it to a few minutes: a cloud Android bills by the minute and the
-  credit is theirs. (A cloud iPhone is a flat subscription: it does not bill by
-  the minute.)
+- Confirm the intended phone and cost before starting. Check
+  `phone-harness config get cloud.phone`. If the setting is empty,
+  `phone-harness cloud start` starts a temporary Android without a catalog
+  selection. Otherwise it uses the configured phone. For a different
+  target, use `phone-harness cloud start PHONE` with the chosen id or
+  label from `phone-harness cloud ls`. If unsure, stop and ask.
+- On the chosen cloud phone, repeat the read-only proof without a local
+  platform override and ask separately for the step 5 demo. Keep it to a
+  few minutes. A cloud Android bills by the minute against their credit.
+  A cloud iPhone is a flat subscription and does not bill by the minute.
+  Use `phone-harness cloud stop SID` only for the session you started for
+  this demo. Leave pre-existing sessions alone.
 - A user who wants a cloud iPhone and has none on the account (`phone-harness
   cloud ls` lists no iOS phone) reserves one: ask whether it should have an
   eSIM, which plan, how many, and what it is for, then `phone-harness cloud
@@ -156,5 +194,4 @@ Never type a PIN. Never change a phone setting without asking. Never sign the
 user up for anything or spend their cloud credit beyond the proof. Connecting
 the phone is the user's job — relay the doctor's message and wait; don't
 retry-loop. After this, day-to-day usage is the phone-harness skill.
-Setup reference and troubleshooting:
-https://github.com/phone-harness/phone-harness/blob/main/install.md.
+For setup and troubleshooting, see [install.md](install.md).

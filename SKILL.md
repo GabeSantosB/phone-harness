@@ -15,14 +15,24 @@ of you.
 
 ## Setup
 
+For first-time CLI setup, use the checkout's `onboarding.md` and
+`install.md` when available. The registered skill stands alone. For a
+stable install see the upstream
+[onboarding](https://github.com/phone-harness/phone-harness/blob/main/onboarding.md)
+and [installation](https://github.com/phone-harness/phone-harness/blob/main/install.md)
+guides. The installed CLI can be older than the guides.
+
 Check the OS, shell, install rights and network. Let the user choose their
 phone before running diagnostics. Offer a personal iPhone on Mac, Windows
-and Linux, even if no device is plugged in. On Windows and Linux, ask
-before downloading BetterMirroring dependencies or starting a receiver.
-Even `phone-harness doctor ios` can trigger a download. On Mac, offer the
-[optional BetterMirroring app](https://github.com/phone-harness/phone-harness/tree/main/integrations/BetterMirroring#downloads)
-for manual use and ask before installing. Agent control on Mac still uses
-Apple's iPhone Mirroring.
+and Linux, even if no device is plugged in. Respect their chosen default.
+
+On Windows and Linux, ask before downloading BetterMirroring dependencies,
+running iPhone diagnostics or starting a receiver. Even the first check
+can trigger a download. Follow **Windows and Linux iPhone** below.
+
+On Mac, offer the optional BetterMirroring app once for manual use if
+absent. Ask before downloading or installing it. If declined or installation
+fails, continue with Apple. Agent control on Mac still uses Apple's iPhone Mirroring.
 
 | Mode | Needs |
 | --- | --- |
@@ -36,7 +46,18 @@ Apple's iPhone Mirroring.
 
 - If something is missing, name it and the one step the user can take.
 - Respect a declined download. Never switch to cloud or another phone without asking.
-- Detail: [iPhone](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md), [Android](https://github.com/phone-harness/phone-harness/blob/main/setup/android.md),
+- For onboarding, confirm the chosen phone is `ready` with `connection_state()`.
+  Inspect `screenshot()` and read `screen()` before any input. Tell the user
+  what you saw. Stop if the target changes, the screen is blocked or the
+  connection drops. Verify again before resuming. In PowerShell, pipe
+  Python scripts to the selected CLI instead of using a Bash heredoc.
+- Wait for explicit permission before opening phone-harness.com on the phone
+  and starring the repo on GitHub. Leave an existing star alone. The user
+  handles sign-in. If declined, stop. Offer cloud once after the personal
+  demo. If the user chose cloud first, follow the cloud setup directly.
+- Prefer the checkout's setup guides and BetterMirroring downloads. For
+  stable installs see [downloads](https://github.com/phone-harness/phone-harness/tree/main/integrations/BetterMirroring#downloads),
+  [iPhone](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md), [Android](https://github.com/phone-harness/phone-harness/blob/main/setup/android.md),
   [Cloud](https://github.com/phone-harness/phone-harness/blob/main/setup/cloud.md), [API](https://github.com/phone-harness/phone-harness/blob/main/setup/api.md).
 
 ## Helpers
@@ -105,7 +126,11 @@ phone is attached; while one is, scripts drive it regardless of the config
 default. `PHONE_HARNESS_PLATFORM=android` overrides per call. On a cloud
 iPhone any explicit platform selects a local backend; see **Cloud iPhone**.
 
-**When not to use any of them:** if the task is doable on the Mac or the web -
+For a personal iPhone on any supported OS, set `PHONE_HARNESS_PLATFORM=ios`
+for each personal script so an attached cloud phone cannot divert it.
+
+**When not to use any of them:** outside the agreed onboarding demo,
+if the task is doable on the Mac or the web -
 a website, an API, an app with a web equivalent - do it there and leave the
 phone alone. Use a phone when the task genuinely needs one: phone-only apps,
 things tied to a phone number or 2FA, checking how something looks on a phone.
@@ -184,8 +209,8 @@ PY
   password or a 2FA code; on a cloud phone, hand the controls over instead
   (`phone-harness cloud open`, below).
 - **The harness reconnects what it can; the rest is the user's.** On a
-  personal iPhone on Mac, start the task with `ensure_device()`: it opens iPhone
-  Mirroring if it is closed, presses the window's Connect once, and brings
+  personal iPhone on Mac, start day-to-day tasks with `ensure_device()`.
+  It opens iPhone Mirroring if closed, presses Connect once and brings
   the window to the front so the user can watch. Pairing, unlocking, tapping Allow,
   locking an iPhone that says "iPhone in Use" or "Timed Out", approving a
   cloud sign-in in the browser: when the harness still says the phone is not
@@ -725,19 +750,36 @@ go to an attached cloud phone or the Android default.
 
 1. Ask before downloading and starting BetterMirroring for agent control.
    Explain that other programs running as the same computer user can see
-   and control the phone during the ten-minute session. Wait for approval.
-2. Check `phone-harness iphone --help`. If missing, follow the
-   [older CLI instructions](https://github.com/phone-harness/phone-harness/blob/main/install.md#older-cli).
-   Run `phone-harness doctor ios`. Reuse a ready session. If offline,
-   check Bluetooth and OCR, then keep `phone-harness iphone start` running
-   in another terminal. The preview is for manual use.
-3. On the same trusted Wi-Fi, have the user pair the unlocked iPhone
-   in Settings > Bluetooth and select the named receiver in Control Center
-   > Screen Mirroring. Check matching codes and use the same phone for both.
+   and control the phone during the ten-minute session. Wait for approval
+   before diagnostics. If declined, stop.
+2. Check `phone-harness iphone --help` for `start`. If available, use the
+   installed CLI. If missing, follow **Older CLI** in the checkout's
+   `install.md` or the [older CLI instructions for stable installs](https://github.com/phone-harness/phone-harness/blob/main/install.md#older-cli).
+   With permission, download and unzip the matching launcher. With uv on
+   PATH, run only the command for this OS in the extracted folder.
+   Use `.\BetterMirroring-Windows.cmd --prepare` in Windows PowerShell or
+   `sh BetterMirroring-Linux.sh --prepare` on Linux. Stop on error or if
+   no verified archive path is printed.
+3. If prepared, replace `phone-harness` in **every** command for this iPhone
+   session with `uv tool run --python 3.12 --from "PATH_TO_ARCHIVE.zip" phone-harness`.
+   Use the exact printed path, quoted once, in all terminals. This includes
+   diagnostics, start, configuration and every helper script through the
+   demo. Pipe helper scripts to that same command without a subcommand.
+   Keep following this guide even if the archive's skill is older.
+4. Run `phone-harness doctor ios`. Reuse a ready session for the intended
+   phone and skip to verification. If disconnected, proceed only if the
+   Bluetooth and OCR checks pass.
+   Keep `phone-harness iphone start` running in another terminal.
+   `iphone preview` is for manual use and gives no agent access.
+5. On the same trusted Wi-Fi, have the user pair the unlocked iPhone
+   in Settings > Bluetooth and select the named receiver in
+   Control Center > Screen Mirroring. Check matching codes and use the
+   same phone for both.
    For touch, keep it upright with Settings > Accessibility > Zoom on at 1x.
-4. Verify with `phone-harness doctor ios`, then `ensure_device()` and
-   `screen()`. Use coordinates from the mirrored image and a US English
-   keyboard layout. Stop your receiver with Ctrl+C when done.
+6. Wait for **Ready**, then verify with `phone-harness doctor ios` and the
+   read-only proof above. Use mirrored image coordinates and a US English
+   keyboard layout. On completion, cancellation or failure, stop only the
+   receiver you started. Use Ctrl+C or have the user stop mirroring.
 
 ## iPhone (iPhone Mirroring)
 
@@ -745,8 +787,9 @@ The Mac's iPhone Mirroring app renders the phone as a window; the harness
 captures that window and OCRs it with Vision for eyes, and posts HID-level
 events into it for hands. All coordinates are global macOS screen points.
 
-- **Start every task with `ensure_device()`.** It is the first call on every
-  phone, including iPhone Mirroring. It opens iPhone Mirroring
+- **For onboarding**, keep the physical iPhone locked. Have the user
+  connect the Mirroring window and clear any prompts before the proof.
+- **Start day-to-day tasks with `ensure_device()`.** It opens iPhone Mirroring
   if it is not running, brings the window to the front so the user sees what
   you see, presses the interstitial's Connect once through accessibility,
   and waits for the live stream. A phone that is in use shows up within
@@ -833,8 +876,7 @@ is a git checkout). A checkout of this repo uses its own
 that directory from the packaged defaults when it does not exist yet;
 an existing workspace is left as it is. To get a fresh default, delete
 the workspace folder; it is recreated on the next run. For setup or
-permission problems, read
-https://github.com/phone-harness/phone-harness/blob/main/install.md.
+permission problems, use the install guide in [Setup](#setup).
 
 ## Updates
 

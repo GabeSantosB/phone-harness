@@ -1085,6 +1085,58 @@ class CloudWindowTests(unittest.TestCase):
             self.assertIn("Waiting for start confirmation", pane.message.stringValue())
             self.http.assert_not_called()
 
+    def test_cloud_card_hover_truncates_name_and_uses_only_this_viewers_home(self):
+        from .test_mac_preview import MacTests
+        board = self.board
+        label = "Long name for a cloud iPhone"
+        pane = self.open_test_viewer(replace(self.phone, label=label))
+        tile = pane.tile
+        board.toggle_(None)
+        board.show(self.first)
+        self.http.return_value = {"ops": ["nav.recents"]}
+        pane.webView_didFinishNavigation_(pane.viewer, None)
+        self.pump(lambda: bool(pane.actions))
+        frame = pane.viewer.frame()
+        tile.card.mouseEntered_(None)
+        self.assertIsNone(tile.footer_home)
+        self.assertFalse(tile.status.isHidden())
+        self.assertEqual(tile.kind.stringValue(), label)
+        self.assertGreater(tile.kind.cell().cellSize().width, tile.kind.frame().size.width)
+        self.assertIn(label, tile.kind.toolTip())
+        self.assertLess(self.a.NSMaxX(tile.tools.frame()), tile.kind.frame().origin.x)
+        self.assertEqual(tile.heading.stringValue(), "studio")
+        self.http.return_value = {"ops": ["nav.home"]}
+        pane.fetch_buttons(pane.viewer)
+        self.pump(lambda: tile.footer_home is not None)
+        home = tile.footer_home
+        self.assertTrue(tile.status.isHidden())
+        self.assertIn(label, home.toolTip())
+        self.assertEqual(pane.viewer.frame(), frame)
+        self.assertIs(board.current, self.first)
+        MacTests().assert_button_clickable(board.root, home)
+        self.http.reset_mock()
+        self.http.return_value = {"result": None}
+        home.performClick_(None)
+        self.pump(lambda: not pane.sending)
+        self.assertIs(board.current, pane)
+        self.assertTrue(board.in_grid)
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(self.http.call_args.args, ("POST", "/sessions/abc/op", {"op": "nav.home", "kw": {}}))
+        self.http.reset_mock()
+        tile.card.mouseExited_(None)
+        self.assertTrue(home.isHidden())
+        self.assertFalse(tile.status.isHidden())
+        self.assertEqual(tile.status.stringValue(), "Cloud · Viewer open")
+        tile.card.mouseEntered_(None)
+        pane.notice("Action unconfirmed")
+        self.assertFalse(tile.status.isHidden())
+        self.assertTrue(home.isHidden())
+        pane.ended()
+        board.cardHome_(home)
+        self.assertIsNone(tile.footer_home)
+        self.assertFalse(tile.status.isHidden())
+        self.http.assert_not_called()
+
     def test_grid_title_home_obeys_api_and_expires_on_reconnect(self):
         from .test_mac_preview import MacTests
         board = self.board

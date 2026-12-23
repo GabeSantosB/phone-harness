@@ -763,9 +763,10 @@ class CloudPane(F.NSObject):
         phone = self.link.phone
         source = "Cloud" if phone.platform == "ios" else f"Cloud · {phone.detail}"
         status = f"{source} · {text}"
-        if loading or (phone.platform == "android" and text == "Viewer open"):
+        self.idle_status = text == "Viewer open"
+        if loading or (phone.platform == "android" and self.idle_status):
             status = source
-        elif self.viewer and text != "Viewer open":
+        elif self.viewer and not self.idle_status:
             status = text
         self.status.setStringValue_(status)
         if retry or self.viewer:
@@ -961,9 +962,9 @@ class CloudPane(F.NSObject):
                     "Rotate", lambda: self.press(buttons, "device.rotate", direction))
 
     @objc.python_method
-    def press(self, buttons, op, direction=None, *, from_title=False):
+    def press(self, buttons, op, direction=None, *, from_card=False):
         visible = (op == "nav.home" and self.dashboard.in_grid and self.dashboard.selected(self)
-                   and self.tile.home_target is buttons) if from_title else self.actions_visible()
+                   and self.tile.home_target is buttons) if from_card else self.actions_visible()
         if (not buttons or buttons is not self.buttons or op not in self.actions or self.sending
                 or self.disposed or self.finished or self.changing or not self.viewer
                 or not visible or self.view.window().attachedSheet()):

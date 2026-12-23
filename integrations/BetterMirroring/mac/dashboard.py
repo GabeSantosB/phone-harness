@@ -1,5 +1,6 @@
 """One window, independent receiver tabs, and a grid of their live canvases."""
 import math
+import weakref
 
 import AppKit as A
 import Foundation as F
@@ -81,8 +82,36 @@ class GridDocument(A.NSView):
 
 
 class TileCard(ReceiverCard):
-    focused = False
+    focused = hover = False
     control_color = None
+    tracking = None
+
+    def updateTrackingAreas(self):
+        objc.super(TileCard, self).updateTrackingAreas()
+        if self.tracking is None:
+            self.tracking = A.NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
+                A.NSZeroRect, A.NSTrackingMouseEnteredAndExited | A.NSTrackingActiveInKeyWindow |
+                A.NSTrackingInVisibleRect, self, None)
+            self.addTrackingArea_(self.tracking)
+
+    @objc.python_method
+    def set_hover(self, hover):
+        if self.hover == hover:
+            return
+        self.hover = hover
+        tile = self.tile()
+        if tile:
+            tile.layout_actions()
+
+    def mouseEntered_(self, event):
+        self.set_hover(True)
+
+    def mouseExited_(self, event):
+        self.set_hover(False)
+
+    def viewDidHide(self):
+        objc.super(TileCard, self).viewDidHide()
+        self.set_hover(False)
 
     def drawRect_(self, rect):
         objc.super(TileCard, self).drawRect_(rect)
@@ -136,6 +165,11 @@ class CardHomeButton(A.NSButton):
         if not self.isEnabled() or not (self.hover or self.isHighlighted()
                                        or self.window().firstResponder() == self):
             return
+        if self.superview().hover:
+            # The footer already says Home. Keep the phone identifier legible.
+            self.contentTintColor().setStroke()
+            button_shape(self.bounds()).stroke()
+            return
         # Cover long titles right up to the rounded corners.
         SURFACE.setFill()
         A.NSRectFill(self.bounds())
@@ -174,16 +208,20 @@ class Tile:
         self.close.setSymbolConfiguration_(
             A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(10, A.NSFontWeightMedium))
         self.card = TileCard.new()
+        self.card.tile = weakref.ref(self)
         board.tiles.addSubview_(self.card)
         self.expand = icon(self.card, board, "expand:", "arrow.up.left.and.arrow.down.right.circle.fill", "Expand")
         self.expand.setContentTintColor_(EXPAND)
         self.expand.setSymbolConfiguration_(
             A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(17, A.NSFontWeightMedium))
-        self.tools = icon(self.card, board, "controls:", "slider.horizontal.3", "Phone controls")
+        self.tools = session_button(self.card, "Menu", board, "controls:")
+        self.tools.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("slider.horizontal.3", None))
+        self.tools.setImageHugsTitle_(True)
+        self.tools.setFont_(A.NSFont.systemFontOfSize_weight_(12, A.NSFontWeightMedium))
         self.tools.setAccessibilityRole_(A.NSAccessibilityCheckBoxRole)
         self.heading = label(self.card, 13, A.NSFontWeightSemibold)
         self.heading.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
-        self.home = self.home_target = None
+        self.home = self.footer_home = self.home_target = None
         self.header.cloud = isinstance(pane, CloudPane)
         if self.header.cloud:
             self.kind = label(self.card, 11, A.NSFontWeightMedium, MUTED)
@@ -206,7 +244,6 @@ class Tile:
     def layout(self, x, y, width, height):
         self.card.setFrame_(((x, y), (width, height)))
         self.expand.setFrame_(((6, height - 37), (26, 26)))
-        self.tools.setFrame_(((33, height - 37), (26, 26)))
         if self.header.cloud:
             self.retry.setFrame_(((width / 2 - 58, height / 2 - 18), (116, 36)))
         else:
@@ -214,10 +251,41 @@ class Tile:
         self.empty.setFrame_(((8, height / 2 - 24), (width - 16, 40)))
         self.status.setFrame_(((8, 10), (width - 16, 18)))
 
+    def layout_actions(self):
+        # Only the header and footer react to hover. The video and its
+        # input coordinates stay fixed, including during a drag.
+        width, height = self.card.bounds().size
+        hover = self.card.hover
+        self.tools.plain = not hover
+        self.tools.setImagePosition_(A.NSImageLeft if hover else A.NSImageOnly)
+        self.tools.setFrame_(((33, height - 38), (68 if hover else 26, 28)))
+        left = A.NSMaxX(self.tools.frame()) + (5 if hover else 2)
+        room = width - left - 8
+        self.heading.setStringValue_(self.title)
+        stacked = self.header.cloud and self.heading.cell().cellSize().width > room
+        if self.header.cloud:
+            self.kind.setHidden_(not stacked)
+            if stacked:
+                self.kind.setFrame_(((left, height - 23), (room, 16)))
+                self.heading.setStringValue_(self.code)
+        self.heading.setFrame_(((left, height - (41 if stacked else 34)), (room, 21)))
+        reveal = hover and self.footer_home is not None and self.idle_status
+        self.status.setHidden_(reveal)
+        if self.home:
+            text_width = self.heading.cell().cellSize().width
+            if stacked:
+                text_width = max(text_width, self.kind.cell().cellSize().width)
+            hit_width = min(room + 4, max(88, text_width + 12))
+            self.home.setFrame_(((left + (room - hit_width) / 2, height - 42), (hit_width, 36)))
+            self.home.setNeedsDisplay_(True)
+            self.footer_home.setFrame_(((round((width - 92) / 2), 5), (92, 27)))
+            self.footer_home.setHidden_(not reveal)
+
     def show_controls(self, active):
         self.card.control_color = (CLOUD if self.header.cloud else POSITIVE) if active else None
         self.card.setNeedsDisplay_(True)
-        self.tools.setContentTintColor_(self.card.control_color or INK)
+        self.tools.tint = self.card.control_color
+        self.tools.restyle(self.tools.hover)
         self.tools.setAccessibilityValue_(int(active))
         title = ("Hide controls for " if active else "Show controls for ") + self.title
         self.tools.setToolTip_(title)
@@ -235,13 +303,15 @@ class Tile:
         return None
 
     def update_home(self, pane):
-        # Both title lines share one native button bound to this exact route.
+        # Both shortcuts are bound to the same verified route. Replace both
+        # buttons when that route changes so late clicks cannot cross sessions.
         target = self.home_route(pane)
         if target is not self.home_target:
             self.home_target = target
             if self.home:
                 self.home.removeFromSuperview()
-                self.home = None
+                self.footer_home.removeFromSuperview()
+                self.home = self.footer_home = None
             if target:
                 self.home = CardHomeButton.buttonWithTitle_target_action_(
                     f"Home\n{self.code}", pane.dashboard, "cardHome:")
@@ -252,21 +322,21 @@ class Tile:
                 self.home.setImageHugsTitle_(True)
                 self.home.setContentTintColor_(CLOUD if self.header.cloud else POSITIVE)
                 self.card.addSubview_(self.home)
-        labels = [self.heading]
-        if self.header.cloud and not self.kind.isHidden():
-            labels.append(self.kind)
+                self.footer_home = session_button(self.card, "Home", pane.dashboard, "cardHome:")
+                self.footer_home.setImage_(self.home.image())
+                self.footer_home.setImagePosition_(A.NSImageLeft)
+                self.footer_home.setImageHugsTitle_(True)
+                self.footer_home.tint = self.home.contentTintColor()
+                self.footer_home.restyle(False)
         hint = "Home unavailable for this session" if self.header.cloud else "Enable control to use Home"
-        for field in labels:
+        for field in ([self.heading, self.kind] if self.header.cloud else [self.heading]):
             field.setAccessibilityElement_(self.home is None)
             field.setToolTip_(None if self.home else f"{self.title} · {hint}")
         if self.home:
-            text_width = max(field.cell().cellSize().width for field in labels)
-            width = min(self.heading.frame().size.width, max(88, text_width + 12))
-            x = A.NSMidX(self.heading.frame()) - width / 2
-            self.home.setFrame_(((x, self.card.bounds().size.height - 42), (width, 36)))
-            self.home.setAccessibilityLabel_(f"Home on {self.title}")
-            self.home.setToolTip_(f"Go to the Home Screen on {self.title}")
-            self.home.setEnabled_(not self.header.cloud or not pane.sending)
+            for item in (self.home, self.footer_home):
+                item.setAccessibilityLabel_(f"Home on {self.title}")
+                item.setToolTip_(f"Go to the Home Screen on {self.title}")
+                item.setEnabled_(not self.header.cloud or not pane.sending)
 
     def update(self, pane, selected):
         self.header.selected = selected
@@ -278,20 +348,12 @@ class Tile:
             phone = pane.link.phone
             self.code = phone.display_code(pane.link.sid)
             self.title = phone.display_name(pane.link.sid)
+            self.kind.setStringValue_(phone.label)
         else:
             self.code = self.title = pane.session.name.split()[-1] if pane.session else "Setup"
-        self.heading.setStringValue_(self.title)
-        width, height = self.card.bounds().size
-        room = width - 69
-        stacked = self.header.cloud and self.heading.cell().cellSize().width > room
-        if self.header.cloud:
-            self.kind.setHidden_(not stacked)
-            if stacked:
-                self.kind.setStringValue_(phone.label)
-                self.kind.setFrame_(((61, height - 23), (room, 16)))
-                self.heading.setStringValue_(self.code)
-        self.heading.setFrame_(((61, height - (41 if stacked else 34)), (room, 21)))
+        self.idle_status = not self.header.cloud or pane.idle_status
         self.update_home(pane)
+        self.layout_actions()
         self.expand.setToolTip_(f"Expand {self.title}")
         self.expand.setAccessibilityLabel_(self.expand.toolTip())
         self.show_controls(pane.dashboard.tools.pane is pane)
@@ -798,15 +860,15 @@ class Dashboard(F.NSObject):
                 return
 
     def cardHome_(self, sender):
-        if not sender or self.grid.isHidden() or self.window.attachedSheet():
+        if not sender or sender.isHiddenOrHasHiddenAncestor() or self.grid.isHidden() or self.window.attachedSheet():
             return
-        pane = next((p for p in self.panes if p.tile.home == sender), None)
+        pane = next((p for p in self.panes if sender in (p.tile.home, p.tile.footer_home)), None)
         if not pane or not sender.isEnabled() or pane.tile.home_target is not pane.tile.home_route(pane):
             return
         self.window.makeFirstResponder_(None)
         self.engage(pane)
         if isinstance(pane, CloudPane):
-            pane.press(pane.tile.home_target, "nav.home", from_title=True)
+            pane.press(pane.tile.home_target, "nav.home", from_card=True)
         else:
             pane.home_(sender)
 

@@ -122,6 +122,8 @@ class SessionButton(A.NSButton):
     primary = False
     brand = False
     destructive = False
+    plain = False
+    tint = None
 
     def updateTrackingAreas(self):
         objc.super(SessionButton, self).updateTrackingAreas()
@@ -141,11 +143,14 @@ class SessionButton(A.NSButton):
     @objc.python_method
     def restyle(self, hover):
         self.hover = hover and self.isEnabled()
-        tint = (POSITIVE if self.hover else PAPER) if self.primary else INK
+        tint = (POSITIVE if self.hover else PAPER) if self.primary else self.tint or INK
         self.setContentTintColor_(rgb("20231e") if self.brand else DANGER if self.destructive else tint)
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
+        if self.plain:
+            objc.super(SessionButton, self).drawRect_(rect)
+            return
         # Resolve dynamic colors when drawing, including macOS appearance changes.
         if self.brand:
             bg = border = rgb("ff665b") if self.hover else BRAND

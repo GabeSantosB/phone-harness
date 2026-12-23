@@ -617,6 +617,64 @@ class DashboardTests(unittest.TestCase):
         self.assertIs(board.current, second)
         first.device.send.assert_not_called()
 
+    def test_card_hover_reveals_local_home_and_menu_without_moving_video(self):
+        from .test_mac_preview import MacTests
+        from preview_ui import apply_appearance
+        board, first, second = self.board, self.first, self.add_second()
+        first.device = MagicMock(error=None, link=None)
+        first.controls = Controls(first.device, first.session.screen, first.last)
+        board.toggle_(None)
+        tile = first.tile
+        tile.card.updateTrackingAreas()
+        self.assertIn(tile.card.tracking, tile.card.trackingAreas())
+        second.tile.card.mouseEntered_(None)
+        self.assertIsNone(second.tile.footer_home)
+        self.assertFalse(second.tile.status.isHidden())
+        self.assertEqual(second.tile.status.stringValue(), "View only")
+        second.tile.card.mouseExited_(None)
+        for theme, size in ((1, (382, 480)), (2, (820, 680))):
+            apply_appearance(theme)
+            self.window.setContentSize_(size)
+            board.layout()
+            original = tile.canvas.frame(), tile.heading.frame(), tile.tools.frame()
+            self.assertTrue(tile.footer_home.isHidden())
+            tile.card.mouseEntered_(None)
+            self.assertEqual(tile.tools.imagePosition(), A.NSImageLeft)
+            self.assertEqual(tile.tools.title(), "Menu")
+            self.assertGreater(tile.tools.frame().size.width, original[2].size.width)
+            self.assertLess(A.NSMaxX(tile.tools.frame()), tile.heading.frame().origin.x)
+            self.assertTrue(tile.status.isHidden())
+            self.assertFalse(tile.footer_home.isHidden())
+            self.assertEqual(tile.footer_home.accessibilityLabel(), "Home on A123")
+            self.assertLess(A.NSMaxY(tile.footer_home.frame()), tile.canvas.frame().origin.y)
+            self.assertEqual(tile.canvas.frame(), original[0])
+            for button in (tile.tools, tile.home, tile.footer_home):
+                MacTests().assert_button_clickable(board.root, button)
+            tile.card.mouseExited_(None)
+            self.assertFalse(tile.status.isHidden())
+            self.assertTrue(tile.footer_home.isHidden())
+            self.assertEqual(tile.tools.imagePosition(), A.NSImageOnly)
+            self.assertEqual((tile.canvas.frame(), tile.heading.frame(), tile.tools.frame()), original)
+        self.assertIs(board.current, second)
+        first.device.send.assert_not_called()
+        with patch.object(first.controls, "shortcut") as shortcut:
+            board.cardHome_(tile.footer_home)
+            shortcut.assert_not_called()
+            tile.card.mouseEntered_(None)
+            tile.footer_home.performClick_(None)
+            shortcut.assert_called_once_with("cmd+h")
+        self.assertIs(board.current, first)
+        self.assertTrue(board.in_grid)
+        old = tile.footer_home
+        first.controls = None
+        board.cardHome_(old)
+        board.layout()
+        self.assertIsNone(tile.footer_home)
+        self.assertFalse(tile.status.isHidden())
+        board.toggle_(None)
+        self.assertFalse(tile.card.hover)
+        first.device.send.assert_not_called()
+
     def test_title_home_requires_the_same_live_verified_local_route(self):
         from .test_mac_preview import MacTests
         board, first, second = self.board, self.first, self.add_second()

@@ -74,14 +74,15 @@ receives typing. Interacting with a phone selects its tab. You can also click
 a tab to select it without sending input.
 
 At the top left of each card, click the **green expand button** to open that
-phone’s tab, or the **sliders** to use its controls without leaving the grid.
+phone’s tab. Hover over the card and click **Menu** (the sliders) to use its
+controls without leaving the grid. Hover over a shortened name to see the full name and ID.
 The outline and top bar show which phone you’re controlling. Click **×** or
 press **Esc** to bring back the tabs. Turning off **Grid view** opens the last
 selected tab.
 
-Hover over a **card title** to reveal **Home**. Click it to go to that phone’s
-Home Screen without leaving the grid. This works with local control enabled
-or when the cloud session offers Home. Expand a local iPhone to finish
+Hover over a card to reveal **Home** in place of the status below the screen.
+Click **Home** or the phone’s title to go to its Home Screen. This works with
+local control enabled or when the cloud session offers Home. Expand a local iPhone to finish
 Bluetooth setup and verification.
 
 We tested two physical iPhones together and confirmed clicks reached only

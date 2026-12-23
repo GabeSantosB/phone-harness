@@ -27,34 +27,50 @@ A cloud phone is an option for users who don’t have a local phone.
 ## Fast Path
 
 ```bash
-uv tool install --python 3.12 --upgrade --force phone-harness
+uv tool install --python 3.12 --upgrade --force "git+https://github.com/GabeSantosB/phone-harness.git@feat/windows-personal-iphone"
 ```
 
-Needs [uv](https://docs.astral.sh/uv/) and Python 3.12. The package itself
-accepts Python 3.10 or newer. Personal iPhones work on Mac, Windows and Linux. A cloud
-iPhone (`cloud start` of the iOS catalog entry) is driven over HTTPS from
-any OS. **Android works on macOS, Linux and Windows** and is the default
-off a Mac.
+This builds the branch with [uv](https://docs.astral.sh/uv/), Git and Python
+3.12. The package itself accepts Python 3.10 or newer. If setup fails,
+fix the reported problem and retry the same command.
 
-Check `phone-harness --version` in the agent's shell. If it isn't found,
-check that uv's tool directory is on PATH. Register the skill from
-`phone-harness skill` in that same installation.
+Use `uv tool list --show-paths` to find the installed executable. Use that
+executable for `phone-harness skill` and subsequent commands, even if an
+older copy comes first on PATH. The stable release can have the same version.
+
+Use the hash after `phone-harness.git@` in uv's installation result in place
+of `COMMIT` in `https://raw.githubusercontent.com/GabeSantosB/phone-harness/COMMIT/onboarding.md`.
+Read `install.md` and linked guides at that same revision.
+
+### Register the installed skill
+
+For Codex in PowerShell, save the installed skill as UTF-8.
+
+```powershell
+$cli = Join-Path (uv tool dir --bin) 'phone-harness.exe'
+$skill = & $cli skill
+if ($LASTEXITCODE -ne 0 -or !$skill) { throw 'Could not read the installed skill' }
+$root = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+$dir = Join-Path $root 'skills\phone-harness'
+$null = [IO.Directory]::CreateDirectory($dir)
+[IO.File]::WriteAllLines((Join-Path $dir 'SKILL.md'), [string[]]$skill, [Text.UTF8Encoding]::new($false))
+```
+
+For Codex in Bash, use the same executable directory.
 
 ```bash
-# Codex
-mkdir -p ${CODEX_HOME:-$HOME/.codex}/skills/phone-harness && phone-harness skill > ${CODEX_HOME:-$HOME/.codex}/skills/phone-harness/SKILL.md
+dir="${CODEX_HOME:-$HOME/.codex}/skills/phone-harness"
+skill=$("$(uv tool dir --bin)/phone-harness" skill) && [ -n "$skill" ] &&
+  mkdir -p "$dir" && printf '%s\n' "$skill" > "$dir/SKILL.md"
 ```
-
-For Codex in Windows PowerShell, create the skill directory if needed.
-Save the output of `phone-harness skill` as UTF-8 in
-`$HOME\.codex\skills\phone-harness\SKILL.md`, using `$env:CODEX_HOME` in
-place of `$HOME\.codex` if set.
 
 For Claude Code and other agents, register a skill named phone-harness with
 the same body and a short trigger such as "Use this when the task needs
 the user's phone."
 
 Return to [the phone choice](onboarding.md#1-choose-a-phone) before diagnostics.
+Personal iPhones work on Mac, Windows and Linux. Android is the default
+off a Mac. A cloud iPhone uses HTTPS from any OS.
 For a personal iPhone, [set up the connection](#iphone) first. Ask before
 downloading BetterMirroring or running receiver diagnostics. On Windows
 and Linux the first `doctor ios` check can install dependencies.
@@ -121,14 +137,14 @@ CLI instead of using a Bash heredoc.
   `send --wait-for-delivery` waits for that. The rules are **iMessage on a
   cloud iPhone** in the skill.
 
-`pip install phone-harness` also installs the CLI. Upgrade that install with
+For the separate PyPI release, use `pip install phone-harness`. Upgrade it with
 `pip install -U phone-harness` (what `phone-harness update` prints for it).
 BetterMirroring still requires uv.
 
 ## Working from a checkout (contributors)
 
 ```bash
-git clone https://github.com/phone-harness/phone-harness ~/.phone-harness
+git clone --branch feat/windows-personal-iphone --single-branch https://github.com/GabeSantosB/phone-harness.git ~/.phone-harness
 cd ~/.phone-harness
 pip install -e .
 ```
@@ -149,8 +165,11 @@ before downloading BetterMirroring, running diagnostics or starting a
 session. Explain that programs running under the same local account can
 see and control the phone for up to ten minutes. If declined, stop.
 
-1. With approval, check `phone-harness iphone --help` for `start`. If the
-   command is missing, follow [Older CLI](#older-cli) before continuing.
+1. With approval, check `phone-harness iphone --help` for `start`. If missing
+   on this branch, compare the executable on PATH with the output of
+   `uv tool list --show-paths`. Retry the [Fast Path](#fast-path). If the
+   command is still missing, stop.
+   Only older stable installs should follow [Older CLI](#older-cli).
 2. Run `phone-harness doctor ios`. The first check may use uv to download
    dependencies. If the intended phone is already connected, go straight
    to [verification](onboarding.md#4-verify). If disconnected, proceed

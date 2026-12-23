@@ -15,12 +15,13 @@ of you.
 
 ## Setup
 
-For first-time CLI setup, use the checkout's `onboarding.md` and
-`install.md` when available. The registered skill stands alone. For a
-stable install see the upstream
-[onboarding](https://github.com/phone-harness/phone-harness/blob/main/onboarding.md)
-and [installation](https://github.com/phone-harness/phone-harness/blob/main/install.md)
-guides. The installed CLI can be older than the guides.
+For a Git install from this fork, use the executable listed by
+`uv tool list --show-paths`. Use the commit hash after `phone-harness.git@`
+in uv's installation result in place of `COMMIT` in
+`https://raw.githubusercontent.com/GabeSantosB/phone-harness/COMMIT/onboarding.md`
+and walk the user through it. Read `install.md` and relative links at that
+same revision. If the guides are unavailable, report the failure.
+In a matching checkout, read those files locally.
 
 Check the OS, shell, install rights and network. Let the user choose their
 phone before running diagnostics. Offer a personal iPhone on Mac, Windows
@@ -55,8 +56,7 @@ fails, continue with Apple. Agent control on Mac still uses Apple's iPhone Mirro
   and starring the repo on GitHub. Leave an existing star alone. The user
   handles sign-in. If declined, stop. Offer cloud once after the personal
   demo. If the user chose cloud first, follow the cloud setup directly.
-- Prefer the checkout's setup guides and BetterMirroring downloads. For
-  stable installs see [downloads](https://github.com/phone-harness/phone-harness/tree/main/integrations/BetterMirroring#downloads),
+- For a separate stable install, see [downloads](https://github.com/phone-harness/phone-harness/tree/main/integrations/BetterMirroring#downloads),
   [iPhone](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md), [Android](https://github.com/phone-harness/phone-harness/blob/main/setup/android.md),
   [Cloud](https://github.com/phone-harness/phone-harness/blob/main/setup/cloud.md), [API](https://github.com/phone-harness/phone-harness/blob/main/setup/api.md).
 
@@ -753,9 +753,10 @@ go to an attached cloud phone or the Android default.
    and control the phone during the ten-minute session. Wait for approval
    before diagnostics. If declined, stop.
 2. Check `phone-harness iphone --help` for `start`. If available, use the
-   installed CLI. If missing, follow **Older CLI** in the checkout's
-   `install.md` or the [older CLI instructions for stable installs](https://github.com/phone-harness/phone-harness/blob/main/install.md#older-cli).
-   With permission, download and unzip the matching launcher. With uv on
+   installed CLI. If missing on a Git install, check the executable path
+   with `uv tool list --show-paths` and follow the Fast Path in `install.md`.
+   Stop if still missing. Only an [older CLI from a stable release](https://github.com/phone-harness/phone-harness/blob/main/install.md#older-cli)
+   needs the launcher. With permission, download and unzip it. With uv on
    PATH, run only the command for this OS in the extracted folder.
    Use `.\BetterMirroring-Windows.cmd --prepare` in Windows PowerShell or
    `sh BetterMirroring-Linux.sh --prepare` on Linux. Stop on error or if

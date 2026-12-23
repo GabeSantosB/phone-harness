@@ -56,7 +56,7 @@ coding agent.
 For the CLI, send this setup prompt to your agent (Claude Code, Codex, Grok Bot, and more):
 
 ```text
-Download and extract https://github.com/GabeSantosB/phone-harness/archive/51c450ca276db47da192628029a45466342c1c68.zip. Install or upgrade phone-harness from the extracted project with uv using Python 3.12, register the skill from that installation's `phone-harness skill`, then read the extracted project's `onboarding.md` and walk me through it. Follow its `install.md` if setup or connection fails.
+Install or upgrade phone-harness with `uv tool install --python 3.12 --upgrade --force "git+https://github.com/GabeSantosB/phone-harness.git@feat/windows-personal-iphone"`. Register the skill from that installation's `phone-harness skill`, then read the fork's `onboarding.md` at the commit shown by uv and walk me through it. If setup or connection fails, follow `install.md` at that commit or, if uv never resolved one, on the same branch.
 ```
 
 Choose **your own iPhone** on Mac, Windows or Linux. On Windows and Linux,

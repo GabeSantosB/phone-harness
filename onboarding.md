@@ -47,7 +47,9 @@ Do not switch devices or rent a phone. On Windows, use a Windows terminal
 outside WSL. On Linux, use the Linux receiver directly.
 
 1. Check `phone-harness iphone --help` for `start`. If supported, use the
-   installed CLI. If the command is missing, follow [Older CLI](install.md#older-cli).
+   installed CLI. If missing on a branch install, follow the
+   [Git install steps](install.md#fast-path). Stop if still missing.
+   Only older stable installs should follow [Older CLI](install.md#older-cli).
    After `--prepare`, use the command with that exact verified archive
    in place of `phone-harness` for every operation in this iPhone session,
    in every terminal. Stop if preparation or verification fails. Keep

@@ -3,7 +3,7 @@
 phone-harness drives a real phone. First-run flow for agents:
 https://github.com/phone-harness/phone-harness/blob/main/onboarding.md.
 Day-to-day usage is `phone-harness skill`. It works with an **iPhone**
-through macOS iPhone Mirroring or the Windows receiver, an **Android** over adb (USB or
+through iPhone Mirroring on Mac or BetterMirroring on Windows or Linux, an **Android** over adb (USB or
 Wi‑Fi), or a phone from Phone Harness Cloud — an Android over adb, or an
 iPhone the helpers drive over HTTPS (`phone-harness cloud start` with that
 phone's name from `cloud ls`). Same helpers either way; you choose a
@@ -15,14 +15,15 @@ the helper names and signatures are in the skill (`SKILL.md`, printed by
 
 | Mode | Needs | Detail |
 | --- | --- | --- |
-| Personal iPhone | macOS 15+, paired iPhone Mirroring (iOS 18+), Accessibility + Screen Recording for the app that runs Python | [setup/ios.md](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md) |
+| Personal iPhone on Mac | macOS 15+, paired iPhone Mirroring (iOS 18+), Accessibility + Screen Recording for the app that runs Python | [setup/ios.md](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md) |
 | Personal iPhone on Windows (experimental) | Bluetooth LE peripheral support, Windows OCR, Screen Mirroring, Accessibility Zoom on at 1× | [Windows setup](integrations/BetterMirroring/windows/README.md#connect-for-cli-use) |
+| Personal iPhone on Linux (experimental) | BlueZ LE peripheral support, local English OCR, Screen Mirroring, Accessibility Zoom at 1× | [Linux setup](integrations/BetterMirroring/linux/README.md#cli-access) |
 | Android on the desk | macOS, Linux or Windows; adb; USB or Wireless debugging | [setup/android.md](https://github.com/phone-harness/phone-harness/blob/main/setup/android.md) |
 | Cloud iPhone | HTTPS only; a signed-in account | [setup/cloud.md](https://github.com/phone-harness/phone-harness/blob/main/setup/cloud.md) |
 | Cloud Android | HTTPS, adb, and outbound TCP to the phone's adb port | [setup/cloud.md](https://github.com/phone-harness/phone-harness/blob/main/setup/cloud.md) |
 | Can't install anything | an HTTP client | [setup/api.md](https://github.com/phone-harness/phone-harness/blob/main/setup/api.md) |
 
-No Mac and no phone is not a dead end: the cloud needs no hardware.
+A cloud phone is an option for users who don’t have a local phone.
 
 ## Fast Path
 
@@ -31,7 +32,7 @@ uv tool install --python 3.12 --upgrade --force phone-harness
 ```
 
 Needs [uv](https://docs.astral.sh/uv/) and Python 3.12. The package itself
-accepts Python 3.10 or newer. **iPhone Mirroring needs a Mac.** A cloud
+accepts Python 3.10 or newer. Personal iPhones work on Mac, Windows and Linux. A cloud
 iPhone (`cloud start` of the iOS catalog entry) is driven over HTTPS from
 any OS. **Android works on macOS, Linux and Windows** and is the default
 off a Mac.
@@ -47,7 +48,13 @@ Claude Code and other agents: register a skill named phone-harness with
 `phone-harness skill` as the body plus a short trigger sentence (for
 example, "Use this when the task needs the user's phone.").
 
-Quick check:
+For a personal iPhone, [set up the connection](#iphone) first. Ask before
+downloading BetterMirroring or running receiver diagnostics. On Windows
+and Linux the first `doctor ios` check can install dependencies.
+
+For personal commands, set `PHONE_HARNESS_PLATFORM=ios` or
+`PHONE_HARNESS_PLATFORM=android` for the process. This keeps the check
+on the chosen device even when a cloud session is attached.
 
 ```bash
 phone-harness <<'PY'
@@ -55,7 +62,7 @@ ensure_device()
 PY
 ```
 
-That reaches the default phone. If it fails, use the sections below.
+If the check fails, use the sections below.
 
 - Helpers you add live in `~/.phone-harness/agent-workspace`, outside the
   install, so an upgrade does not wipe them. When `~/.phone-harness` is a
@@ -131,14 +138,43 @@ writing into the checkout.
 
 ## iPhone
 
-Choose `ios` on either OS. Use `phone-harness config set platform ios` to make it the default.
+Use `ios` on all three systems. Use `phone-harness config set platform ios`
+only if the user wants their personal iPhone as the default.
 
-**Mac** — See [setup/ios.md](https://github.com/phone-harness/phone-harness/blob/main/setup/ios.md), then `phone-harness doctor ios`.
+**Windows and Linux** — BetterMirroring receives AirPlay video and sends
+Bluetooth input. Ask before downloading dependencies or starting a session.
+Run `phone-harness iphone --help` to check for the receiver, then
+`phone-harness doctor ios`. If disconnected, follow the
+[Windows](integrations/BetterMirroring/windows/README.md#connect-for-cli-use)
+or [Linux](integrations/BetterMirroring/linux/README.md#cli-access) guide.
+Start a ten-minute agent session with `phone-harness iphone start`.
+Other programs running as the same computer user can also read and
+control the iPhone while it’s connected. Use `iphone preview` separately
+for manual control.
 
-**Windows** — Run `phone-harness doctor ios` from Windows. If the hardware checks pass
-and the phone is disconnected, follow the [Windows setup](integrations/BetterMirroring/windows/README.md#connect-for-cli-use).
-Use `phone-harness iphone start` once per session. The first run uses uv to
-install the receiver dependencies in a separate environment.
+**Mac** — For agent control, follow [Apple’s iPhone Mirroring setup](setup/ios.md#mac)
+and check `phone-harness doctor ios`. Offer the [BetterMirroring installer](integrations/BetterMirroring/README.md#downloads)
+only as an optional app for manual control. Ask before downloading it.
+
+### Older CLI
+
+If `phone-harness iphone --help` is unavailable on Windows or Linux, the
+installed version and its skill may predate BetterMirroring. Use this
+guide for the personal iPhone setup. With the user’s permission,
+download and unzip the matching [launcher](integrations/BetterMirroring/README.md#downloads).
+In the extracted folder, run the command for that OS.
+
+- Windows PowerShell — `.\BetterMirroring-Windows.cmd --prepare`
+- Linux — `sh BetterMirroring-Linux.sh --prepare`
+
+This prints the path to a verified CLI archive without starting a preview.
+For this personal iPhone session, use the following command with that path
+in place of `phone-harness`, including for diagnostics, starting the receiver
+and running helpers. Leave the installed CLI in place.
+
+```sh
+uv tool run --python 3.12 --from "PATH_TO_ARCHIVE.zip" phone-harness
+```
 
 ## Android
 
@@ -150,7 +186,7 @@ keeps one unlocked for a long task and `phone-harness android rest` ends it.
 
 Set up each as above; `phone-harness config set platform …` picks the default,
 `PHONE_HARNESS_PLATFORM=…` picks per call. The desk phones never interfere —
-the iPhone uses the local Mac or Windows connection, the Android uses adb. A
+the iPhone uses the local Mac, Windows or Linux connection, the Android uses adb. A
 cloud iPhone is a third path: HTTPS ops, covered in the skill.
 
 `phone-harness config set telemetry false` turns off usage telemetry, and so does
@@ -160,10 +196,10 @@ sign in to Phone Harness Cloud, it is linked to your account.
 
 ## If It Fails
 
-`phone-harness doctor` walks the ladder in order and names the missing step. When a
-local check fails it also points at the cloud. Common ones:
+Check the selected phone with `phone-harness doctor ios` or
+`phone-harness doctor android`. Fix the reported requirement before retrying.
 
-- **Windows iPhone** — If the receiver is missing, check that both devices
+- **Windows or Linux iPhone** — If the receiver is missing, check that both devices
   are on the same trusted Wi-Fi. Keep the receiver running. If taps fail,
   check Bluetooth and leave the unlocked phone upright with Zoom on at 1×.
 - **Mac iPhone — capture is blank/black**: Screen Recording granted but the

@@ -13,7 +13,8 @@ from .remote import Remote
 from .transport import Unsupported
 
 
-START = "Run 'phone-harness iphone start' and connect Bluetooth and Screen Mirroring."
+START = ("Run 'phone-harness iphone start' for BetterMirroring. Pair via Bluetooth and "
+         "choose the receiver in Control Center > Screen Mirroring (AirPlay).")
 
 
 def _record_preview_exit(code):
@@ -106,12 +107,6 @@ class Wireless(Remote):
                 raise ValueError()
             super().__init__(f"http://127.0.0.1:{self.port}/sessions/{self.session_id}", token)
         except (OSError, KeyError, ValueError, TypeError):
-            if sys.platform == "linux":
-                raise RuntimeError(
-                    "On Linux, run 'phone-harness iphone start', connect Bluetooth and choose "
-                    "Screen Mirroring in the iPhone's Control Center for AirPlay. "
-                    "Apple's separate iPhone Mirroring app needs macOS."
-                ) from None
             raise RuntimeError(START) from None
 
     def _call(self, method, path, body=None, timeout=60):
@@ -140,4 +135,5 @@ class Wireless(Remote):
         return super().send(op, **kw)
 
     def _session_detail(self):
-        return "Personal iPhone via the Windows receiver"
+        host = "Linux" if sys.platform == "linux" else "Windows"
+        return f"Personal iPhone via BetterMirroring on {host}"

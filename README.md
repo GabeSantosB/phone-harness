@@ -27,7 +27,7 @@ Enable Claude Code, Codex, or any agent to use your real phone. The agent can
 scroll, tap, type, and read your phone with no jailbreak, no Xcode, and nothing
 installed on the phone.
 
-> **iPhone** through the Mac's iPhone Mirroring window or an experimental Windows or Linux receiver <br/>
+> **Your iPhone** on Mac, Windows or Linux. Windows and Linux use BetterMirroring (experimental). <br/>
 > **Android** over adb from macOS, Linux or Windows <br/>
 > **Phone Harness Cloud** phone: an Android over adb, or an iPhone over HTTPS
 
@@ -59,20 +59,26 @@ For the CLI, send this setup prompt to your agent (Claude Code, Codex, Grok Bot,
 Install or upgrade phone-harness to the latest stable version with uv using Python 3.12, register the skill from `phone-harness skill`, then read https://github.com/phone-harness/phone-harness/blob/main/onboarding.md and walk me through it. Follow https://github.com/phone-harness/phone-harness/blob/main/install.md if setup or connection fails.
 ```
 
-The agent installs the CLI, asks which phone to use, and walks you through the steps that need your hands. What each phone needs:
+Choose **your own iPhone** on Mac, Windows or Linux. On Windows and Linux,
+the agent asks before downloading and starting BetterMirroring. On Mac,
+the agent uses Apple’s iPhone Mirroring and offers BetterMirroring for
+manual control. You can skip that download.
 
 | Phone | Needs |
 | --- | --- |
 | **iPhone on Mac** | macOS 15+, iPhone Mirroring paired to an iOS 18+ iPhone, Accessibility and Screen Recording permission |
-| **iPhone on Windows** (experimental) | Bluetooth LE peripheral support, Screen Mirroring on the same trusted Wi-Fi, Windows OCR and Accessibility Zoom on at 1× |
-| **iPhone on Linux** (experimental) | [BetterMirroring for Linux](integrations/BetterMirroring/linux/README.md), AirPlay on a trusted LAN and optional BlueZ LE peripheral support |
+| **iPhone on Windows** (experimental) | [BetterMirroring for Windows](integrations/BetterMirroring/windows/README.md), Bluetooth LE peripheral support, Windows OCR and Zoom at 1× |
+| **iPhone on Linux** (experimental) | [BetterMirroring for Linux](integrations/BetterMirroring/linux/README.md), AirPlay on a trusted LAN, BlueZ LE peripheral support and Zoom at 1× |
 | **Android** | adb and USB debugging, on macOS, Linux or Windows |
 | **Cloud Android / iPhone** | [Phone Harness Cloud](https://phone-harness.com/dashboard?utm_source=github&utm_medium=readme&utm_campaign=setup-table) account; cloud Android also needs adb |
 
-`phone-harness doctor` checks the setup. Full details: [install.md](install.md) and [setup/](setup/).
+For a personal iPhone, run `phone-harness doctor ios` after choosing the
+phone. On Windows and Linux the first check may download dependencies.
+See [install.md](install.md) and [setup/](setup/) for details.
 
-**[BetterMirroring](integrations/BetterMirroring/README.md)** lets you view a local
-iPhone over AirPlay and control it over Bluetooth without Developer Mode.
+**[Download BetterMirroring for Mac, Windows or Linux](integrations/BetterMirroring/README.md#downloads)**
+
+BetterMirroring lets you view a local iPhone over AirPlay and control it over Bluetooth without Developer Mode.
 Follow the [illustrated Mac setup](integrations/BetterMirroring/mac/README.md#set-up-your-iphone),
 [Windows guide](integrations/BetterMirroring/windows/README.md) or
 [Linux guide](integrations/BetterMirroring/linux/README.md). The Mac app

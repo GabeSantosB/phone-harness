@@ -1,5 +1,7 @@
 # BetterMirroring on Linux
 
+[Downloads](../README.md#downloads)
+
 Mirror one unlocked iPhone in Chromium or Chrome. Video is muted. Optional
 Bluetooth input supports taps, continuous swipes, dragging, typing and Home.
 The preview runs independently of a Phone Harness CLI session.
@@ -9,7 +11,8 @@ The preview runs independently of a Phone Harness CLI session.
 - A Linux computer and an iPhone on the same trusted network. AirPlay needs
   local discovery (mDNS) and a route back to the receiver. Client isolation,
   a VPN or the wrong default network interface can prevent discovery.
-- This build of Phone Harness and `uv`. The launcher runs Python 3.12 with
+- [uv](https://docs.astral.sh/uv/) and the [Linux launcher](../downloads/BetterMirroring-Linux.zip?raw=1)
+  or the CLI with BetterMirroring. The launcher runs Python 3.12 with
   the dependencies pinned in [linux_receiver.py](linux_receiver.py).
   A first run can download packages. For offline use, pre-provision those
   dependencies and run the script directly with that Python interpreter.
@@ -22,7 +25,8 @@ The preview runs independently of a Phone Harness CLI session.
 
 ## Preview
 
-1. Run `phone-harness iphone preview`. Click **Connect iPhone**. An idle
+1. Unzip and run `sh BetterMirroring-Linux.sh`, or use the installed CLI
+   with `phone-harness iphone preview`. Click **Connect iPhone**. An idle
    window has no AirPlay listener or Bluetooth advertisement.
 2. On the unlocked iPhone, open **Control Center → Screen Mirroring**.
    Select the exact numbered receiver shown. Use **Show AirPlay code** if prompted.
@@ -45,7 +49,8 @@ Control should stop and require a fresh confirmation after reconnecting.
 
 The host must already be booted, reachable and running an authorized SSH
 service. It must share a LAN with the iPhone even if the laptop uses a USB
-network link. On the Linux host, run `phone-harness iphone preview --no-browser`.
+network link. On the host, run `sh BetterMirroring-Linux.sh --no-browser`
+or `phone-harness iphone preview --no-browser`.
 Use the printed port in **both** positions below. In another terminal on
 the viewing computer, run
 
@@ -61,8 +66,7 @@ Linux desktop requires a separate desktop-sharing service.
 
 On Raspberry Pi, test video and control separately. A paired device can
 appear connected without subscribing to encrypted keyboard and touch
-reports. In that case the preview stays view-only. Pi control and the full
-Arm64 CLI dependency set still need hardware verification.
+reports. In that case the preview stays view-only. Pi control still needs hardware verification.
 
 ## CLI access
 

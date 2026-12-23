@@ -1,6 +1,6 @@
 # BetterMirroring for macOS
 
-[All builds](../README.md) · [Local iPhone](#set-up-your-iphone) · [Cloud phones](#cloud-phones) · [Tab shortcuts](#tab-shortcuts)
+[Downloads](../README.md#downloads) · [Local iPhone](#set-up-your-iphone) · [Cloud phones](#cloud-phones) · [Tab shortcuts](#tab-shortcuts)
 
 Mirror an iPhone over AirPlay and add Bluetooth control for clicks, swipes
 and typing. Local mirroring is muted. You don’t need Developer Mode or an
@@ -8,7 +8,11 @@ app on the iPhone. You can also open cloud phones without pairing a device.
 
 ## Open BetterMirroring
 
-Open **BetterMirroring** in Applications. To build it from source, install
+For manual control, use the [Mac installer](../README.md#downloads) and open
+**BetterMirroring** in Applications. Agent control on Mac still uses Apple’s
+iPhone Mirroring.
+
+To build the app from a checkout, install
 [uv](https://docs.astral.sh/uv/) and run these commands from the repository root.
 
 ```sh

@@ -7,48 +7,73 @@ Settings, then wait.
 
 ## 0. Look before you ask
 
-Check what this machine has: the OS, whether you can run and install
-commands, network access, and any phone (`phone-harness doctor`). Then tell
-the user in a sentence or two what you can drive from here, for example "This
-is a Linux box with no phone attached, so I can use a cloud iPhone or Android."
-For a personal iPhone, use step 2 on macOS or Windows. On a Windows PC,
-run the CLI in Windows, outside WSL. Without a compatible local
-phone, offer the cloud (step 6). If you cannot install anything, use the API:
-https://github.com/phone-harness/phone-harness/blob/main/setup/api.md
+Check the OS, shell, network and installed CLI version. Wait to run
+`phone-harness doctor` until the user chooses a phone. On Windows and
+Linux an iPhone diagnostic can download receiver dependencies.
 
-## 1. One question
+## 1. Choose a phone
 
-"Which phone should be your default — your iPhone, an Android on your desk,
-or a phone in the cloud (Android or iPhone)?" (Both an iPhone and an Android is fine: set up
-each, then ask which is the default.) Someone with no phone at all picks the
-cloud: for them, step 6 is the setup and the demo runs there.
+If the user hasn’t already chosen, ask which phone to set up first. Offer
+**their own iPhone on macOS, Windows or Linux**, a local Android, or a
+Phone Harness Cloud phone. Having no Mac or no phone attached yet does
+not rule out a personal iPhone. Ask which should be the default if needed.
 
-## 2. iPhone
+For a personal iPhone, follow step 2. For Android, go to step 3. For a
+cloud phone, go to step 6. If installs are unavailable, explain that
+constraint and offer the [API](setup/api.md) for cloud phones.
 
-Use `ios` for a personal iPhone on either OS. The CLI selects the connection.
+## 2. Personal iPhone
 
-**Windows (experimental):** Run `phone-harness doctor ios`. If it reports a
-connected phone, skip to item 4 below. Otherwise check the Bluetooth and OCR
-results. If either check fails, follow the Windows steps in install.md.
+Use the section for the computer running the agent. Keep any attached cloud
+session separate. Set `PHONE_HARNESS_PLATFORM=ios` for personal phone commands
+during verification and the demo. Only change the default with
+`phone-harness config set platform ios` if the user chose it.
 
-1. Before starting, tell the user that programs running as their Windows
-   user can see and control their iPhone during the ten-minute session.
-   Use the same trusted Wi-Fi network for both devices.
-2. Run `phone-harness iphone start` in a separate process and keep it running.
-   Give the user the PC and receiver names it prints.
-3. Ask the user to connect to the PC in Settings > Bluetooth, then select
-   **Phone Harness** with the PC name in Control Center > Screen Mirroring.
-   Ask them to confirm matching codes or enter the displayed code only if prompted.
-   Keep the iPhone unlocked and upright. For taps and drags, Accessibility >
-   Zoom must be on at 1×. If the view enlarges, double-tap with three fingers.
-4. Once connected, if the user chose this as the default, run
-   `phone-harness config set platform ios`.
-   Set `PHONE_HARNESS_PLATFORM=ios` for the personal iPhone commands in steps
-   4 and 5 only, so an attached cloud session cannot divert them. If you
-   started the receiver, stop it after the demo with Ctrl+C or have the
-   user stop Screen Mirroring.
+### Windows and Linux
 
-**Mac:** Works through the macOS iPhone Mirroring app. Two things only the user can do:
+Offer BetterMirroring before running iPhone diagnostics or starting the
+receiver. If the user already approved this session, reuse that approval.
+
+> May I download and start BetterMirroring so I can control your iPhone
+> over AirPlay and Bluetooth? During the ten-minute session, other programs
+> running as your computer user can also see and control the phone.
+
+**Wait for a yes.** If they decline, skip the download and stop this setup.
+Do not switch devices or rent a phone. On Windows, use a Windows terminal
+outside WSL. On Linux, use the Linux receiver directly.
+
+1. Run `phone-harness iphone --help`. If the command is missing, use the
+   [older CLI instructions](install.md#older-cli) for this session. The CLI
+   includes the receiver and uv fetches its dependencies when needed.
+2. Run `phone-harness doctor ios`. If the phone is ready, verify it’s the
+   intended phone and skip to **Verify**. Otherwise check Bluetooth and OCR,
+   then run `phone-harness iphone start` in another terminal. Keep it
+   running. `iphone preview` is for manual use.
+3. Give the user the receiver name. On the same trusted Wi-Fi, have them
+   unlock the iPhone, pair with that computer in **Settings → Bluetooth**
+   and choose the matching receiver in **Control Center → Screen Mirroring**.
+   Have them accept only matching codes. For touch, keep the phone upright
+   and turn on **Settings → Accessibility → Zoom** at **1×**.
+4. Go to **Verify** below. Stop the receiver you started after the demo,
+   if the user skips it or if they cancel. Leave pre-existing sessions alone.
+
+If a check fails, help with the specific requirement in the
+[Windows guide](integrations/BetterMirroring/windows/README.md#connect-for-cli-use)
+or [Linux guide](integrations/BetterMirroring/linux/README.md#cli-access).
+
+### Mac
+
+Agent control uses Apple’s iPhone Mirroring. If BetterMirroring is already
+in Applications, leave it alone. Otherwise offer it once as an optional extra.
+
+> Would you also like me to download and install BetterMirroring? It lets
+> you mirror and control an unlocked iPhone yourself. I’ll still use
+> Apple’s iPhone Mirroring for agent tasks.
+
+Only after they agree, download the [Mac installer](integrations/BetterMirroring/README.md#downloads),
+unzip it and run `sh BetterMirroring-macOS.command` in the extracted folder.
+It builds locally with uv. Don’t open a second mirroring session. If they
+decline or the install fails, continue with Apple’s setup.
 
 - Pair iPhone Mirroring with the phone once (open the app; the pairing prompts
   need the physical phone).
@@ -63,13 +88,13 @@ so the user can see what you're doing.
 
 ## 3. Android
 
-- Install adb (`brew install android-platform-tools`) and, optionally, scrcpy
-  (`brew install scrcpy`) for a live mirror during long tasks.
+- Use `phone-harness doctor android` to check for adb. Follow the
+  [Android guide](setup/android.md) or the install hint for this OS.
 - Ask whether they have a USB cable handy.
   - **USB:** Developer options (Settings → About phone → tap Build number 7×)
     → USB debugging → plug in → tap Allow ("Always allow from this computer").
   - **Wi‑Fi:** Developer options → Wireless debugging (on; same Wi‑Fi as the
-    Mac) → tap the row → "Pair device with pairing code" → they read you the
+    computer) → tap the row → "Pair device with pairing code" → they read you the
     6 digits → `phone-harness android pair CODE`.
 - `phone-harness config set platform android` if it is the default.
 
@@ -77,9 +102,10 @@ Check with `phone-harness android` and `phone-harness --doctor android`.
 
 ## 4. Verify
 
-`phone-harness --doctor` for the default phone (add `ios` or `android` to
-check the other), then a read-only proof: `screenshot()` and `screen()`,
-and read what came back to the user.
+Run `phone-harness doctor ios` or `phone-harness doctor android` for the
+chosen phone. With `PHONE_HARNESS_PLATFORM` set to that platform for this
+process, run `ensure_device()`, `screenshot()` and `screen()`. Describe
+what came back to the user.
 
 ## 5. Demo (opt-in)
 
@@ -93,9 +119,9 @@ instead.
 Phone Harness Cloud rents the user their own Android in the cloud: the same
 helpers, nothing to pair, and the phone keeps its apps and logins between
 sessions. **New accounts start with $5 of credit — the first 100 minutes are
-free.** Only now — after the user's own phone is set up, verified and has
-done the demo — offer it once. The order matters: the demo on their own
-phone is the point of onboarding; the cloud is the encore.
+free.** If the user chose a cloud phone at the start, follow the
+[cloud setup guide](setup/cloud.md) for that phone. Otherwise offer a cloud
+Android only once, after the demo on their own phone.
 
 "Want a cloud Android as well? Same tools, nothing to plug in, and your first
 100 minutes are free. It is a one-time sign-in in your browser."

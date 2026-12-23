@@ -1,13 +1,30 @@
 # BetterMirroring by Phone Harness
 
-See your iPhone screen on macOS, Windows or Linux. Use Bluetooth to click, swipe
-and type. You don’t need Developer Mode or an app on the iPhone.
+Mirror your iPhone over AirPlay. Add Bluetooth to click, swipe and type.
+You don’t need Developer Mode or an app on the iPhone.
 
-| Build | Get started | What you can do |
+## Downloads
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first.
+Download and unzip the file for your computer. Each ZIP contains a small
+installer or launcher. On first use it downloads a pinned version of the
+source and checks its SHA-256 before running it. Internet access is required.
+
+| Download | After unzipping | Setup |
 | --- | --- | --- |
-| [macOS](mac/README.md) | [Build and open the app](mac/README.md#open-bettermirroring) | Mirror local iPhones, open cloud phones and switch between tabs or a grid. |
-| [Windows](windows/README.md) (experimental) | Run `phone-harness iphone preview` with Chrome and [uv](https://docs.astral.sh/uv/) installed. | Mirror local iPhones in [tabs or a grid](windows/README.md#local-iphone-tabs-experimental). [CLI control](windows/README.md#connect-for-cli-use) runs separately. |
-| [Linux](linux/README.md) (experimental) | Run `phone-harness iphone preview` with Chromium or Chrome and uv. | Mirror one iPhone locally or view it through an SSH tunnel. Bluetooth control is optional. |
+| [**Download for macOS**](downloads/BetterMirroring-macOS.zip?raw=1) | Run `sh BetterMirroring-macOS.command` in Terminal to build and install the app in your Applications folder. | [Mac guide](mac/README.md) |
+| [**Download for Windows**](downloads/BetterMirroring-Windows.zip?raw=1) | Install Chrome and double-click `BetterMirroring-Windows.cmd`. | [Windows guide](windows/README.md) |
+| [**Download for Linux**](downloads/BetterMirroring-Linux.zip?raw=1) | Install Chromium or Chrome and run `sh BetterMirroring-Linux.sh` in the extracted folder. | [Linux guide](linux/README.md) |
+
+Mac and Windows support multiple local iPhones in tabs or a grid. Linux
+supports one iPhone. The Windows and Linux receivers are experimental.
+
+**Using an agent?** On [Windows](windows/README.md#connect-for-cli-use) and
+[Linux](linux/README.md#cli-access), use `phone-harness iphone start` for
+a ten-minute agent session. The preview is for manual control. On Mac,
+the CLI uses Apple’s iPhone Mirroring. BetterMirroring is optional.
+If your CLI has no `iphone` command on Windows or Linux, follow the
+[older CLI instructions](../../install.md#older-cli).
 
 ## Mirror an iPhone
 
@@ -54,5 +71,5 @@ Use the power button to end it. [Cloud setup and session controls](mac/README.md
 - **Windows** — [Physical iPhone tests](https://github.com/phone-harness/phone-harness/pull/260)
   confirmed taps, dragging and typing. The first frame can take time to appear
   and video may be choppy.
-- **Linux** — The experimental receiver supports one local iPhone. Raspberry Pi
-  control still needs verification.
+- **Linux** — The experimental receiver supports one local iPhone. Automated
+  tests cover the receiver. Control with a physical iPhone still needs verification.

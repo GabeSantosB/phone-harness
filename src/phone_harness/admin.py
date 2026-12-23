@@ -40,6 +40,8 @@ def run_doctor(platform=None):
     ok = not _failures
     print("\nall clear" if ok else "\nfix the FAILs above, then re-run")
     if not ok:
+        if sys.platform in ("win32", "linux"):
+            print("\nHave an iPhone? Run `phone-harness iphone --help` for BetterMirroring setup.")
         print(CLOUD_HINT)
     return 0 if ok else 1
 

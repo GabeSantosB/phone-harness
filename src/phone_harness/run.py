@@ -11,13 +11,19 @@ from pathlib import Path
 from . import telemetry
 from .term import Parser
 
-USAGE = """Usage:
+
+def _usage():
+    iphone = ""
+    if sys.platform in ("win32", "linux"):
+        iphone = ("  phone-harness iphone start    control a personal iPhone with BetterMirroring\n"
+                  "  phone-harness iphone preview  open the manual viewer\n")
+    return f"""Usage:
   phone-harness <<'PY'
   print(screen_info())
   PY
 
 Commands:
-  phone-harness --session SID <<'PY'   pin one cloud phone for this process
+{iphone}  phone-harness --session SID <<'PY'   pin one cloud phone for this process
   phone-harness --version, -V           print phone-harness <version>
   phone-harness --doctor [ios|android]   diagnose the phone the helpers would drive
   phone-harness doctor [ios|android]     same diagnosis as --doctor
@@ -32,6 +38,9 @@ Commands:
 --session SID (or PHONE_HARNESS_SESSION) selects one cloud phone. With neither,
 a script follows the attached session.
 """
+
+
+USAGE = _usage()
 
 
 def _write_utf8(text):
@@ -350,7 +359,7 @@ def _version_text():
 def _build_parser():
     parser = Parser(
         prog="phone-harness",
-        description=USAGE.strip("\n"),
+        description=_usage().strip("\n"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("-V", "--version", action="version", version=_version_text())
@@ -371,10 +380,16 @@ def _build_parser():
 
     if sys.platform in ("win32", "linux"):
         host = "Linux" if sys.platform == "linux" else "Windows"
-        iphone = sub.add_parser("iphone", help=f"connect or preview a personal iPhone on {host}")
+        iphone = sub.add_parser(
+            "iphone", help=f"connect or preview a personal iPhone on {host}",
+            description=f"BetterMirroring on {host} (experimental). Use Bluetooth and Screen Mirroring "
+                        "on the same iPhone. Run 'phone-harness doctor ios' to check support. "
+                        "First use may download dependencies via uv. During a CLI session, "
+                        "other programs running as your user can also see and control the phone.",
+        )
         viewer = "Chromium or Chrome" if sys.platform == "linux" else "Chrome"
         iphone.add_argument("action", choices=["start", "preview"],
-                            help=f"start a ten-minute CLI session or open a live preview in {viewer}")
+                            help=f"start: ten-minute agent session. preview: manual control in {viewer}")
         if sys.platform == "linux":
             iphone.add_argument("--no-browser", action="store_true",
                                 help="print the private preview URL for an SSH tunnel")

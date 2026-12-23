@@ -1,6 +1,6 @@
 # BetterMirroring for Windows
 
-[All builds and availability](../README.md) · [macOS setup](../mac/README.md)
+[Downloads](../README.md#downloads) · [macOS setup](../mac/README.md)
 
 The experimental Windows build uses the receiver included with Phone Harness.
 It reads the screen over AirPlay and sends touch and keyboard input over
@@ -8,8 +8,10 @@ Bluetooth. Use a trusted Wi-Fi network and the same iPhone for both connections.
 
 ## Phone Harness for Windows
 
-Install Google Chrome, [uv](https://docs.astral.sh/uv/) and a version of Phone
-Harness that includes the Windows preview. Run this command in PowerShell
+Install Google Chrome and [uv](https://docs.astral.sh/uv/). Unzip the
+[Windows download](../downloads/BetterMirroring-Windows.zip?raw=1) and
+double-click `BetterMirroring-Windows.cmd`. If your Phone Harness CLI already
+includes the preview, you can run it directly in PowerShell
 
     phone-harness iphone preview
 

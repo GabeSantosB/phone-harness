@@ -204,9 +204,7 @@ def connect(platform=None, **kw):
                 raise RuntimeError("The Windows receiver supports iPhone, not iPad.")
             if sys.platform == "linux":
                 raise RuntimeError("The local receiver only supports iPhone.")
-            raise RuntimeError("iPhone control needs macOS (it drives the iPhone Mirroring app); "
-                               "on this machine use Android: PHONE_HARNESS_PLATFORM=android "
-                               "or `phone-harness config set platform android`")
+            raise RuntimeError("Local iPhone control supports macOS, Windows and Linux.")
         return importlib.import_module(".ios", __package__).IPhone(**kw)
     if platform == "android":
         return importlib.import_module(".android", __package__).Android(**kw)

@@ -141,10 +141,39 @@ class PersonalPhone(unittest.TestCase):
                 self.assertEqual(wireless.run_receiver("preview"), code)
             self.assertRegex(log.read_text(), r"^\S+Z exit=17\n$")
 
+    def test_receiver_help_is_available_before_download_or_diagnostics(self):
+        for host, label in (("win32", "Windows"), ("linux", "Linux")):
+            with self.subTest(host=host), patch.object(sys, "platform", host), \
+                    patch.object(wireless, "run_receiver") as launch:
+                parser, _ = run._build_parser()
+                for action in ("start", "preview"):
+                    self.assertIn("phone-harness iphone " + action, parser.format_help())
+                with contextlib.redirect_stdout(io.StringIO()) as text, self.assertRaises(SystemExit) as status:
+                    run._run(["iphone", "--help"])
+                self.assertEqual(status.exception.code, 0)
+                help_text = " ".join(text.getvalue().split())
+                self.assertIn("BetterMirroring on " + label, help_text)
+                self.assertIn("doctor ios", help_text)
+                self.assertIn("ten-minute agent session", help_text)
+                self.assertIn("manual control", help_text)
+                self.assertIn(label, wireless.Wireless._session_detail(None))
+                launch.assert_not_called()
+
+    def test_missing_adb_also_points_to_personal_iphone_without_starting_it(self):
+        for host in ("win32", "linux"):
+            with self.subTest(host=host), patch.object(sys, "platform", host), \
+                    patch.object(admin, "_doctor_android", side_effect=lambda: admin._check("adb found", False)), \
+                    patch.object(wireless, "run_receiver") as launch, contextlib.redirect_stdout(io.StringIO()) as text:
+                self.assertEqual(admin.run_doctor("android"), 1)
+                self.assertIn("phone-harness iphone --help", text.getvalue())
+                self.assertNotIn("needs macOS", text.getvalue())
+                launch.assert_not_called()
+
     def test_receiver_command_is_hidden_on_unsupported_hosts(self):
         for host in ("darwin", "freebsd"):
             with self.subTest(host=host), patch.object(sys, "platform", host):
                 parser, _ = run._build_parser()
+                self.assertNotIn("phone-harness iphone start", parser.format_help())
                 self.assertNotIn("iphone", parser._subparsers._group_actions[0].choices)
         with patch.object(sys, "platform", "freebsd"), self.assertRaises(RuntimeError):
             transport.connect("ios")

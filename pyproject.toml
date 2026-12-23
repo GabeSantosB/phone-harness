@@ -78,6 +78,7 @@ only-include = [
     "integrations/hermes/README.md",
     "integrations/openclaw/README.md",
     "integrations/BetterMirroring/README.md",
+    "integrations/BetterMirroring/downloads",
     "integrations/BetterMirroring/mac/README.md",
     "integrations/BetterMirroring/mac/artwork/mirror.svg",
     "integrations/BetterMirroring/mac/artwork/bluetooth.svg",

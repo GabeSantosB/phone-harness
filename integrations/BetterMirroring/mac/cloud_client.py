@@ -2,6 +2,7 @@
 import base64
 from dataclasses import dataclass, field, replace
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -16,7 +17,9 @@ if not getattr(sys, "frozen", False):
 from phone_harness import cloud
 
 AUTH_LOCK = threading.Lock()
-VIEWERS = {"ios": "https://api.phone-harness.com", "android": "https://live.phone-harness.com"}
+# Trust only the hosted viewer origins. Cloud supplies each signed URL at runtime.
+VIEWERS = {"ios": cloud.API, "android": "https://live.phone-harness.com"}
+ENDED_STATES = ("ended", "closing", "closed")
 
 
 class Problem(Exception):
@@ -36,8 +39,8 @@ class Ended(Problem):
 class Phone:
     uid: str = field(repr=False)
     platform: str
-    id: str
-    label: str
+    id: str = field(repr=False)
+    label: str = field(repr=False)
     state: str
     sid: str | None = field(repr=False)
     temporary: bool = False
@@ -64,6 +67,15 @@ class Phone:
             return self.system
         return "Temporary" if self.temporary else "Saved"
 
+    def display_code(self, sid=None):
+        # A temporary emulator has no device/profile ID. Its session may
+        # have been created after the catalog entry was read.
+        identifier = (sid or self.sid or "") if self.temporary else self.id
+        return identifier[-6:] or self.detail
+
+    def display_name(self, sid=None):
+        return f"{self.label} · {self.display_code(sid)}"
+
     def matches(self, session):
         if session.get("platform") != self.platform:
             return False
@@ -73,6 +85,10 @@ class Phone:
                     and session["profile"] is None and cloud._session_on_entry({"temporary": True}, session))
         key = "device_id" if self.platform == "ios" else "profile"
         return session.get(key) == self.id
+
+
+def session_ended(info):
+    return info.get("state") in ENDED_STATES or info.get("close_requested") is not None
 
 
 def phones(me, sessions=()):
@@ -89,8 +105,7 @@ def phones(me, sessions=()):
                 rows.append(replace(fresh, state="refresh to check"))
                 continue
             running = [replace(fresh, sid=s["id"], state=s.get("state") or "running") for s in sessions
-                       if s.get("id") and fresh.matches(s) and s.get("close_requested") is None
-                       and s.get("state") not in ("ended", "closing", "closed")]
+                       if s.get("id") and fresh.matches(s) and not session_ended(s)]
             rows.extend(running or [fresh])
         elif item.get("id"):
             label = (item.get("label") or "iPhone") if platform == "ios" else "Android"
@@ -173,11 +188,42 @@ def catalog():
             sessions = live_sessions(token)
         except (Problem, cloud.CloudError, OSError, ValueError):
             pass  # Leave temporary starts disabled. Saved phones remain usable.
-    return me.get("email") or "Signed in", phones(me, sessions), duration()
+    return phones(me, sessions), duration()
+
+
+def uses_api_key():
+    return bool(os.environ.get("PHONE_HARNESS_API_KEY"))
+
+
+def login_stamp():
+    """Detect a CLI login change without copying credentials into the UI."""
+    try:
+        saved = cloud._auth_path().stat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise Problem("Couldn’t read the CLI login on this Mac.") from None
+    return saved.st_ino, saved.st_mtime_ns
+
+
+def sign_out(expected):
+    with AUTH_LOCK:
+        if uses_api_key():
+            raise Problem("Access comes from PHONE_HARNESS_API_KEY. Remove it from the app environment to sign out.")
+        if expected != login_stamp():
+            raise Problem("The CLI login changed. Refresh before signing out.")
+        # Same token revocation, credential removal and telemetry unlink as
+        # phone-harness cloud logout. Leave the CLI session selection intact.
+        cloud._logout(None)
+        if login_stamp() is not None:
+            raise Problem("Couldn’t confirm sign-out. Refresh to check the CLI login.")
 
 
 def sign_in(cancel, present):
     """The CLI's Clerk device flow. Approval stays in the user's default browser."""
+    if uses_api_key():
+        raise Problem("Remove PHONE_HARNESS_API_KEY from the app environment to use browser sign-in.")
+    before = login_stamp()
     issuer, client = cloud._oauth()
     status, grant = cloud._form_post(issuer + "/oauth/device_authorization", {
         "client_id": client, "scope": "openid profile email offline_access"})
@@ -197,6 +243,8 @@ def sign_in(cancel, present):
             me = cloud._api("GET", "/me", token=result["access_token"], timeout=12)
             with AUTH_LOCK:
                 if not cancel.is_set() and me.get("uid"):
+                    if login_stamp() != before:
+                        raise Problem("The CLI login changed. Refresh to use the current account.")
                     cloud._store_tokens(result, email=me.get("email"))
             return
         if result.get("error") == "slow_down":
@@ -378,7 +426,7 @@ class Connection:
             raise
         if info.get("id") != self.sid or not self.phone.matches(info):
             raise Problem("Couldn’t verify this phone. Open + and refresh.")
-        if info.get("state") in ("ended", "closed", "closing") or info.get("close_requested") is not None:
+        if session_ended(info):
             raise Ended("Cloud session ended.")
         return info
 

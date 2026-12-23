@@ -80,7 +80,7 @@ class PreviewReceiver(Receiver):
 
         def remember_source(info):
             if self._video_owner is not None and not self.end_reason:
-                # The shared receiver closes a tab on a second session.
+                # The shared receiver ends this stream on a second session.
                 self.end_reason = "AirPlay session changed"
                 self.ended_at = datetime.now(timezone.utc)
             name = getattr(info, "device_name", None)
@@ -92,8 +92,8 @@ class PreviewReceiver(Receiver):
             task = asyncio.current_task()
             phase = self._control_tasks.get(task)
             # The library calls on_end for every closing control socket. A
-            # separate discovery probe did not own the live video session.
-            if self._video_owner is not None and task is not self._video_owner and phase == "probe":
+            # discovery probe owns neither a live stream nor a waiting receiver.
+            if task is not self._video_owner and phase == "probe":
                 return
             if not self._closing and not self.end_reason:
                 self.end_reason = ("AirPlay sent a teardown request" if phase == "teardown" else

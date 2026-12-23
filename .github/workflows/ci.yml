@@ -54,6 +54,10 @@ jobs:
         with: { python-version: "3.12" }
       - run: python -m pip install uv==0.14.0
       - name: Test the native UI, build BetterMirroring and verify the bundle
+        env:
+          UV_CONCURRENT_DOWNLOADS: "4"
+          UV_HTTP_CONNECT_TIMEOUT: "30"
+          UV_HTTP_RETRIES: "5"
         run: ./integrations/BetterMirroring/mac/build.sh --check
 
   install:

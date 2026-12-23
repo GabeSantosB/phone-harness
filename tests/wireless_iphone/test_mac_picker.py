@@ -64,7 +64,7 @@ class PickerTests(unittest.TestCase):
     def test_empty_default_and_disabled_bluetooth(self):
         self.central.alloc.assert_not_called()
         self.assertEqual(self.picker.button.accessibilityLabel(), "Bluetooth control")
-        self.assertEqual(self.picker.button.accessibilityValue(), "Choose later")
+        self.assertEqual(self.picker.button.accessibilityValue(), "Paired Devices…")
         menu = self.open()
         self.assertFalse(menu.itemWithTitle_("No connected devices found").isEnabled())
         self.assertTrue(menu.itemWithTitle_("Find by iPhone name…").isEnabled())
@@ -83,7 +83,7 @@ class PickerTests(unittest.TestCase):
         self.picker.poll_(timer)
         self.assertFalse(timer.isValid())
         self.assertIsNone(self.picker.link)
-        self.assertEqual(self.picker.button.title(), "Choose later")
+        self.assertEqual(self.picker.button.title(), "Paired Devices…")
         self.assertIsNone(self.app.device)
 
     def test_custom_named_live_ble_link_does_not_need_a_saved_phone_class(self):
@@ -149,7 +149,8 @@ class PickerTests(unittest.TestCase):
         self.assertIsNone(self.picker.selection)
         menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_("Work"))
         self.assertEqual(self.picker.selection[1], second)
-        menu.performActionForItemAtIndex_(0)
+        self.assertFalse(menu.itemWithTitle_("Choose a paired iPhone for control only").isEnabled())
+        menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_("Choose later"))
         self.assertIsNone(self.picker.selection)
         self.picker.reset()
         menu = self.open(self.phone, self.peer("studio IPHONE", "C"))
@@ -240,11 +241,8 @@ class PickerTests(unittest.TestCase):
         self.assertIsNone(self.app.controls)
         self.app.canvas.touch(None, "down")
         pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
-        import AppKit
-        with patch("preview.A.NSAlert") as alerts:
-            self.app.existing.performClick_(None)
-            _, accept = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            accept(AppKit.NSAlertFirstButtonReturn)
+        self.assertIn("Studio iPhone", self.app.enable_button.toolTip())
+        self.app.enable_button.performClick_(None)
         self.assertTrue(self.app.controls.valid())
         self.assertIn("Studio iPhone", self.app.status.stringValue())
         self.app.controls.key(0, "a")

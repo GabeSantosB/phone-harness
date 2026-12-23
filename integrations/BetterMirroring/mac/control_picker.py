@@ -10,6 +10,10 @@ import objc
 from existing import ExistingLink, paired_names
 
 
+CONTROL_MENU = "Paired Devices…"
+CONTROL_HINT = "Choose a previously paired iPhone for Bluetooth control. This doesn’t change AirPlay video."
+
+
 class ControlPicker(F.NSObject):
     link = selection = timer = None
     anchor = completion = None
@@ -33,12 +37,13 @@ class ControlPicker(F.NSObject):
 
     @objc.python_method
     def refresh(self):
-        name = self.selection[0] if self.selection else "Choose later"
+        name = self.selection[0] if self.selection else CONTROL_MENU
         self.button.setTitle_(name)
         self.button.setAccessibilityValue_(name)
-        self.button.setToolTip_(f"Bluetooth control only · {name}. AirPlay video is selected separately.")
-        self.hint.setStringValue_("Confirm this target after you start mirroring." if self.selection
-                                  else "Mirror your iPhone, then save it to Devices.")
+        self.button.setToolTip_(f"Bluetooth control only · {name}. AirPlay video is selected separately."
+                                if self.selection else CONTROL_HINT)
+        self.hint.setStringValue_("Verify this phone after you start mirroring." if self.selection
+                                  else "Optional. Pair a new iPhone after connecting.")
 
     @objc.python_method
     def reset(self):
@@ -182,6 +187,7 @@ class ControlPicker(F.NSObject):
             entry.setEnabled_(bool(action))
             return entry
 
+        item("Choose a paired iPhone for control only")
         default = item("Choose later", "selectTarget:")
         default.setState_(A.NSControlStateValueOff if self.selection else A.NSControlStateValueOn)
         menu.addItem_(A.NSMenuItem.separatorItem())
@@ -196,11 +202,11 @@ class ControlPicker(F.NSObject):
             profiles = {self.saved_key: profiles.get(self.saved_key, "")}
         offered = set()
         if profiles and not link.nearby:
-            item("Saved Bluetooth targets · availability unknown")
+            item("Saved for control · availability unknown")
             for key, label in profiles.items():
                 peer = link.saved_peer(key)
                 if not peer:
-                    item(f"{label or 'Saved target'} unavailable. Unlock the iPhone.")
+                    item(f"{label or 'Saved phone'} unavailable. Unlock the iPhone.")
                     continue
                 offered.add(key)
                 name = peer.name().strip()

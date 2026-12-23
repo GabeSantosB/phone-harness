@@ -345,13 +345,12 @@ class ExistingTests(unittest.TestCase):
         self.picture(app, (360, 240))
         self.assertIsNone(app.controls)
         self.assertIn("portrait", app.hint.stringValue())
+        self.assertIsNone(app.enable_button)
+        self.assertFalse(app.canvas.contentFilters())
         self.picture(app)
         self.assertIsNone(app.controls)
-        import AppKit
-        with patch("preview.A.NSAlert") as alerts:
-            app.existing.performClick_(None)
-            _, accept = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            accept(AppKit.NSAlertFirstButtonReturn)
+        self.assertIn("Test Phone", app.status.stringValue())
+        app.enable_button.performClick_(None)
         self.assertTrue(app.controls.valid())
         self.assertEqual(app.status.stringValue(), "Control on")
         self.assertEqual(app.action.title(), "Stop Control")
@@ -363,6 +362,94 @@ class ExistingTests(unittest.TestCase):
         self.assertIsNone(app.device)
         self.assertIn("View only", app.status.stringValue())
 
+    def test_reconnect_keeps_only_verified_subscription_and_requires_one_new_click(self):
+        from airplay import Screen
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.link.choose(self.phone)
+        self.link.centralManager_didConnectPeripheral_(self.cm, self.phone)
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        self.picture(app)
+        old_button = app.enable_button
+        old_button.performClick_(None)
+        original = app.controls
+        self.assertTrue(original.valid())
+        self.assertEqual(app.phone.subscriber, "A")
+        app.session.screen.close()
+        app.tick_(None)
+        self.assertIsNone(app.canvas.image())
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.enable_button)
+        self.assertIs(app.device, self.device)
+        self.assertTrue(self.device.ready())
+        self.assertTrue(app.welcome.fields.isHidden())
+        app.session.previous_end = "AirPlay video connection closed"
+        app.session.screen = Screen()
+        app.session.pin = "1111"
+        app.tick_(None)
+        self.assertIn("Ready to reconnect", app.status.stringValue())
+        self.assertEqual(app.welcome.destination.stringValue(), app.session.name)
+        self.assertEqual(app.welcome.code.stringValue(), "1111")
+        self.picture(app)
+        self.assertIsNone(app.controls)
+        self.assertIsNot(app.enable_button, old_button)
+        app.enableControl_(old_button)
+        original.key(0, "a")
+        app.canvas.touch(None, "down")
+        self.assertIsNone(app.controls)
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        app.enable_button.performClick_(None)
+        self.assertTrue(app.controls.valid())
+        self.assertIs(app.controls.screen, app.session.screen)
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+        app.controls.key(0, "b")
+        self.assertEqual(self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.call_count, 2)
+        self.pm.removeAllServices.assert_not_called()
+
+    def test_stream_end_with_queued_input_discards_the_route_instead_of_replaying(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        self.picture(app)
+        app.enable_button.performClick_(None)
+        send = self.pm.updateValue_forCharacteristic_onSubscribedCentrals_
+        send.return_value = False
+        app.controls.key(0, "a")
+        self.assertTrue(self.device.pending)
+        send.reset_mock()
+        app.session.screen.close()
+        app.tick_(None)
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.device)
+        self.assertFalse(self.device.pending)
+        self.device.peripheralManagerIsReadyToUpdateSubscribers_(self.pm)
+        send.assert_not_called()
+
+    def test_renamed_target_and_late_ambiguity_cannot_bypass_confirmation(self):
+        from digitizer import TOUCH
+        from reports import KEYBOARD
+        app = self.waiting_window()
+        self.subscribe(KEYBOARD)
+        self.subscribe(TOUCH)
+        self.picture(app)
+        first = app.enable_button
+        self.assertIn("Test Phone", first.toolTip())
+        self.phone.name.return_value = "Renamed"
+        first.performClick_(None)
+        self.assertIsNone(app.controls)
+        self.assertIn("Renamed", app.enable_button.toolTip())
+        self.lookup.return_value = [self.phone, self.peer("Another phone", "B")]
+        app.enable_button.performClick_(None)
+        self.assertIsNone(app.controls)
+        self.assertIsNone(app.enable_button)
+        self.assertIsNone(app.device)
+        self.assertFalse(app.canvas.contentFilters())
+        self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
+
     def test_unselected_subscriber_with_other_phones_requires_explicit_target(self):
         from digitizer import TOUCH
         from reports import KEYBOARD
@@ -373,7 +460,7 @@ class ExistingTests(unittest.TestCase):
         self.picture(app)
         self.assertIsNone(app.controls)
         self.assertIsNone(app.device)
-        self.assertEqual(app.existing.title(), "Choose Bluetooth target…")
+        self.assertEqual(app.existing.title(), "Paired Devices…")
         self.assertFalse(app.existing.isHidden())
         self.assertFalse(app.action.isHidden())
         self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
@@ -386,7 +473,7 @@ class ExistingTests(unittest.TestCase):
         with patch.object(preview.A, "NSAlert") as alerts, patch.object(self.cb, "CBCentralManager"):
             app.existing_(None)
             sheet = alerts.new.return_value
-            sheet.addButtonWithTitle_.assert_any_call("Choose Bluetooth target…")
+            sheet.addButtonWithTitle_.assert_any_call("Paired Devices…")
             _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertThirdButtonReturn)
             self.assertIsNotNone(app.welcome.picker.timer)
@@ -413,11 +500,7 @@ class ExistingTests(unittest.TestCase):
         self.link.centralManager_didConnectPeripheral_(self.cm, self.phone)
         app.tick_(None)
         self.assertIsNone(app.controls)
-        with patch("preview.A.NSAlert") as alerts:
-            app.existing.performClick_(None)
-            _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            import AppKit
-            confirm(AppKit.NSAlertFirstButtonReturn)
+        app.enable_button.performClick_(None)
         self.assertTrue(app.controls.valid())
         self.assertEqual(app.notice, "")
         self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
@@ -487,7 +570,6 @@ class ExistingTests(unittest.TestCase):
             self.cm.connectPeripheral_options_.assert_called_once_with(self.phone, None)
 
     def test_exact_live_subscriptions_recover_a_missed_callback_and_require_confirmation(self):
-        import AppKit
         from digitizer import TOUCH
         from reports import KEYBOARD
         app = self.waiting_window()
@@ -513,10 +595,7 @@ class ExistingTests(unittest.TestCase):
         self.assertTrue(self.link.input_attached)
         self.assertTrue(app.pair_tip.isHidden())
         self.assertIsNone(app.controls)
-        with patch("preview.A.NSAlert") as alerts:
-            app.existing.performClick_(None)
-            _, answer = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            answer(AppKit.NSAlertFirstButtonReturn)
+        app.enable_button.performClick_(None)
         self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
         self.assertEqual(app.phone.subscriber, "A")
         app.controls.contact("down", (55, 100), (110, 200))

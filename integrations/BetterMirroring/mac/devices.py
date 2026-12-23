@@ -170,7 +170,7 @@ class Devices(A.NSView):
         data = []
         for phone, pane in items.items():
             code = pane.session.name.split()[-1] if pane and pane.session else ""
-            title = f"{code} · Target {phone.label}" if pane and pane.pending_phone else phone.title(code)
+            title = f"{code} · Check {phone.label}" if pane and pane.pending_phone else phone.title(code)
             data.append((phone, pane, title, bool(phone.slot), bool(code), states(phone, pane)))
         snapshot = (w, h, data)
         if snapshot == self.snapshot:
@@ -193,7 +193,7 @@ class Devices(A.NSView):
             enter.setFrame_(((width - 110, 99), (96, 32)))
             enter.setAccessibilityLabel_(f"{action} {title}")
             if action == "Reconnect" and phone.subscriber:
-                enter.setToolTip_("Start a receiver and connect this Bluetooth target. Verify before controlling.")
+                enter.setToolTip_("Start a receiver and reconnect this phone for Bluetooth control. Verify before controlling.")
             self.rows[enter] = (phone, pane)
             line(card, title, 15, 105, width - 132, 15, bold=True)
             if (not saved and phone.viewed) or (saved and not running):
@@ -211,7 +211,7 @@ class Devices(A.NSView):
                      bold=state in ("Live", "On"))
 
     def done_(self, sender):
-        self.board.show(self.board.current, self.board.in_grid)
+        self.board.show(self.board.current)
 
     def add_(self, sender):
         pane = self.board.blank_tab()

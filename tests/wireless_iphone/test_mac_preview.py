@@ -180,7 +180,12 @@ class MacTests(unittest.TestCase):
         window = owner.window
         window.setContentSize_(window.contentMinSize())
         owner.layout()
-        gear = owner.settings_button
+        from dashboard import Dashboard
+        board = Dashboard.new()
+        board.build(owner)
+        gear = board.settings_button
+        self.assertIs(gear.superview(), board.root)
+        self.assertGreaterEqual(gear.frame().origin.y, board.root.bounds().size.height - 42)
         self.assertEqual(gear.title(), "")
         self.assertIsNotNone(gear.image())
         self.assertEqual(gear.accessibilityLabel(), "Settings")
@@ -194,9 +199,9 @@ class MacTests(unittest.TestCase):
         header = panel.contentView().subviews()
         logo = next(v for v in header if isinstance(v, a.NSImageView))
         title = next(v for v in header if isinstance(v, a.NSTextField))
-        self.assertEqual(title.stringValue(), "Settings\nBetter Mirroring by Phone Harness")
+        self.assertEqual(title.stringValue(), "Settings\nBetterMirroring by Phone Harness")
         self.assertAlmostEqual(a.NSMidY(title.frame()), a.NSMidY(logo.frame()), delta=2)
-        self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Cloud", "Setup"])
+        self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Account", "Cloud", "Setup"])
         self.assertFalse(panel.preferences.isHidden())
         self.assertTrue(panel.guide.isHidden())
         for theme in (1, 2):
@@ -210,18 +215,25 @@ class MacTests(unittest.TestCase):
                 self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), upcoming.frame()))
                 self.assertLessEqual(upcoming.fittingSize().width, upcoming.frame().size.width)
                 self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), panel.note.frame()))
+                with patch("cloud_client.login_stamp", return_value=None):
+                    panel.account_tab.performClick_(None)
+                self.assertFalse(panel.account.isHidden())
+                for item in [*panel.tabs, panel.account.primary, panel.account.secondary]:
+                    self.assert_button_clickable(panel.contentView(), item)
+                self.assert_settings_header_visible(panel)
                 panel.cloud_tab.performClick_(None)
+                self.assertTrue(panel.account.isHidden())
                 self.assertFalse(panel.cloud.isHidden())
                 self.assertTrue(panel.preferences.isHidden())
                 self.assertTrue(panel.guide.isHidden())
                 for item in panel.cloud.subviews():
                     self.assertTrue(a.NSContainsRect(panel.cloud.bounds(), item.frame()))
                 self.assert_settings_header_visible(panel)
-                panel.tabs[2].performClick_(None)
+                panel.setup_tab.performClick_(None)
                 self.assertTrue(panel.cloud.isHidden())
                 self.assertTrue(panel.preferences.isHidden())
                 self.assertFalse(panel.guide.isHidden())
-                self.assertEqual(panel.tabs[2].accessibilityValue(), 1)
+                self.assertEqual(panel.setup_tab.accessibilityValue(), 1)
                 panel.page.scrollPoint_((0, panel.page.bounds().size.height))
                 bottom = panel.page.visibleRect()
                 self.assertGreater(bottom.origin.y, 0)
@@ -396,7 +408,8 @@ class MacTests(unittest.TestCase):
                 app.layout()
                 with self.subTest(live=live, size=size):
                     self.assert_button_clickable(root, power)
-                    self.assertFalse(a.NSIntersectsRect(power.frame(), app.settings_button.frame()))
+                    self.assertFalse(hasattr(app, "settings_button"))
+                    self.assertLessEqual(a.NSMaxX(power.frame()), size[0])
                     for choice in (app.existing, app.action):
                         self.assert_button_clickable(root, choice)
                         self.assertEqual(choice.isDescendantOf_(app.welcome.fields), not live)
@@ -418,11 +431,10 @@ class MacTests(unittest.TestCase):
             device.start.assert_called_once_with(existing=True)
             app.action.performClick_(None)  # Cancel the pending request.
             device.stop.assert_called_once()
-            with patch("preview.A.NSAlert") as alerts:
-                app.action.performClick_(None)
-                self.assertIsNone(app.device)
-                _, choose = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-                choose(a.NSAlertThirdButtonReturn)
+            app.action.performClick_(None)
+            self.assertIsNone(app.device)
+            self.assertIsNone(app.window.attachedSheet())
+            app.guide.start.performClick_(None)
             device.start.assert_called_with()
             app.disconnect()
 
@@ -455,7 +467,7 @@ class MacTests(unittest.TestCase):
             self.assertEqual(app.welcome.code.stringValue(), first.pin)
             self.assertEqual(app.status.stringValue(), "Waiting for iPhone")
             self.assertFalse(app.stop_button.isHidden())
-            self.assert_button_clickable(app.window.contentView(), app.settings_button)
+            self.assertFalse(hasattr(app, "settings_button"))
             self.assert_button_clickable(app.window.contentView(), app.stop_button)
             self.assert_button_clickable(app.window.contentView(), app.details_button)
             self.assert_button_clickable(app.window.contentView(), app.action)
@@ -468,10 +480,7 @@ class MacTests(unittest.TestCase):
             self.assertEqual(app.canvas.frame(), app.welcome.frame())
             device = app.device = MagicMock(error=None, link=None)
             app.tick_(None)
-            with patch("preview.A.NSAlert") as alerts:
-                app.existing.performClick_(None)
-                _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-                confirm(preview.A.NSAlertFirstButtonReturn)
+            app.enable_button.performClick_(None)
             self.assertTrue(app.controls.valid())
             self.assert_button_clickable(app.window.contentView(), app.home)
             self.assert_button_clickable(app.window.contentView(), app.action)
@@ -514,11 +523,12 @@ class MacTests(unittest.TestCase):
         page = SetupPage.alloc().initWithFrame_(((0, 0), (340, 1)))
         page.build("BetterMirroring ABCD")
         text = " ".join(v.stringValue() for v in page.subviews() if isinstance(v, a.NSTextField))
-        for item in ("Connect iPhone", "Screen Mirroring", "Choose Bluetooth target",
+        for item in ("Connect iPhone", "Screen Mirroring", "Paired Devices",
                      "Pair for Control → Start Pairing",
                      "Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices",
-                     "Accessibility → Zoom", "1×", "Check Control", "Enable Control", "Stop Session"):
+                     "Accessibility → Zoom", "1×", "Enable Control", "Stop Session"):
             self.assertIn(item, text)
+        self.assertNotIn("Check Control", text)
         self.assertNotIn("Settings → Bluetooth", text)
         self.assertNotIn("PH Keys", text)
         images = [v.image() for v in page.subviews() if isinstance(v, a.NSImageView)]
@@ -614,17 +624,16 @@ class MacTests(unittest.TestCase):
         device = delegate.device = MagicMock(error=None, link=None)
         device.ready.return_value = True
         delegate.tick_(None)
-        self.assertEqual(delegate.existing.title(), "Check Control…")
+        self.assertTrue(delegate.existing.isHidden())
+        self.assertEqual(delegate.enable_button.title(), "Enable Control")
         self.assertEqual(delegate.action.title(), "Disconnect Input")
         delegate.canvas.touch(None, "down")
-        self.assertIn("Check Control", delegate.notice)
+        self.assertIn("Enable Control", delegate.notice)
         self.assertIsNone(delegate.controls)
         device.send.assert_not_called()
         with patch("preview.A.NSAlert") as alerts:
-            delegate.existing.performClick_(None)
-            _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            self.assertIsNone(delegate.controls)
-            confirm(preview.A.NSAlertFirstButtonReturn)
+            delegate.enable_button.performClick_(None)
+            alerts.new.assert_not_called()
         self.assertEqual(delegate.notice, "")
         device.send.assert_not_called()
         self.assertTrue(delegate.controls.valid())
@@ -703,6 +712,8 @@ class MacTests(unittest.TestCase):
             message, = alert.new.return_value.setInformativeText_.call_args.args
             self.assertIn("No input subscriptions yet.", message)
             self.assertIn(preview.PAIRING_PATH, message)
+            self.assertIn("Zoom on at 1×", message)
+            self.assertIsNotNone(delegate.guide)
             (_, choose) = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertSecondButtonReturn)
         self.assertIsNone(delegate.device)

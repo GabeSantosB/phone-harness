@@ -15,7 +15,8 @@ from dashboard import Dashboard
 from devices import Phone
 from reload_state import RELOAD_NOTIFICATION, requested, save_if_requested
 from session import APP_NAME, Controls, Session, SPECIAL_KEYS
-from preview_ui import (INK, MUTED, PAIRING_PATH, PAIRING_TIP, PAPER, SettingsSheet, Welcome,
+from control_picker import CONTROL_HINT, CONTROL_MENU
+from preview_ui import (INK, MUTED, PAIRING_PATH, PAIRING_TIP, PAPER, ZOOM_REQUIRED, PairingGuide, SettingsSheet, Welcome,
                         appearance_index, apply_appearance, artwork, button, label, session_button)
 
 
@@ -199,7 +200,7 @@ class Preview(F.NSObject):
         self.lookup = None
         self.awaiting_permission = False
         self.session_sheet = None
-        self.pair_help = None
+        self.pair_help = self.guide = None
         self.last_input = None
         self.checked_direct = None
         # Keep the branded grid behind the entire aspect-fit video. The canvas
@@ -226,7 +227,7 @@ class Preview(F.NSObject):
         self.missing = session_button(self.actions, "Pairing Help…", self, "missing:")
         self.pair_tip = label(view, 12, color=MUTED)
         self.pair_tip.setHidden_(True)
-        self.existing = session_button(self.actions, "Choose Bluetooth target…", self, "existing:")
+        self.existing = session_button(self.actions, CONTROL_MENU, self, "existing:")
         self.existing.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("link", None))
         for item in (self.existing, self.action):
             item.setImagePosition_(A.NSImageLeft)
@@ -271,6 +272,18 @@ class Preview(F.NSObject):
     def layout(self):
         w, h = self.view.bounds().size
         live = not self.canvas.isHidden()
+        if self.guide:
+            stacked = w < 382 + self.guide.width
+            if stacked:
+                # Very small screens or a manually narrowed window. Keep the
+                # receiver code and controls accessible below the guide.
+                height = round(h * .53) if live else min(h - 318, 356)
+                self.guide.setFrame_(((0, h - height), (w, height)))
+                h -= height
+            else:
+                w -= self.guide.width
+                self.guide.setFrame_(((w, 0), (self.guide.width, h)))
+            self.guide.arrange(self.device, live, stacked)
         footer = (88 if live else 50) + (34 if live and not self.pair_tip.isHidden() else 0)
         body = ((0, footer), (w, h - footer))
         self.canvas.setFrame_(body)
@@ -296,7 +309,7 @@ class Preview(F.NSObject):
         parent = self.view if live else self.welcome.fields
         if self.actions.superview() != parent:
             parent.addSubview_(self.actions)
-        width = parent.bounds().size.width - 32
+        width = (w if live else parent.bounds().size.width) - 32
         self.actions.setFrame_(((16, 10 if live else 16), (width, 32 if live else 84)))
         self.pair_tip.setFrame_(((16, 46), (w - 32, 32)))
         if live:
@@ -401,7 +414,7 @@ class Preview(F.NSObject):
         else:
             link.stop()
             self.pending_phone = None
-            self.message("Saved target unavailable. View only.")
+            self.message("Saved phone unavailable. View only.")
 
     def startSession_(self, sender):
         if self.session:
@@ -419,7 +432,7 @@ class Preview(F.NSObject):
         if reserved:
             self.use_target(reserved)
         elif selected:
-            self.message("Target unavailable. View only.")
+            self.message("Phone unavailable. View only.")
         self.timer = F.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
             1 / 60, self, "tick:", None, True)
         F.NSRunLoop.mainRunLoop().addTimer_forMode_(self.timer, F.NSRunLoopCommonModes)
@@ -507,7 +520,7 @@ class Preview(F.NSObject):
         if self.lookup:
             reason = "Waiting for the saved iPhone."
         elif not self.device:
-            reason = "Choose a Bluetooth target or Pair for Control."
+            reason = "Choose Paired Devices or Pair for Control."
         elif not self.device.ready():
             reason = ("Waiting for Bluetooth input." if self.existing_link() else
                       "Open Retry or Reconnect." if self.stalled else "Check both codes or open Pairing Help.")
@@ -521,6 +534,7 @@ class Preview(F.NSObject):
     @objc.python_method
     def disconnect(self):
         self.dismiss_prompt()
+        self.close_guide()
         self.last_state = None
         self.awaiting_permission = False
         if self.lookup:
@@ -561,6 +575,7 @@ class Preview(F.NSObject):
                         self.dashboard.book.write()
             self.notice = ""
             self.controls = controls
+            self.close_guide()
             if not self.dashboard or self.dashboard.showing(self):
                 self.window.makeFirstResponder_(self.canvas)
 
@@ -619,7 +634,7 @@ class Preview(F.NSObject):
             reserved.stop()
             owner = self.assigned_to(key)
             self.message(f"In use on {owner}. Stop control there first." if owner else
-                         "Choose the saved Bluetooth target.")
+                         "Choose the saved phone in Paired Devices.")
             return
         self.device = Peripheral.new()
         self.pairing_since = time.monotonic()
@@ -631,6 +646,8 @@ class Preview(F.NSObject):
         self.notice = ""
         if self.device or self.lookup:
             self.disconnect()
+        elif self.guide:
+            self.close_guide()
         else:
             self.welcome.picker.reset()
             self.pairing_guide()
@@ -643,30 +660,50 @@ class Preview(F.NSObject):
 
     @objc.python_method
     def pairing_guide(self):
-        # Finish our own sheet before publishing the service. macOS can ask
-        # for numeric comparison immediately and does not notify us about it.
-        guide = A.NSAlert.new()
-        guide.setMessageText_(f"Bluetooth control for {self.session.name.split()[-1]}")
-        guide.setInformativeText_(
-            f"Click Start Pairing. On this iPhone, open {PAIRING_PATH}.\n\n"
-            f"Tap {self.mac_name}. Compare the Bluetooth codes on both devices. "
-            "If either is missing or they differ, cancel.\n\n"
-            "Already paired? Choose the Bluetooth target for this tab.")
-        guide.addButtonWithTitle_("Choose Bluetooth target…").setKeyEquivalent_("")
-        guide.addButtonWithTitle_("Cancel").setKeyEquivalent_("\r")
-        guide.addButtonWithTitle_("Start Pairing")
+        if self.guide or self.window.attachedSheet() or (self.dashboard and not self.dashboard.showing(self)):
+            return
+        self.guide = guide = PairingGuide.new()
+        guide.build(self)
+        self.view.addSubview_(guide)
+        self.last_state = None
+        # Leave a full-width receiver beside the instructions. Don't move
+        # fullscreen windows or grow a window that already has enough room.
+        if (self.view.bounds().size.width < 382 + guide.width
+                and not self.window.styleMask() & A.NSWindowStyleMaskFullScreen):
+            visible = (self.window.screen() or A.NSScreen.mainScreen()).visibleFrame()
+            frame = self.window.frame()
+            width = min(frame.size.width + guide.width, visible.size.width)
+            if width >= 382 + guide.width:
+                x = min(frame.origin.x, A.NSMaxX(visible) - width)
+                self.window.setFrame_display_(((x, frame.origin.y), (width, frame.size.height)), True)
+                guide.restore = (frame, self.window.frame())
+        self.layout()
 
-        def choose(result):
-            if (self.device or not self.session.worker.is_alive()
-                    or (self.dashboard and not self.dashboard.showing(self))):
-                return
-            if result == A.NSAlertFirstButtonReturn:
-                self.existing_(None)
-            elif result == A.NSAlertThirdButtonReturn:
-                self.start_pairing()
-                self.tick_(None)
+    def closeGuide_(self, sender):
+        if self.guide and sender == self.guide.close:
+            self.close_guide()
+            self.tick_(None)
 
-        self.prompt(guide, choose)
+    @objc.python_method
+    def close_guide(self):
+        guide, self.guide = self.guide, None
+        if not guide:
+            return
+        self.last_state = None
+        guide.removeFromSuperview()
+        restore = guide.restore
+        if (restore and self.window.frame() == restore[1]
+                and (not self.dashboard or self.dashboard.showing(self))):
+            self.window.setFrame_display_(restore[0], True)
+
+    def startPairing_(self, sender):
+        if (not self.guide or sender != self.guide.start or self.session is not self.guide.session
+                or self.session.stopping or not self.session.worker.is_alive()
+                or self.device or self.lookup or self.window.attachedSheet()
+                or (self.dashboard and not self.dashboard.showing(self))):
+            return
+        self.start_pairing()
+        self.tick_(None)
 
     @objc.python_method
     def start_pairing(self):
@@ -695,7 +732,7 @@ class Preview(F.NSObject):
         name = target.name() if target else self.direct_name(device)
         if device.link and not name and self.phone.subscriber != key:
             self.disconnect()
-            self.message("Choose a named Bluetooth target or pair this iPhone.")
+            self.message("Choose a named device or pair this iPhone.")
             self.tick_(None)
             return
         alert = A.NSAlert.new()
@@ -705,9 +742,10 @@ class Preview(F.NSObject):
         pairing = ("Only continue if you just paired this iPhone and confirmed the matching codes. "
                    if not device.link else "")
         alert.setInformativeText_(
-            f"{saved}Bluetooth target · {label}  (…{key[-6:]})\nVideo receiver · {session.name}\n\n"
+            f"{saved}Bluetooth control · {label}  (…{key[-6:]})\nVideo receiver · {session.name}\n\n"
             f"{pairing}Check Screen Mirroring on this phone. BetterMirroring can’t verify the two "
-            "connections belong to the same iPhone. Cancel if unsure.")
+            "connections belong to the same iPhone. Cancel if unsure.\n\n"
+            f"{ZOOM_REQUIRED}")
         alert.addButtonWithTitle_("Enable Control").setKeyEquivalent_("")
         alert.addButtonWithTitle_("Cancel").setKeyEquivalent_("\r")
 
@@ -740,6 +778,9 @@ class Preview(F.NSObject):
             return
         device = self.device
         if not device:
+            if self.guide:
+                self.close_guide()
+                self.update_panel(bool(self.last))
             self.notice = ""
             session = self.session
 
@@ -752,7 +793,7 @@ class Preview(F.NSObject):
                 if reserved:
                     self.use_target(reserved)
                 elif selected:
-                    self.message("Target unavailable. View only.")
+                    self.message("Phone unavailable. View only.")
                 self.tick_(None)
 
             def listen():
@@ -807,13 +848,13 @@ class Preview(F.NSObject):
                          "You can check System Settings → Privacy & Security → Bluetooth.")
             if can_search:
                 text += ("\n\nUnlock your iPhone and keep Bluetooth on. Find Saved Device checks for "
-                         "saved names nearby. If your phone isn’t listed, choose a Bluetooth target "
+                         "saved names nearby. If your phone isn’t listed, open Paired Devices "
                          "and use Find by iPhone name. For a new pairing, stop waiting and click Pair for Control.")
             sheet.setInformativeText_(text)
             sheet.addButtonWithTitle_("OK")
         if can_search:
             sheet.addButtonWithTitle_("Find Saved Device")
-            sheet.addButtonWithTitle_("Choose Bluetooth target…")
+            sheet.addButtonWithTitle_(CONTROL_MENU)
 
         def choose(result):
             if (self.device is not device or device.link is not link
@@ -841,7 +882,7 @@ class Preview(F.NSObject):
             elif selected is not None:
                 if not self.allowed_peer(str(selected.identifier())) or not link.reserve(selected, nearby):
                     self.disconnect()
-                    self.message("Target unavailable. Choose the saved phone.")
+                    self.message("Phone unavailable. Choose the saved phone.")
                 else:
                     self.pairing_since = time.monotonic()
                     link.connect()
@@ -884,20 +925,23 @@ class Preview(F.NSObject):
         device = self.device
         if not device or self.existing_link() or device.ready() or not self.session or self.session.stopping:
             return
+        self.pairing_guide()
         sheet = A.NSAlert.new()
         sheet.setMessageText_(f"Pairing help · {self.session.name.split()[-1]}")
         sheet.setInformativeText_(
             f"{device.progress()}\n\n"
             f"On this iPhone, open {PAIRING_PATH}. Tap {self.mac_name}.\n\n"
             "Check behind this window for the Mac prompt. Confirm only matching Bluetooth codes. "
-            "If you already paired, choose your Bluetooth target and wait for Input ready.")
+            "Already paired? Open Paired Devices and choose your iPhone.\n\n"
+            f"{ZOOM_REQUIRED}")
         sheet.addButtonWithTitle_("Keep Waiting")
         sheet.addButtonWithTitle_("View Only")
-        sheet.addButtonWithTitle_("Choose Bluetooth target…")
+        sheet.addButtonWithTitle_(CONTROL_MENU)
         sheet.addButtonWithTitle_("Restart Pairing")
 
         def choose(result):
-            if self.device is not device or device.ready() or not self.session.worker.is_alive():
+            if (self.device is not device or device.ready() or not self.session.worker.is_alive()
+                    or (self.dashboard and not self.dashboard.showing(self))):
                 return
             if result == A.NSAlertSecondButtonReturn:
                 self.disconnect()
@@ -907,6 +951,7 @@ class Preview(F.NSObject):
                 self.existing_(None)
             elif result == A.NSAlertFirstButtonReturn + 3:
                 self.disconnect()
+                self.pairing_guide()
                 self.start_pairing()
             self.tick_(None)
 
@@ -976,7 +1021,7 @@ class Preview(F.NSObject):
         self.action.setEnabled_(True)
         status = "Live · View only" if live else ("Waiting for iPhone" if session.pin else "Starting…")
         hint = ""
-        title = "Pair for Control"
+        title = "Close Guide" if self.guide else "Pair for Control"
         if self.device:
             if active:
                 status, title = "Control on", "Stop Control"
@@ -1027,24 +1072,25 @@ class Preview(F.NSObject):
         self.action.setToolTip_("Disconnect Bluetooth input and keep AirPlay running."
                                 if title == "Disconnect Input" else None)
         self.action.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
-            "plus.circle", None) if not self.device else None)
+            "plus.circle", None) if not self.device and not self.guide else None)
         self.status.setStringValue_(status)
         self.hint.setStringValue_(self.notice or hint)
         offer = (not session.stopping and not self.notice and
                  (not self.device or (link and not self.device.ready())))
-        self.existing.setTitle_("Choose Bluetooth target…" if not link else
+        self.existing.setTitle_(CONTROL_MENU if not link else
                                 "Choose your iPhone" if link.candidates and not self.device.peer
                                 else "Connection options")
         self.existing.setHidden_(not offer)
-        self.existing.setToolTip_("Use an existing Bluetooth link for input. Check which phone is mirroring first."
-                                  if not link else "Bluetooth connection options")
+        self.existing.setToolTip_(CONTROL_HINT if not link else "Bluetooth connection options")
         self.missing.setHidden_(not pairing)
         self.missing.setTitle_("Retry or Reconnect…" if self.stalled else "Pairing Help…")
-        self.pair_tip.setHidden_(not (live and (pairing or waiting_for_target)))
+        show_tip = waiting_for_target or (pairing and (
+            not self.guide or self.notice or self.device.ignored_subscriber is True))
+        self.pair_tip.setHidden_(not (live and show_tip))
         self.pair_tip.setStringValue_(self.notice or hint)
         self.pair_tip.setToolTip_(hint)
         self.hint.setHidden_(bool(pairing or offer or (live and waiting_for_target) or (active and not self.notice)))
-        if pairing and not live:
+        if pairing and not live and not self.guide:
             self.welcome.guide.setStringValue_(PAIRING_TIP)
         if self.lookup:
             message = ("Allow Bluetooth on Mac" if self.awaiting_permission else
@@ -1061,8 +1107,8 @@ class Preview(F.NSObject):
             self.hint.setHidden_(True)
             if self.notice:
                 self.status.setStringValue_(self.notice.split(". ", 1)[0] if "not sent" in self.notice else self.notice)
-            self.existing.setTitle_("Cancel search" if self.welcome.picker.timer else "Choose Bluetooth target…")
-            self.existing.setToolTip_("Choose the Bluetooth input destination for this receiver.")
+            self.existing.setTitle_("Cancel search" if self.welcome.picker.timer else CONTROL_MENU)
+            self.existing.setToolTip_("Stop looking for devices." if self.welcome.picker.timer else CONTROL_HINT)
         elif (not active and self.device and self.device.ready()
               and live and self.last[0] < self.last[1] and not session.stopping):
             if self.notice.endswith("· Check Control"):
@@ -1122,7 +1168,7 @@ class Preview(F.NSObject):
         if multiple and link and not link.target and not self.controls and not self.device.error:
             self.disconnect()
             link = None
-            self.message("Select a Bluetooth target.")
+            self.message("Select your phone in Paired Devices.")
         if live and link and link.target:
             video = getattr(s.receiver, "video_name", None)
             target = (link.target.name() or "").strip().casefold()
@@ -1160,7 +1206,7 @@ class Preview(F.NSObject):
                 self.checked_direct = (self.device.peer.identifier(), live)
                 if not link.unambiguous(self.device.peer, getattr(s.receiver, "video_name", None)):
                     self.disconnect()
-                    self.message("Select a Bluetooth target.")
+                    self.message("Select your phone in Paired Devices.")
                     link = None
         if now > self.until:
             self.notice = ""

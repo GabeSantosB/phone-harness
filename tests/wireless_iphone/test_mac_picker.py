@@ -64,7 +64,7 @@ class PickerTests(unittest.TestCase):
     def test_empty_default_and_disabled_bluetooth(self):
         self.central.alloc.assert_not_called()
         self.assertEqual(self.picker.button.accessibilityLabel(), "Bluetooth control")
-        self.assertEqual(self.picker.button.accessibilityValue(), "Choose later")
+        self.assertEqual(self.picker.button.accessibilityValue(), "Paired Devices…")
         menu = self.open()
         self.assertFalse(menu.itemWithTitle_("No connected devices found").isEnabled())
         self.assertTrue(menu.itemWithTitle_("Find by iPhone name…").isEnabled())
@@ -83,7 +83,7 @@ class PickerTests(unittest.TestCase):
         self.picker.poll_(timer)
         self.assertFalse(timer.isValid())
         self.assertIsNone(self.picker.link)
-        self.assertEqual(self.picker.button.title(), "Choose later")
+        self.assertEqual(self.picker.button.title(), "Paired Devices…")
         self.assertIsNone(self.app.device)
 
     def test_custom_named_live_ble_link_does_not_need_a_saved_phone_class(self):
@@ -149,7 +149,8 @@ class PickerTests(unittest.TestCase):
         self.assertIsNone(self.picker.selection)
         menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_("Work"))
         self.assertEqual(self.picker.selection[1], second)
-        menu.performActionForItemAtIndex_(0)
+        self.assertFalse(menu.itemWithTitle_("Choose a paired iPhone for control only").isEnabled())
+        menu.performActionForItemAtIndex_(menu.indexOfItemWithTitle_("Choose later"))
         self.assertIsNone(self.picker.selection)
         self.picker.reset()
         menu = self.open(self.phone, self.peer("studio IPHONE", "C"))

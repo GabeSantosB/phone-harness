@@ -373,7 +373,7 @@ class ExistingTests(unittest.TestCase):
         self.picture(app)
         self.assertIsNone(app.controls)
         self.assertIsNone(app.device)
-        self.assertEqual(app.existing.title(), "Choose Bluetooth target…")
+        self.assertEqual(app.existing.title(), "Paired Devices…")
         self.assertFalse(app.existing.isHidden())
         self.assertFalse(app.action.isHidden())
         self.pm.updateValue_forCharacteristic_onSubscribedCentrals_.assert_not_called()
@@ -386,7 +386,7 @@ class ExistingTests(unittest.TestCase):
         with patch.object(preview.A, "NSAlert") as alerts, patch.object(self.cb, "CBCentralManager"):
             app.existing_(None)
             sheet = alerts.new.return_value
-            sheet.addButtonWithTitle_.assert_any_call("Choose Bluetooth target…")
+            sheet.addButtonWithTitle_.assert_any_call("Paired Devices…")
             _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertThirdButtonReturn)
             self.assertIsNotNone(app.welcome.picker.timer)

@@ -190,7 +190,7 @@ class Peripheral(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDel
             return "Subscribed to " + ", ".join(channels) + ". " + self.status
         if self.ignored_subscriber and self.pairing:
             return ("Ignored a Bluetooth phone assigned elsewhere. Still waiting for this iPhone. "
-                    "For a saved phone, select its target in Devices.")
+                    "For a saved phone, click Reconnect in Devices.")
         if self.map_requested:
             return "Input layout requested. No input subscriptions yet."
         if self.accessed:

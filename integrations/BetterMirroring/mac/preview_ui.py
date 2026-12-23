@@ -6,12 +6,17 @@ import AppKit as A
 import Foundation as F
 import objc
 
-from control_picker import ControlPicker
+from control_picker import CONTROL_MENU, ControlPicker
 import cloud_client
 
 
 PAIRING_TIP = "AssistiveTouch → Devices → Bluetooth Devices"
 PAIRING_PATH = "Settings → Accessibility → Touch → " + PAIRING_TIP
+ZOOM_PATH = "Settings → Accessibility → Zoom"
+ZOOM_REQUIRED = "Taps and swipes require Zoom on at 1×."
+PAIRING_SAFETY = "Confirm only matching Bluetooth codes. Cancel if either code is missing or different."
+BLUETOOTH_ART = "Tap your Mac under Bluetooth Devices in AssistiveTouch"
+ZOOM_ART = "Zoom enabled at 1×. Double-tap with three fingers to return to 1×."
 APPEARANCES = ("System", "Light", "Dark")
 NATIVE_THEMES = (None, A.NSAppearanceNameAqua, A.NSAppearanceNameDarkAqua)
 
@@ -158,20 +163,23 @@ def session_button(view, title, target, action, primary=False):
     return item
 
 
-def artwork(name, receiver=None):
+def artwork(name, receiver=None, *, mac=None):
     svg = (Path(__file__).parent / "artwork" / (name + ".svg")).read_text(encoding="utf-8")
     if receiver:
         svg = svg.replace("BetterMirroring XXXX", escape(receiver))
+    if name == "bluetooth" and mac:
+        title = mac if len(mac) <= 22 else mac[:21] + "…"
+        svg = svg.replace("MacBook Pro", escape(title))
     image = A.NSImage.alloc().initWithData_(svg.encode("utf-8"))
     if image is None:
         raise ValueError(f"Could not load {name} artwork")
     return image
 
 
-def illustration(view, name, frame, description, receiver=None):
+def illustration(view, name, frame, description, receiver=None, *, mac=None):
     item = A.NSImageView.alloc().initWithFrame_(frame)
     item.setImageScaling_(A.NSImageScaleProportionallyUpOrDown)
-    item.setImage_(artwork(name, receiver))
+    item.setImage_(artwork(name, receiver, mac=mac))
     item.setAccessibilityLabel_(description)
     view.addSubview_(item)
     return item
@@ -223,7 +231,7 @@ class Welcome(Paper):
         caption.setStringValue_("Bluetooth control")
         caption.setFrame_(((0, 38), (122, 20)))
         self.picker = ControlPicker.new()
-        target = session_button(self.control_row, "Choose later", self.picker, "open:")
+        target = session_button(self.control_row, CONTROL_MENU, self.picker, "open:")
         target.setFrame_(((128, 31), (188, 33)))
         target_hint = label(self.control_row, 12, color=MUTED)
         target_hint.setFrame_(((0, 0), (320, 20)))
@@ -257,7 +265,13 @@ class Welcome(Paper):
         waiting = not self.fields.isHidden()
         extra = 0 if self.detail.isHidden() else 28
         offset = self.fields.frame().size.height - 88 if waiting else 54 + extra
-        mark_size = min(112, h - 188 - offset - 32) if waiting else 112
+        compact = waiting and h < 188 + offset
+        for item in (self.mark, self.heading, self.byline):
+            item.setHidden_(compact)
+        if compact:
+            self.card.setFrame_(((round((w - 360) / 2), round((h - 260) / 2)), (360, 260)))
+            return
+        mark_size = max(0, min(112, h - 188 - offset - 32)) if waiting else 112
         height = 188 + offset + mark_size
         self.card.setFrame_(((round((w - 360) / 2), round((h - height) / 2)), (360, height)))
         self.mark.setFrame_(((round((360 - mark_size) / 2), 188 + offset), (mark_size, mark_size)))
@@ -307,34 +321,40 @@ class SheetBackground(A.NSView):
         A.NSRectFill(self.bounds())
 
 
-def sheet_text(view, copy, x, y, width, size=14, weight=A.NSFontWeightRegular, color=BODY):
+def sheet_text(view, copy, x, y, width, size=14, weight=A.NSFontWeightRegular, color=BODY, *, bold=()):
     field = label(view, size, weight, color)
     field.setAlignment_(A.NSTextAlignmentLeft)
     field.setPreferredMaxLayoutWidth_(width)
     field.setFrameOrigin_((x, y))
-    set_sheet_text(field, copy)
+    set_sheet_text(field, copy, bold)
     return field
 
 
-def set_sheet_text(field, copy):
+def set_sheet_text(field, copy, bold=()):
     width = field.preferredMaxLayoutWidth()
     style = A.NSMutableParagraphStyle.new()
     style.setLineSpacing_(4)
-    field.setAttributedStringValue_(F.NSAttributedString.alloc().initWithString_attributes_(
+    text = F.NSMutableAttributedString.alloc().initWithString_attributes_(
         copy, {A.NSFontAttributeName: field.font(), A.NSForegroundColorAttributeName: field.textColor(),
-               A.NSParagraphStyleAttributeName: style}))
+               A.NSParagraphStyleAttributeName: style})
+    for phrase in bold:
+        span = F.NSString.stringWithString_(copy).rangeOfString_(phrase)
+        if span.location != F.NSNotFound:
+            font = A.NSFont.systemFontOfSize_weight_(field.font().pointSize(), A.NSFontWeightSemibold)
+            text.addAttributes_range_({A.NSFontAttributeName: font, A.NSForegroundColorAttributeName: INK}, span)
+    field.setAttributedStringValue_(text)
     height = field.cell().cellSizeForBounds_(((0, 0), (width, 2000))).height + 2
     field.setFrameSize_((width, height))
 
 
 class SetupPage(SheetBackground):
     @objc.python_method
-    def text(self, copy, heading=False):
+    def text(self, copy, heading=False, *, bold=()):
         width = self.bounds().size.width
         if heading:
             field = sheet_text(self, copy, 0, self.y, width, 17, A.NSFontWeightSemibold, INK)
         else:
-            field = sheet_text(self, copy, 0, self.y, width)
+            field = sheet_text(self, copy, 0, self.y, width, bold=bold)
         self.y = A.NSMaxY(field.frame()) + (6 if heading else 12)
 
     @objc.python_method
@@ -353,21 +373,22 @@ class SetupPage(SheetBackground):
         self.text("Unlock your iPhone. Open Control Center → Screen Mirroring. Match the four characters "
                   "in this tab. Enter the AirPlay code if asked.")
         self.mirror = self.picture("mirror", 148, "Screen Mirroring and the receiver for this tab", receiver)
-        self.text("For viewing only, stop here. Already paired? Click Choose Bluetooth target… and select this iPhone, "
-                  "then go to step 3.")
+        self.text(f"For viewing only, stop here. Already paired? Click {CONTROL_MENU} and select this iPhone, "
+                  "then go to step 3.", bold=(CONTROL_MENU,))
         self.y += 14
         self.text("2. Pair a new iPhone", True)
-        self.text("On your Mac, click Pair for Control → Start Pairing. Allow Bluetooth if asked.")
-        self.text(f"On the iPhone you’re pairing, open {PAIRING_PATH}.")
-        self.text("Tap your Mac’s name. Confirm the Bluetooth codes on both devices only if they match.")
-        self.picture("bluetooth", 93, "Tap your Mac under Bluetooth Devices in AssistiveTouch")
-        self.text("3. Turn on touch", True)
-        self.text("On your iPhone, open Settings → Accessibility → Zoom. Turn Zoom on and leave it at 1×. "
-                  "If the screen enlarges, double-tap with three fingers.")
-        self.picture("zoom", 104, "Zoom enabled at 1× with the three-finger double-tap gesture")
+        self.text("On your Mac, click Pair for Control → Start Pairing. Allow Bluetooth if asked.",
+                  bold=("Pair for Control → Start Pairing",))
+        self.text(f"On the iPhone you’re pairing, open {PAIRING_PATH}.", bold=(PAIRING_TIP,))
+        self.text(f"Tap your Mac’s name. {PAIRING_SAFETY}", bold=("Tap your Mac’s name.",))
+        self.picture("bluetooth", 93, BLUETOOTH_ART)
+        self.text("3. Turn on Zoom for taps and swipes", True)
+        self.text(f"Open {ZOOM_PATH}. Leave Zoom on at 1×. "
+                  "If the screen enlarges, double-tap with three fingers.", bold=("Leave Zoom on at 1×.",))
+        self.picture("zoom", 104, ZOOM_ART)
         self.text("4. Check the phone", True)
-        self.text("Keep your iPhone upright. At Input ready, click Check Control… Verify the Bluetooth target "
-                  "and the receiver in Screen Mirroring on that same phone. Only then click Enable Control.")
+        self.text("Keep your iPhone upright. At Input ready, click Check Control… Verify that the phone "
+                  "you chose for Bluetooth control is mirroring to this receiver. Only then click Enable Control.")
         self.text("Click to tap, drag to swipe or type in a text field.")
         self.y += 14
         self.text("Save and reconnect", True)
@@ -387,6 +408,104 @@ class SetupPage(SheetBackground):
         self.text("Use Reconnect to reuse an ended tab. Choose Settings → Cloud to set the default "
                   "length of new cloud sessions.")
         self.setFrameSize_((self.bounds().size.width, self.y + 14))
+
+
+class PairingGuide(SheetBackground):
+    """Per-receiver instructions that leave macOS free to present the code prompt."""
+    width = 372
+    restore = None
+
+    @objc.python_method
+    def build(self, owner):
+        self.session = owner.session
+        self.rule = A.NSBox.new()
+        self.rule.setBoxType_(A.NSBoxSeparator)
+        self.addSubview_(self.rule)
+        self.header = sheet_text(self, "Pair for Control", 20, 16, 196, 20, A.NSFontWeightSemibold, INK)
+        self.code = sheet_text(self, self.session.name.split()[-1], 222, 20, 68, 14, A.NSFontWeightMedium, MUTED)
+        self.code.setAlignment_(A.NSTextAlignmentRight)
+        self.close = icon(self, owner, "closeGuide:", "xmark", "Close pairing instructions")
+        self.close.setKeyEquivalent_("\x1b")
+        self.scroll = A.NSScrollView.new()
+        self.scroll.setDrawsBackground_(False)
+        self.scroll.setHasVerticalScroller_(True)
+        self.scroll.setAutohidesScrollers_(True)
+        self.addSubview_(self.scroll)
+        self.page = page = SheetBackground.alloc().initWithFrame_(((0, 0), (self.width - 40, 1)))
+        self.scroll.setDocumentView_(page)
+        self.tap = f"Tap {owner.mac_name}."
+        self.bluetooth = illustration(page, "bluetooth", A.NSZeroRect, BLUETOOTH_ART, mac=owner.mac_name)
+        self.zoom = illustration(page, "zoom", A.NSZeroRect, ZOOM_ART)
+        self.start = session_button(self, "Start Pairing", owner, "startPairing:", primary=True)
+        self.next_step = sheet_text(self, "", 20, 0, self.width - 40, 13, color=BODY)
+        self.state = self.compact = None
+
+    @objc.python_method
+    def steps(self, compact):
+        self.compact = compact
+        for item in list(self.page.subviews()):
+            if isinstance(item, A.NSTextField):
+                item.removeFromSuperview()
+        width = self.page.bounds().size.width
+        size, heading, gap, image_width = (13, 15, 4, 252) if compact else (14, 17, 10, width)
+        y = 0
+
+        def line(copy, title=False, bold=()):
+            nonlocal y
+            field = sheet_text(self.page, copy, 0, y, width, heading if title else size,
+                               A.NSFontWeightSemibold if title else A.NSFontWeightRegular,
+                               INK if title else BODY, bold=bold)
+            y = A.NSMaxY(field.frame()) + gap
+
+        def picture(item, height):
+            nonlocal y
+            item.setFrame_(((round((width - image_width) / 2), y), (image_width, round(height * image_width / 340))))
+            y = A.NSMaxY(item.frame()) + gap
+
+        line("1. Pair from your iPhone", True)
+        line("Settings → Accessibility → Touch →\n" + PAIRING_TIP, bold=(PAIRING_TIP,))
+        picture(self.bluetooth, 93)
+        line(self.tap + "\nConfirm only if both devices show the same code.", bold=(self.tap,))
+        y += gap
+        line("2. Turn on Zoom for taps and swipes", True)
+        line(ZOOM_PATH + "\nLeave Zoom on at 1×.", bold=("Leave Zoom on at 1×.",))
+        picture(self.zoom, 104)
+        if not compact:
+            line("Double-tap with three fingers to return to 1×.")
+        self.page.setFrameSize_((width, y))
+
+    @objc.python_method
+    def arrange(self, device, live, stacked):
+        w, h = self.bounds().size
+        x = round((w - self.page.bounds().size.width) / 2)
+        ready = bool(device and device.ready())
+        state = (bool(device), ready, live, stacked)
+        if self.state != state:
+            self.state = state
+            self.start.setHidden_(bool(device))
+            self.next_step.setHidden_(not device or stacked)
+            if ready:
+                text = ("Click Check Control… and verify both connections on this iPhone." if live else
+                        "Choose this receiver in Screen Mirroring, then click Check Control…")
+            else:
+                text = "Waiting for your iPhone… If you don’t see the Mac prompt, check behind this window."
+            set_sheet_text(self.next_step, text, ("Check Control…", "Waiting for your iPhone…"))
+        compact = h < 608
+        if self.compact != compact:
+            self.steps(compact)
+        self.rule.setFrame_(((0, h - 2), (w, 2)) if stacked else ((0, 0), (2, h)))
+        top = 44 if compact else 70
+        self.header.setFrameOrigin_((x, 7 if compact else 20))
+        self.code.setHidden_(stacked)
+        self.code.setFrameOrigin_((w - 120, 11 if compact else 24))
+        self.close.setFrame_(((w - 46, 5 if compact else 18), (30, 30)))
+        if stacked:
+            self.start.setFrame_(((w - 172, 4), (122, 34)))
+        else:
+            self.start.setFrame_(((x, top), (w - 2 * x, 36 if compact else 40)))
+            self.next_step.setFrameOrigin_((x, top))
+            top += 48 if compact else 62
+        self.scroll.setFrame_(((x, top), (w - x, h - top - 4)))
 
 
 class SettingsTab(A.NSButton):

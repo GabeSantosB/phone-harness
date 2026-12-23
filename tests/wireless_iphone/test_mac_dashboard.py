@@ -107,7 +107,7 @@ class DashboardTests(unittest.TestCase):
         self.first.tick_(None)
         self.assertFalse(self.first.action.isHidden())
         self.assertEqual(self.first.action.title(), "Pair for Control")
-        self.assertIn("Bluetooth target", second.existing.title())
+        self.assertEqual(second.existing.title(), "Paired Devices…")
         return second
 
     def test_grid_and_tabs_survive_ending_one_session(self):
@@ -141,7 +141,7 @@ class DashboardTests(unittest.TestCase):
         board.current.tile.close.performClick_(None)
         self.assertEqual(board.panes, [second])
         second.tick_(None)
-        self.assertEqual(second.existing.title(), "Choose Bluetooth target…")
+        self.assertEqual(second.existing.title(), "Paired Devices…")
 
     def test_close_inactive_tab_requires_confirmation_and_leaves_current_receiver(self):
         second = self.add_second()
@@ -438,19 +438,16 @@ class DashboardTests(unittest.TestCase):
         second = self.add_second()
         with patch.object(CB, "CBPeripheralManager"), patch("preview.A.NSAlert") as alerts:
             second.action.performClick_(None)
-            sheet = alerts.new.return_value
-            self.assertIn("B456", sheet.setMessageText_.call_args.args[0])
-            message = sheet.setInformativeText_.call_args.args[0]
-            self.assertIn("cancel", message)
-            self.assertIn("Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices", message)
-            self.assertIn(second.mac_name, message)
-            self.assertNotIn("Settings → Bluetooth", message)
+            guide = second.guide
+            self.assertEqual(guide.code.stringValue(), "B456")
+            self.assertIsNone(self.first.guide)
             self.assertIsNone(second.device)
             CB.CBPeripheralManager.alloc.assert_not_called()
-            _, start = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
-            start(self.a.NSAlertThirdButtonReturn)
+            guide.start.performClick_(None)
             self.assertIsNone(second.session_sheet)
-            alerts.new.assert_called_once()
+            alerts.new.assert_not_called()
+            self.assertIs(second.guide, guide)
+            self.assertTrue(guide.start.isHidden())
             device = second.device
             manager = device.manager
             manager.state.return_value = CB.CBManagerStatePoweredOn
@@ -554,18 +551,142 @@ class DashboardTests(unittest.TestCase):
     def test_cancelled_or_expired_guide_never_starts_bluetooth(self):
         from existing import CB
         tab = self.first
-        with patch.object(CB, "CBPeripheralManager") as radio, patch("preview.A.NSAlert") as alerts:
+        with patch.object(CB, "CBPeripheralManager") as radio:
             for expired in (False, True):
                 tab.action.performClick_(None)
-                sheet = alerts.new.return_value
-                _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
+                guide = tab.guide
                 if expired:
                     tab.session.worker.is_alive.return_value = False
                     tab.tick_(None)
-                choose(self.a.NSAlertThirdButtonReturn if expired else self.a.NSAlertSecondButtonReturn)
+                else:
+                    guide.close.performClick_(None)
+                self.assertIsNone(tab.guide)
+                tab.startPairing_(guide.start)
                 self.assertIsNone(tab.device)
                 self.assertIsNone(tab.controls)
                 radio.alloc.assert_not_called()
+
+    def test_guide_is_per_receiver_and_hidden_tab_cannot_start_pairing(self):
+        from existing import CB
+        second = self.add_second()
+        with patch.object(CB, "CBPeripheralManager") as radio:
+            second.action.performClick_(None)
+            guide = second.guide
+            self.board.show(self.first)
+            self.assertTrue(guide.isHiddenOrHasHiddenAncestor())
+            second.startPairing_(guide.start)
+            radio.alloc.assert_not_called()
+            self.board.show(second, True)
+            second.startPairing_(guide.start)
+            radio.alloc.assert_not_called()
+            self.board.show(second)
+            self.assertFalse(guide.isHiddenOrHasHiddenAncestor())
+            guide.start.performClick_(None)
+            radio.alloc.assert_called_once()
+            self.assertIsNone(self.first.device)
+            self.assertIsNone(second.controls)
+            second.startPairing_(guide.start)
+            radio.alloc.assert_called_once()
+
+    def test_pairing_guide_keeps_both_steps_visible_at_minimum_size(self):
+        from .test_mac_preview import MacTests
+        import preview_ui as ui
+        from existing import CB
+        tab = self.first
+        self.addCleanup(self.a.NSApp.setAppearance_, self.a.NSApp.appearance())
+        tab.mac_name = "Studio & Work <Mac>"
+        with patch.object(CB, "CBPeripheralManager") as radio:
+            for theme, height in ((1, 480), (2, 480), (1, 842), (2, 842)):
+                ui.apply_appearance(theme)
+                self.window.setContentSize_((382, height))
+                self.board.layout()
+                original = self.window.frame()
+                tab.action.performClick_(None)
+                guide = tab.guide
+                self.assertIsNone(tab.device)
+                self.assertIsNone(self.window.attachedSheet())
+                self.assertFalse(self.a.NSIntersectsRect(guide.frame(), tab.canvas.frame()))
+                self.assertGreaterEqual(tab.canvas.frame().size.width, 382)
+                for button in (guide.start, guide.close, tab.existing, tab.action):
+                    MacTests().assert_button_clickable(self.board.root, button)
+                for item in (guide.bluetooth, guide.zoom):
+                    self.assertTrue(item.image().isValid())
+                    self.assertTrue(item.accessibilityLabel())
+                    self.assertTrue(self.a.NSContainsRect(guide.page.visibleRect(), item.frame()))
+                fields = [v for v in guide.page.subviews() if isinstance(v, self.a.NSTextField)]
+                text = " ".join(v.stringValue() for v in fields)
+                for step in ("Settings → Accessibility → Touch", ui.PAIRING_TIP, tab.mac_name,
+                             "same code", ui.ZOOM_PATH, "Leave Zoom on at 1×"):
+                    self.assertIn(step, text)
+                for phrase in (ui.PAIRING_TIP, "Leave Zoom on at 1×", "Tap " + tab.mac_name):
+                    field = next(f for f in fields if phrase in f.stringValue())
+                    font, _ = field.attributedStringValue().attribute_atIndex_effectiveRange_(
+                        self.a.NSFontAttributeName, field.stringValue().index(phrase), None)
+                    expected = self.a.NSFont.systemFontOfSize_weight_(font.pointSize(), self.a.NSFontWeightSemibold)
+                    self.assertEqual(font, expected)
+                guide.start.performClick_(None)
+                self.assertIs(tab.guide, guide)
+                self.assertFalse(guide.next_step.isHidden())
+                self.assertIsNone(tab.controls)
+                tab.action.performClick_(None)
+                self.assertIsNone(tab.guide)
+                self.assertEqual(original, self.window.frame())
+
+    def test_guide_stays_with_its_receiver_when_video_arrives(self):
+        from existing import CB
+        from .test_mac_preview import MacTests
+        tab = self.first
+        session = tab.session
+        session.screen.frame = None
+        tab.tick_(None)
+        self.window.setContentSize_((382, 480))
+        self.board.layout()
+        with patch.object(CB, "CBPeripheralManager") as radio, patch.object(CB, "CBCentralManager"):
+            tab.action.performClick_(None)
+            tab.existing.performClick_(None)
+            self.assertIsNone(tab.guide)
+            radio.alloc.assert_not_called()
+            self.assertIsNotNone(tab.welcome.picker.timer)
+            tab.welcome.picker.reset()
+            tab.action.performClick_(None)
+            guide = tab.guide
+            guide.start.performClick_(None)
+            for width in (754, 382, 754):
+                self.window.setContentSize_((width, 480))
+                self.board.layout()
+                self.assertFalse(self.a.NSIntersectsRect(tab.welcome.frame(), guide.frame()))
+                self.assertTrue(self.a.NSContainsRect(tab.welcome.bounds(), tab.welcome.card.frame()))
+                self.assertEqual(tab.welcome.destination.stringValue(), session.name)
+                for item in (tab.missing, tab.action, guide.close):
+                    MacTests().assert_button_clickable(self.board.root, item)
+            session.screen.video(picture("blue"))
+            tab.tick_(None)
+            self.assertIs(tab.guide, guide)
+            self.assertFalse(tab.canvas.isHidden())
+            self.assertFalse(self.a.NSIntersectsRect(tab.canvas.frame(), guide.frame()))
+            self.assertTrue(guide.start.isHidden())
+            self.assertIsNone(tab.controls)
+            radio.alloc.assert_called_once()
+
+    def test_guide_manual_resize_and_close_leave_pairing_running(self):
+        from existing import CB
+        tab = self.first
+        with patch.object(CB, "CBPeripheralManager"):
+            tab.action.performClick_(None)
+            guide = tab.guide
+            guide.start.performClick_(None)
+            device = tab.device
+            self.window.setContentSize_((382, 480))
+            self.board.layout()
+            self.assertFalse(self.a.NSIntersectsRect(guide.frame(), tab.canvas.frame()))
+            self.assertGreater(guide.scroll.contentSize().height, 0)
+            self.assertGreater(tab.canvas.frame().size.height, 0)
+            self.assertIsNotNone(device)
+            guide.close.performClick_(None)
+            self.assertIs(tab.device, device)
+            self.assertIsNone(tab.controls)
+            self.assertEqual(self.board.root.bounds().size.width, 382)
+            self.assertFalse(tab.pair_tip.isHidden())
 
     def test_pairing_help_can_switch_to_target_picker_without_stopping_video(self):
         from existing import CB
@@ -578,9 +699,7 @@ class DashboardTests(unittest.TestCase):
         with (patch.object(CB, "CBPeripheralManager"), patch.object(CB, "CBCentralManager"),
               patch("preview.A.NSAlert") as alerts):
             tab.action.performClick_(None)
-            sheet = alerts.new.return_value
-            _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
-            choose(self.a.NSAlertThirdButtonReturn)
+            tab.guide.start.performClick_(None)
             pm = tab.device.manager
             pm.state.return_value = CB.CBManagerStatePoweredOn
             for theme in (1, 2):
@@ -589,11 +708,13 @@ class DashboardTests(unittest.TestCase):
                     tab.pairing_since = time.monotonic() - delay
                     tab.tick_(None)
                     self.assertEqual(tab.stalled, delay == 36)
-                    self.assertFalse(tab.pair_tip.isHidden())
-                    self.assertFalse(self.a.NSIntersectsRect(tab.canvas.frame(), tab.pair_tip.frame()))
+                    self.assertTrue(tab.pair_tip.isHidden())
+                    self.assertFalse(tab.guide.isHiddenOrHasHiddenAncestor())
+                    self.assertFalse(self.a.NSIntersectsRect(tab.canvas.frame(), tab.guide.frame()))
                     for button in (tab.action, tab.missing):
                         MacTests().assert_button_clickable(self.board.root, button)
             tab.missing.performClick_(None)
+            sheet = alerts.new.return_value
             _, choose = sheet.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(self.a.NSAlertThirdButtonReturn)
             self.assertIs(tab.session, session)
@@ -617,8 +738,7 @@ class DashboardTests(unittest.TestCase):
         self.board.layout()
         with patch.object(CB, "CBPeripheralManager"), patch("preview.A.NSAlert") as alerts:
             tab.action.performClick_(None)
-            _, choose = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            choose(self.a.NSAlertThirdButtonReturn)
+            tab.guide.start.performClick_(None)
             device = tab.device
             pm = device.manager
             pm.state.return_value = CB.CBManagerStatePoweredOn
@@ -669,8 +789,7 @@ class DashboardTests(unittest.TestCase):
         first.tick_(None)
         with patch.object(CB, "CBPeripheralManager"), patch("preview.A.NSAlert") as alerts:
             other.action.performClick_(None)
-            _, start = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-            start(self.a.NSAlertThirdButtonReturn)
+            other.guide.start.performClick_(None)
             device = other.device
             manager = device.manager
             manager.state.return_value = CB.CBManagerStatePoweredOn
@@ -701,6 +820,7 @@ class DashboardTests(unittest.TestCase):
             _, confirm = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             confirm(self.a.NSAlertFirstButtonReturn)
             self.assertTrue(other.controls.valid())
+            self.assertIsNone(other.guide)
             self.assertIsNone(device.pairing_filter)
             self.assertEqual(other.phone.subscriber, "new")
             self.assertFalse(first.phone.subscriber)

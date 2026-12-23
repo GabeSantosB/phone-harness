@@ -18,32 +18,33 @@ the AirPlay code if asked. Mirroring is muted.
 
 <img src="artwork/mirror.svg" width="340" alt="Screen Mirroring in Control Center and the matching BetterMirroring receiver">
 
-For viewing only, you're done. **Already paired?** Click **Choose Bluetooth target…**,
-select this iPhone and go to step 3.
+For viewing only, you’re done. **Already paired?** Open **Paired Devices…**,
+choose this iPhone and go to step 3. This chooses which phone receives input.
+You still start Screen Mirroring on the iPhone.
 
 ### 2. Pair a new iPhone
 
 1. In this phone's tab, click **Pair for Control → Start Pairing**.
-   Allow Bluetooth access on the Mac if asked.
+   Keep the illustrated guide open while you pair. Allow Bluetooth access on the Mac if asked.
 2. On this iPhone, open **Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices**.
-3. Tap your Mac's name. Confirm the Bluetooth codes on both devices only if
+3. **Tap your Mac's name.** Confirm the Bluetooth codes on both devices only if
    they match. If the Mac prompt is hidden, check behind BetterMirroring.
    Cancel if either code is missing or they differ.
 
 <img src="artwork/bluetooth.svg" width="340" alt="Your Mac's name under Bluetooth Devices in AssistiveTouch">
 
-### 3. Turn on touch
+### 3. Turn on Zoom for taps and swipes
 
-Open **Settings → Accessibility → Zoom** on the iPhone. Turn Zoom on and
-leave it at **1×**. If the screen enlarges, double-tap with three fingers.
+On the iPhone, open **Settings → Accessibility → Zoom**. **Leave Zoom on at 1×**
+for taps and swipes. If the screen enlarges, double-tap with three fingers.
 
 <img src="artwork/zoom.svg" width="340" alt="Zoom enabled at 1× and the three-finger double-tap gesture">
 
 ### 4. Check the phone
 
 Keep the iPhone upright. When you see **Input ready**, click **Check Control…**.
-Verify the Bluetooth target and the receiver selected in **Screen Mirroring**
-on that same iPhone. BetterMirroring can't match the two automatically.
+On the iPhone you chose for Bluetooth control, check that **Screen Mirroring**
+shows this tab’s receiver. BetterMirroring can’t match the two automatically.
 Click **Enable Control** only when you're sure.
 
 Click to tap, drag to swipe or type in a text field. **Home** goes to the
@@ -121,8 +122,8 @@ viewer links and phone credentials are never saved with the local tabs.
 
 ## Stop or restart a local session
 
-**Stop Control** frees the Bluetooth target and leaves video running. If
-the target says **In use**, stop control in the indicated tab first.
+**Stop Control** disconnects input and leaves video running. If
+the phone says **In use**, stop control in the indicated tab first.
 The **power button** ends the session. You can reuse that tab for any
 iPhone. Saved phones stay in **Devices**. Closing the window ends all local sessions.
 
@@ -147,8 +148,8 @@ open "$HOME/Applications/BetterMirroring.app"
 Run `./integrations/BetterMirroring/mac/build.sh --watch` to rebuild on changes,
 or use `--reload` for a single update. After signing and self-testing, the
 build reopens the same app and restores local receiver tabs. Cloud viewers disconnect. On
-each iPhone, select its tab's new receiver. Choose the Bluetooth target
-again and verify it. A reload never restores a control assignment.
+each iPhone, select its tab’s new receiver. Open **Paired Devices…**, select your
+phone and verify it again. A reload never restores a control assignment.
 
 ## Verification
 

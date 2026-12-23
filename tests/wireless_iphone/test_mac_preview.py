@@ -418,11 +418,10 @@ class MacTests(unittest.TestCase):
             device.start.assert_called_once_with(existing=True)
             app.action.performClick_(None)  # Cancel the pending request.
             device.stop.assert_called_once()
-            with patch("preview.A.NSAlert") as alerts:
-                app.action.performClick_(None)
-                self.assertIsNone(app.device)
-                _, choose = alerts.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
-                choose(a.NSAlertThirdButtonReturn)
+            app.action.performClick_(None)
+            self.assertIsNone(app.device)
+            self.assertIsNone(app.window.attachedSheet())
+            app.guide.start.performClick_(None)
             device.start.assert_called_with()
             app.disconnect()
 
@@ -514,7 +513,7 @@ class MacTests(unittest.TestCase):
         page = SetupPage.alloc().initWithFrame_(((0, 0), (340, 1)))
         page.build("BetterMirroring ABCD")
         text = " ".join(v.stringValue() for v in page.subviews() if isinstance(v, a.NSTextField))
-        for item in ("Connect iPhone", "Screen Mirroring", "Choose Bluetooth target",
+        for item in ("Connect iPhone", "Screen Mirroring", "Paired Devices",
                      "Pair for Control → Start Pairing",
                      "Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices",
                      "Accessibility → Zoom", "1×", "Check Control", "Enable Control", "Stop Session"):
@@ -703,6 +702,8 @@ class MacTests(unittest.TestCase):
             message, = alert.new.return_value.setInformativeText_.call_args.args
             self.assertIn("No input subscriptions yet.", message)
             self.assertIn(preview.PAIRING_PATH, message)
+            self.assertIn("Zoom on at 1×", message)
+            self.assertIsNotNone(delegate.guide)
             (_, choose) = alert.new.return_value.beginSheetModalForWindow_completionHandler_.call_args.args
             choose(preview.A.NSAlertSecondButtonReturn)
         self.assertIsNone(delegate.device)

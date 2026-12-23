@@ -76,8 +76,8 @@ async def run(action, *, touch=False):
         raise RuntimeError("This receiver requires Windows.")
     if action == "preview":
         from watch import preview
-        print("Use one iPhone and a trusted Wi-Fi network. Programs running as you can read"
-              " and control the connected phone. Close the preview or press Ctrl+C to stop.",
+        print("Use trusted Wi-Fi and pair each iPhone separately. Programs running"
+              " as you can read and control connected phones. Close the preview or press Ctrl+C to stop.",
               flush=True)
         await preview()
         return

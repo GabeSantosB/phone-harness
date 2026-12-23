@@ -17,9 +17,9 @@ Use this command on its own. Stop any other local receiver first. The preview
 uses the same receiver dependencies as `iphone start` and keeps the phone
 out of CLI and agent sessions.
 
-1. Click **Start Session** to start AirPlay and Bluetooth. On the same
+1. Click **Connect iPhone** to start AirPlay and Bluetooth. On the same
    trusted Wi-Fi, open Control Center on your unlocked iPhone.
-   Tap **Screen Mirroring** and select **Phone Harness** with the PC name.
+   Tap **Screen Mirroring** and select **Phone Harness 1** with the PC name.
    If prompted, click **Show AirPlay code** in the window.
 2. For control, the PC needs Bluetooth LE peripheral support. Connect that
    same iPhone to the PC in **Settings > Bluetooth**.
@@ -31,7 +31,7 @@ out of CLI and agent sessions.
    return to the Home screen.
 
 **Stop Control**, Esc and switching windows release input while video continues.
-**Stop Session** stops both links. **Start Again** starts a fresh session in
+The red power button (**Stop Session**) ends that phone's session. **Start Again** starts a fresh session in
 the same window. The standalone preview has no session countdown. Stop the
 session or close the window when finished. The separate `iphone start`
 command retains its ten-minute limit.
@@ -40,11 +40,53 @@ Click the gear or press `Ctrl+,` to open **Settings** and the illustrated **Setu
 **Preferences** saves your appearance setting on this PC. The Windows preview
 always runs muted and ignores audio choices saved by earlier versions.
 
+### Local iPhone tabs (experimental)
+
+1. Click **+** to add another tab. Click **Connect iPhone**
+   in each pane you want to use. Each has its own muted AirPlay receiver.
+2. On each iPhone, choose the matching numbered receiver in Screen Mirroring.
+3. For control, connect the phone to the PC over Bluetooth. In the pane,
+   click the picture or **Choose Phone**. Select the Bluetooth target,
+   verify that it matches the picture and click **Enable Control**. When
+   names look alike, connect the phones one at a time and save each by name.
+
+Use the four-square **Grid** button to see the phones together. Click a
+controlled picture to interact with it. A green outline marks the phone
+receiving keyboard input. Click a view-only picture, **Open**, or a tab to
+see that phone with its full controls. Switching views leaves the streams
+running. Click **×** to close a tab and confirm if it has an active session.
+Closing the last tab returns to setup. Closing the app ends all sessions.
+
+Bluetooth uses one PC accessory. Each connection can control only one
+phone at a time. **Stop Control** releases an unsaved target for use in
+another tab. A saved target stays reserved until that session ends.
+Simultaneous control depends on the Bluetooth adapter. Leave additional
+phones in view-only mode if it drops connections. The CLI remains single-phone.
+
+### Saved phones
+
+Click **Save Phone** below a live picture or in **Devices**. Give it a
+unique name. The app stores that name and, once control is confirmed, a
+fingerprint of the Bluetooth connection in
+`%LOCALAPPDATA%\phone-harness\windows-devices.json`. It never saves the AirPlay
+code or an input grant. The list button opens **Devices**. **Setup** shows
+previous use and **Now** shows the current state of viewing and control.
+**Open** focuses a running tab. **Reconnect** starts
+a new receiver for a saved phone. Choose it on the phone in Screen Mirroring
+and confirm control again. If the saved Bluetooth connection is missing,
+the picture can still be viewed. You can also select a saved Bluetooth
+target on the welcome screen or choose one after connecting.
+
+Use **Rename** to update a label. To forget a phone, stop its session and
+choose **Remove**. This leaves its Windows Bluetooth pairing intact. If the
+pairing changes, remove the old entry and save the new one.
+
 ### Diagnose an unexpected disconnect
 
 The desktop app keeps short lifecycle records in
 `%LOCALAPPDATA%\phone-harness\preview.log` with one previous file at 64 KiB.
-It records UTC timestamps, session events, elapsed time and numeric counters.
+It records UTC timestamps, session numbers, lifecycle events, process exit
+codes, elapsed time and numeric counters.
 It excludes screen and audio content, input, pairing codes and device names.
 The launcher saves the last nonzero receiver exit code in
 `preview-last-exit.log` in the same folder. A code indicates an abnormal
@@ -58,8 +100,7 @@ and check Screen Mirroring.
 ### Check a video that appears frozen
 
 The preview accepts real-time AirPlay audio and discards it without playing
-or recording it. The terminal reports when audio ports open and when
-the first audio packet arrives. The separate CLI receiver is unchanged.
+or recording it. The separate CLI receiver is unchanged.
 
 For a local playback check, set `$env:PHONE_HARNESS_PREVIEW_STATS = "1"`
 in PowerShell before starting the preview. Remove it afterwards with

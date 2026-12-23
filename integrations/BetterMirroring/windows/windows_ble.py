@@ -3,6 +3,7 @@ import asyncio
 from uuid import UUID
 
 from winrt.windows.devices.bluetooth import BluetoothAdapter, BluetoothError
+from winrt.windows.devices.enumeration import DeviceInformation
 from winrt.windows.devices.bluetooth.genericattributeprofile import (
     GattCharacteristicProperties as Prop, GattCommunicationStatus,
     GattLocalCharacteristicParameters, GattLocalDescriptorParameters,
@@ -120,16 +121,42 @@ class Keyboard:
         raise RuntimeError("Advertising failed: " + self.provider.advertisement_status.name)
 
     def clients(self):
-        return {rid: {c.session.device_id.id: c for c in char.subscribed_clients
-                      if c.session.session_status == GattSessionStatus.ACTIVE}
-                for rid, char in self.inputs.items()}
+        result = {}
+        for rid, char in self.inputs.items():
+            peers = result[rid] = {}
+            for client in char.subscribed_clients:
+                session = client.session
+                if session.session_status != GattSessionStatus.ACTIVE:
+                    continue
+                peer = session.device_id.id
+                if not peer or peer in peers:
+                    raise RuntimeError("Cannot distinguish Bluetooth targets.")
+                peers[peer] = client
+        return result
 
     async def send(self, rid, data):
         peers = self.clients()
         ids = set().union(*peers.values())
         if ids != {self.active_id} or self.active_id not in peers[rid]:
             raise RuntimeError("Connection changed. No more input will be sent.")
-        result = await self.inputs[rid].notify_value_async(data, peers[rid][self.active_id])
+        await self._notify(rid, data, peers[rid][self.active_id])
+
+    async def send_to(self, peer, rid, data):
+        # Resolve the exact subscription again for each report, including
+        # key-up and touch release. Never fall back to a broadcast.
+        client = self.clients().get(rid, {}).get(peer)
+        if client is None:
+            raise RuntimeError("This iPhone is no longer subscribed.")
+        await self._notify(rid, data, client)
+
+    @staticmethod
+    async def device_name(peer):
+        # Resolve only an existing subscription, without scanning or pairing.
+        info = await DeviceInformation.create_from_id_async(peer)
+        return info.name if info else ""
+
+    async def _notify(self, rid, data, client):
+        result = await self.inputs[rid].notify_value_async(data, client)
         if result.status != GattCommunicationStatus.SUCCESS:
             raise RuntimeError(f"Bluetooth delivery failed: {result.status.name}")
 

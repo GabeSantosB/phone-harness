@@ -2,6 +2,7 @@
 import base64
 from dataclasses import dataclass, field, replace
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -182,11 +183,42 @@ def catalog():
             sessions = live_sessions(token)
         except (Problem, cloud.CloudError, OSError, ValueError):
             pass  # Leave temporary starts disabled. Saved phones remain usable.
-    return me.get("email") or "Signed in", phones(me, sessions), duration()
+    return phones(me, sessions), duration()
+
+
+def uses_api_key():
+    return bool(os.environ.get("PHONE_HARNESS_API_KEY"))
+
+
+def login_stamp():
+    """Detect a CLI login change without copying credentials into the UI."""
+    try:
+        saved = cloud._auth_path().stat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise Problem("Couldn’t read the CLI login on this Mac.") from None
+    return saved.st_ino, saved.st_mtime_ns
+
+
+def sign_out(expected):
+    with AUTH_LOCK:
+        if uses_api_key():
+            raise Problem("Access comes from PHONE_HARNESS_API_KEY. Remove it from the app environment to sign out.")
+        if expected != login_stamp():
+            raise Problem("The CLI login changed. Refresh before signing out.")
+        # Same token revocation, credential removal and telemetry unlink as
+        # phone-harness cloud logout. Leave the CLI session selection intact.
+        cloud._logout(None)
+        if login_stamp() is not None:
+            raise Problem("Couldn’t confirm sign-out. Refresh to check the CLI login.")
 
 
 def sign_in(cancel, present):
     """The CLI's Clerk device flow. Approval stays in the user's default browser."""
+    if uses_api_key():
+        raise Problem("Remove PHONE_HARNESS_API_KEY from the app environment to use browser sign-in.")
+    before = login_stamp()
     issuer, client = cloud._oauth()
     status, grant = cloud._form_post(issuer + "/oauth/device_authorization", {
         "client_id": client, "scope": "openid profile email offline_access"})
@@ -206,6 +238,8 @@ def sign_in(cancel, present):
             me = cloud._api("GET", "/me", token=result["access_token"], timeout=12)
             with AUTH_LOCK:
                 if not cancel.is_set() and me.get("uid"):
+                    if login_stamp() != before:
+                        raise Problem("The CLI login changed. Refresh to use the current account.")
                     cloud._store_tokens(result, email=me.get("email"))
             return
         if result.get("error") == "slow_down":

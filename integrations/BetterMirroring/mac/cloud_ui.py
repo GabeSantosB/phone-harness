@@ -1,4 +1,5 @@
 """Native phone chooser and one isolated interactive owner viewer per cloud tab."""
+from dataclasses import replace
 from pathlib import Path
 import threading
 import time
@@ -9,11 +10,9 @@ import objc
 import WebKit as W
 
 import cloud_client as api
-from devices import ListDocument, active_phones, line
-from preview_ui import INK, MUTED, PAPER, ReceiverCard, color, icon, label, session_button
+from devices import ListDocument, active_phones, line, states
+from preview_ui import BRAND, CLOUD, GRID, INK, MUTED, PAPER, ReceiverCard, icon, illustration, label, session_button
 
-
-CLOUD = color("315eb4", "94bdff")
 
 VIEWER_LAYOUT = Path(__file__).with_name("cloud_viewer.js").read_text(encoding="utf-8")
 
@@ -66,11 +65,205 @@ def ending(window, phone, accepted, sid=None):
 
 def power(parent, owner):
     b = session_button(parent, "", owner, "endSession:")
+    b.destructive = True
+    b.restyle(False)
     b.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("power", None))
     b.setImagePosition_(A.NSImageOnly)
     b.setToolTip_("End Cloud Session")
     b.setAccessibilityLabel_("End Cloud Session")
     return b
+
+
+def cloud_mark(parent, x, y):
+    logo = illustration(parent, "phone", ((x - 4, y), (32, 32)), "Phone Harness")
+    brand = line(parent, "Phone Harness", x + 29, y + 5, 140, 17)
+    brand.setFont_(A.NSFont.systemFontOfSize_weight_(17, A.NSFontWeightBold))
+    end = round(brand.cell().cellSize().width) + 34
+    suffix = line(parent, "/ cloud", x + end, y + 3, 72, 12, MUTED)
+    suffix.setFont_(A.NSFont.monospacedSystemFontOfSize_weight_(12, A.NSFontWeightMedium))
+    return logo, brand, suffix
+
+
+class CloudAccount(A.NSView):
+    """Settings owns the browser approval flow. The CLI owns the login."""
+    job = code = login = None
+    signing_out = False
+
+    def drawRect_(self, rect):
+        PAPER.setFill()
+        A.NSRectFill(self.bounds())
+        GRID.setFill()
+        w, h = self.bounds().size
+        for x in range(int(w / 2) % 40, int(w), 40):
+            A.NSRectFill(((x, 0), (.5, h)))
+        for y in range(int(h), 0, -40):
+            A.NSRectFill(((0, y), (w, .5)))
+
+    @objc.python_method
+    def build(self, board):
+        self.board = board
+        w, h = self.bounds().size
+        self.logo, self.brand, self.suffix = cloud_mark(self, round((w - 216) / 2), h - 51)
+        self.headline = label(self, 26, A.NSFontWeightBold)
+        self.accent = label(self, 26, A.NSFontWeightBold, BRAND)
+        self.accent.setStringValue_("its own phone.")
+        self.accent.setFrame_(((0, h - 118), (w, 32)))
+        self.card = ReceiverCard.alloc().initWithFrame_(((4, 17), (w - 8, h - 150)))
+        self.addSubview_(self.card)
+        w, h = self.card.bounds().size
+        self.caption = line(self.card, "", 17, h - 34, w - 34, 11, MUTED)
+        self.caption.setFont_(A.NSFont.monospacedSystemFontOfSize_weight_(11, A.NSFontWeightMedium))
+        self.message = label(self.card, 13)
+        self.message.setAlignment_(A.NSTextAlignmentLeft)
+        self.message.setFrame_(((17, h - 89), (w - 34, 52)))
+        self.primary = session_button(self.card, "", self, "retry:")
+        self.primary.setFrame_(((16, 51), (w - 32, 38)))
+        self.primary.setFont_(A.NSFont.systemFontOfSize_weight_(14, A.NSFontWeightSemibold))
+        self.secondary = A.NSButton.buttonWithTitle_target_action_("", self, "retry:")
+        self.secondary.setBordered_(False)
+        self.secondary.setFont_(A.NSFont.systemFontOfSize_(13))
+        self.secondary.setFrame_(((16, 10), (w - 32, 32)))
+        self.card.addSubview_(self.secondary)
+
+    @objc.python_method
+    def display(self, caption, message, action=None, alternate=None, *, signed=False):
+        w, h = self.bounds().size
+        self.headline.setStringValue_("Your cloud account" if signed else "Give your agent")
+        self.headline.setFrame_(((0, h - (104 if signed else 90)), (w, 32)))
+        self.accent.setHidden_(signed)
+        self.caption.setStringValue_(caption)
+        self.message.setStringValue_(message)
+        for item, spec in ((self.primary, action), (self.secondary, alternate)):
+            item.setHidden_(spec is None)
+            item.setTitle_(spec[0] if spec else "")
+            item.setAction_(spec[1] if spec else None)
+        self.primary.brand = bool(action and action[1] == "signIn:")
+        self.primary.restyle(False)
+        self.secondary.setContentTintColor_(INK if signed else CLOUD)
+
+    @objc.python_method
+    def cancel_pending(self):
+        if self.signing_out:
+            return
+        if self.job:
+            self.job.set()
+            self.job = None
+        self.code = None
+        self.message.setStringValue_("")
+
+    @objc.python_method
+    def refresh(self):
+        if self.job or self.signing_out:
+            return
+        if api.uses_api_key():
+            self.display("API KEY", "The app uses an environment API key. Remove it to use browser sign-in.",
+                         signed=True)
+            return
+        try:
+            self.login = api.login_stamp()
+        except api.Problem:
+            self.display("ACCOUNT UNAVAILABLE", "Couldn’t read the CLI login.", ("Retry", "retry:"))
+            return
+        if self.login is None:
+            self.signed_out()
+            return
+        self.display("ACCOUNT", "Checking the shared CLI login…", signed=True)
+        cancel = self.job = threading.Event()
+
+        def check():
+            # Keep the profile, email and token out of the window.
+            api.account()
+            return api.login_stamp()
+
+        def finish(stamp, error):
+            if cancel.is_set():
+                return
+            self.job = None
+            if isinstance(error, api.SignInRequired) or getattr(error, "status", None) == 401:
+                self.signed_out()
+            elif error:
+                self.display("OFFLINE", "Couldn’t check your saved CLI login.", ("Retry", "retry:"),
+                             ("Sign Out…", "confirmLogout:"), signed=True)
+            elif stamp is None:
+                self.signed_out()
+            else:
+                self.login = stamp
+                self.display("SIGNED IN", "BetterMirroring and the Phone Harness CLI share this login on your Mac.",
+                             ("Sign Out…", "confirmLogout:"), signed=True)
+        background(check, finish)
+
+    @objc.python_method
+    def signed_out(self, message="Continue in your browser to sign in to BetterMirroring and the CLI on this Mac."):
+        self.display("SIGN IN", message, ("Sign In with Browser ↗", "signIn:"),
+                     ("No account yet? Create one ↗", "createAccount:"))
+
+    def retry_(self, sender):
+        self.cancel_pending()
+        self.refresh()
+
+    def createAccount_(self, sender):
+        if A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(api.cloud.SIGNUP)):
+            self.signed_out("After creating your account in the browser, sign in here to connect the CLI.")
+        else:
+            self.signed_out("Couldn’t open your browser. Please try again.")
+
+    def signIn_(self, sender):
+        if self.job or self.isHiddenOrHasHiddenAncestor():
+            return
+        cancel = self.job = threading.Event()
+        self.display("SIGN IN", "Opening your browser…", ("Cancel", "retry:"))
+
+        def present(url, code):
+            def show():
+                if cancel.is_set():
+                    return
+                if not A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(url)):
+                    self.cancel_pending()
+                    self.signed_out("Couldn’t open your browser. Please try again.")
+                    return
+                self.code = code
+                self.display("SIGN IN", "Approve the sign-in in your browser. Only show the code if prompted.",
+                             ("Cancel", "retry:"), ("Show one-time code", "showCode:"))
+            main(show)
+
+        def finish(_, error):
+            if cancel.is_set():
+                return
+            self.job = self.code = None
+            if error:
+                self.signed_out("Sign-in didn’t finish. Check your browser and try again.")
+            else:
+                self.refresh()
+        background(lambda: api.sign_in(cancel, present), finish)
+
+    def showCode_(self, sender):
+        if self.code:
+            self.display("SIGN IN", f"One-time code  {self.code}", ("Cancel", "retry:"))
+
+    def confirmLogout_(self, sender):
+        self.display("SIGN OUT ON THIS MAC?", "This signs out the CLI and disconnects cloud viewers. "
+                     "Running sessions can still use credits.", ("Cancel", "retry:"), ("Sign Out", "signOut:"),
+                     signed=True)
+
+    def signOut_(self, sender):
+        if self.job or self.signing_out or self.isHiddenOrHasHiddenAncestor():
+            return
+        expected = self.login
+        self.signing_out = True
+        self.window().done.setEnabled_(False)
+        self.display("ACCOUNT", "Signing out…", signed=True)
+
+        def finish(_, error):
+            self.signing_out = False
+            self.window().done.setEnabled_(True)
+            if error:
+                self.display("SIGN OUT", "Couldn’t confirm sign-out. Refresh to check the CLI login.",
+                             ("Refresh", "retry:"), signed=True)
+                return
+            if self.board:
+                self.board.chooser.disconnect_viewers()
+            self.refresh()
+        background(lambda: api.sign_out(expected), finish)
 
 
 class PhoneChooser(A.NSView):
@@ -80,13 +273,23 @@ class PhoneChooser(A.NSView):
         self.board = board
         self.title = line(self, "Add a phone", 0, 0, 180, 23, bold=True)
         self.done = session_button(self, "Done", self, "done:")
+        self.search = A.NSSearchField.new()
+        self.search.setControlSize_(A.NSControlSizeLarge)
+        self.search.setPlaceholderAttributedString_(F.NSAttributedString.alloc().initWithString_attributes_(
+            "Search phones", {A.NSForegroundColorAttributeName: MUTED}))
+        self.search.setAccessibilityLabel_("Search local and cloud phones")
+        self.search.setToolTip_("Search by name, platform, receiver code or cloud ID")
+        self.search.setSendsSearchStringImmediately_(True)
+        self.search.setTarget_(self)
+        self.search.setAction_("filterPhones:")
+        self.addSubview_(self.search)
         self.new_local = session_button(self, "Set up a new iPhone", board, "addLocal:", True)
         self.new_local.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_("plus", None))
         self.new_local.setImagePosition_(A.NSImageLeft)
         self.new_local.setImageHugsTitle_(True)
         self.new_local.setToolTip_("Mirror a local iPhone with AirPlay")
         self.note = label(self, 12, color=MUTED)
-        self.note.setStringValue_("Closing a cloud tab keeps the session running. Use the power button to end it.")
+        self.note.setStringValue_("Closing a cloud tab keeps the session running.")
         self.scroll = A.NSScrollView.new()
         self.scroll.setHasVerticalScroller_(True)
         self.scroll.setAutohidesScrollers_(True)
@@ -95,17 +298,19 @@ class PhoneChooser(A.NSView):
         self.scroll.setDocumentView_(self.document)
         self.addSubview_(self.scroll)
         self.cloud_header = A.NSView.new()
-        line(self.cloud_header, "Phone Harness Cloud", 0, 25, 210, 15, CLOUD, True)
-        self.identity = line(self.cloud_header, "", 0, 0, 180, 12, MUTED)
-        self.settings = icon(self.cloud_header, board, "settings:", "gearshape", "Cloud settings")
+        self.logo, self.brand, self.suffix = cloud_mark(self.cloud_header, 0, 4)
+        self.account_link = session_button(self.document, "Account Settings…", board, "settings:")
+        self.account_link.setToolTip_("Open Settings → Account")
         self.refresh = icon(self.cloud_header, self, "refresh:", "arrow.clockwise", "Refresh cloud phones")
         self.info = label(self.document, 13, color=MUTED)
         self.info.setAlignment_(A.NSTextAlignmentLeft)
-        self.sign = session_button(self.document, "Sign In…", self, "signIn:")
+        self.login = None
         self.document.addSubview_(self.cloud_header)
         self.job = None
         self.rows = {}
         self.local_rows = {}
+        self.open_rows = {}
+        self.open_snapshot = []
         self.catalog = []
         self.stopping = False
         self.setHidden_(True)
@@ -116,58 +321,139 @@ class PhoneChooser(A.NSView):
         A.NSRectFill(rect)
 
     @objc.python_method
+    def open_sessions(self):
+        # An open tab is a property of this window. A cloud session ID in
+        # the catalog alone may belong to a CLI or a disconnected viewer.
+        opened = []
+        local = active_phones(self.board)
+        for phone in self.board.book.saved.values():
+            pane = local.get(phone)
+            if not pane:
+                continue
+            code = pane.session.name.split()[-1]
+            if pane.session.stopping:
+                status = "Stopping…"
+            elif states(phone, pane)[1] != "Live":
+                status = "Waiting for iPhone"
+            elif pane.pending_phone:
+                status = "Verify phone"
+            else:
+                status = "Live in session"
+            opened.append((phone, pane, pane.session, f"{status} · Local {code}"))
+        for pane in self.board.panes:
+            if not isinstance(pane, CloudPane) or pane.finished or pane.disposed:
+                continue
+            phone = replace(pane.link.phone, sid=pane.link.sid)
+            if not pane.retry.isHidden():
+                status = "Reconnect needed"
+            elif pane.viewer_ready and pane.viewer and pane.deadline > time.time():
+                status = "Live in session"
+            else:
+                status = "Connecting…" if phone.sid else "Starting…"
+            opened.append((phone, pane, pane.link, f"{status} · Cloud"))
+        return opened
+
+    @objc.python_method
+    def sessions_changed(self):
+        if not self.isHidden() and self.open_snapshot != self.open_sessions():
+            self.resize()
+
+    def filterPhones_(self, sender):
+        self.resize()
+        self.document.scrollPoint_((0, 0))
+
+    @objc.python_method
+    def choices(self, terms):
+        def matches(phone, extra=""):
+            if isinstance(phone, api.Phone):
+                text = f"cloud {phone.system} {phone.detail} {phone.display_name()} {phone.id}"
+            else:
+                text = f"local saved iphone {phone.label}"
+            text = f"{text} {extra}".casefold()
+            return all(term in text for term in terms)
+
+        self.open_snapshot = self.open_sessions()
+        local_tabs = set()
+        cloud_tabs = set()
+        for phone, pane, _, _ in self.open_snapshot:
+            if isinstance(pane, CloudPane):
+                cloud_tabs.add((phone.key, phone.sid))
+                # Suppress a stale Start option for the same assigned phone.
+                # Temporary emulators are identified only by their session.
+                if not phone.temporary:
+                    cloud_tabs.add((phone.key, None))
+            else:
+                local_tabs.add(phone)
+        saved = [p for p in self.board.book.saved.values() if p not in local_tabs and matches(p)]
+        cloud = [p for p in self.catalog if (p.key, p.sid) not in cloud_tabs and matches(p)]
+        opened = [item for item in self.open_snapshot if matches(item[0], "open " + item[3])]
+        return saved, cloud, opened
+
+    @objc.python_method
     def resize(self):
         w, h = self.board.root.bounds().size
         self.setFrame_(self.board.root.bounds())
         width = min(w - 32, 500)
         x = round((w - width) / 2)
-        saved = list(self.board.book.saved.values())
-        viewport = min(500, h - 178)
+        terms = self.search.stringValue().casefold().split()
+        saved, cloud, opened = self.choices(terms)
+        viewport = min(570, h - 150)
         compact = viewport < 400
         step, row = (56, 50) if compact else (74, 66)
         title_y, detail_y = (25, 5) if compact else (34, 10)
         local_y = 26 if compact else 32
-        cloud_y = local_y + (step * len(saved) if saved else 32) + (8 if compact else 12)
-        rows_y = cloud_y + (44 if compact else 58)
-        show_sign = not self.sign.isHidden()
-        height = rows_y + step * len(self.catalog) if self.catalog else cloud_y + (144 if show_sign else 104)
-        top = round((h + viewport + 178) / 2)
-        self.title.setFrame_(((x, top - 52), (width - 80, 32)))
-        self.done.setFrame_(((x + width - 66, top - 52), (66, 32)))
-        self.new_local.setFrame_(((x, top - 108), (width, 40)))
-        self.scroll.setFrame_(((x, top - 125 - viewport), (width, viewport)))
-        self.note.setFrame_(((x, top - 171 - viewport), (width, 40)))
+        show_local = bool(saved) or (not terms and not self.board.book.saved)
+        show_cloud = not terms or bool(cloud) or not self.catalog
+        gap = 8 if compact else 12
+        cloud_y = (local_y + (step * len(saved) if saved else 32) + gap) if show_local else 0
+        rows_y = cloud_y + (44 if show_cloud else 0)
+        height = rows_y + (step * len(cloud) if self.catalog else 54)
+        if opened:
+            open_y = height + (gap if height else 0)
+            height = open_y + local_y + step * len(opened)
+        no_results = terms and not (saved or cloud or opened)
+        if no_results:
+            height += 36
+        top = round((h + viewport + 150) / 2)
+        self.title.setFrame_(((x, top - 46), (width - 80, 32)))
+        self.done.setFrame_(((x + width - 66, top - 46), (66, 32)))
+        self.search.setFrame_(((x, top - 94), (width - 190, 34)))
+        self.new_local.setFrame_(((x + width - 180, top - 95), (180, 36)))
+        self.scroll.setFrame_(((x, top - 110 - viewport), (width, viewport)))
+        self.note.setFrame_(((x, top - 145 - viewport), (width, 30)))
         for child in list(self.document.subviews()):
-            if child not in (self.cloud_header, self.info, self.sign):
+            if child not in (self.cloud_header, self.info, self.account_link):
                 child.removeFromSuperview()
         self.rows.clear()
         self.local_rows.clear()
+        self.open_rows.clear()
         self.document.setFrameSize_((width, height))
         width = self.scroll.contentSize().width
         self.document.setFrameSize_((width, height))
-        line(self.document, "Saved on this Mac", 0, 3, width, 15, INK, True)
-        if not saved:
+        if show_local:
+            line(self.document, "Saved on this Mac", 0, 3, width, 15, INK, True)
+        if show_local and not saved:
             line(self.document, self.board.book.error or "No saved iPhones yet.", 0, 31, width, 13, MUTED)
-        active = active_phones(self.board)
+        if no_results:
+            line(self.document, "No matching phones", 0, height - 30, width, 14, MUTED)
         for i, phone in enumerate(saved):
-            pane = active.get(phone)
             card = ReceiverCard.alloc().initWithFrame_(((0, local_y + step * i), (width, row)))
             self.document.addSubview_(card)
-            detail = pane.session.name if pane else "Local iPhone"
             line(card, phone.label, 14, title_y, width - 138, 14, bold=True)
-            line(card, detail, 14, detail_y, width - 138, 12, MUTED)
-            action = "Open" if pane else "Reconnect" if phone.viewed else "Set up"
+            line(card, "Local iPhone", 14, detail_y, width - 138, 12, MUTED)
+            action = "Reconnect" if phone.viewed else "Set up"
             enter = session_button(card, action, self, "local:")
             enter.setFrame_(((width - 108, row / 2 - 16), (96, 32)))
             enter.setAccessibilityLabel_(f"{action} {phone.label} on this Mac")
             self.local_rows[enter] = phone
-        self.cloud_header.setFrame_(((0, cloud_y), (width, 48)))
-        self.identity.setFrame_(((0, 5), (width - 90, 19)))
-        self.refresh.setFrame_(((width - 78, 10), (32, 32)))
-        self.settings.setFrame_(((width - 36, 10), (34, 34)))
-        self.info.setFrame_(((0, cloud_y + 51), (width, 51)))
-        self.sign.setFrame_(((0, cloud_y + 107), (100, 32)))
-        for i, phone in enumerate(self.catalog):
+        self.cloud_header.setHidden_(not show_cloud)
+        self.cloud_header.setFrame_(((0, cloud_y), (width, 40)))
+        self.refresh.setFrame_(((width - 34, 4), (32, 32)))
+        info_width = width if self.account_link.isHidden() else width - 148
+        info_height = min(46, self.info.cell().cellSizeForBounds_(((0, 0), (info_width, 80))).height + 2)
+        self.info.setFrame_(((0, rows_y + (46 - info_height) / 2), (info_width, info_height)))
+        self.account_link.setFrame_(((width - 144, rows_y + 6), (142, 34)))
+        for i, phone in enumerate(cloud):
             card = ReceiverCard.alloc().initWithFrame_(((0, rows_y + step * i), (width, row)))
             self.document.addSubview_(card)
             room = width - (155 if phone.sid else 117)
@@ -191,22 +477,63 @@ class PhoneChooser(A.NSView):
                 button.setAccessibilityLabel_(f"{action} {name}, {phone.detail}")
                 self.rows[button] = phone
 
+        if opened:
+            line(self.document, "Already open", 0, open_y, width, 15, MUTED, True)
+        for i, entry in enumerate(opened):
+            phone, pane, _, detail = entry
+            is_cloud = isinstance(pane, CloudPane)
+            name = phone.display_name() if is_cloud else phone.label
+            can_end = is_cloud and phone.sid and not pane.changing and any(
+                item.key == phone.key and item.sid == phone.sid for item in self.catalog)
+            card = ReceiverCard.alloc().initWithFrame_(((0, open_y + local_y + step * i), (width, row)))
+            card.muted = True
+            self.document.addSubview_(card)
+            left = width - (130 if can_end else 93)
+            title = line(card, name, 14, title_y, left - 24, 14, MUTED, True)
+            title.setLineBreakMode_(A.NSLineBreakByTruncatingMiddle)
+            line(card, detail, 14, detail_y, left - 24, 12, MUTED)
+            enter = session_button(card, "Open", self, "openTab:")
+            enter.setFrame_(((left, row / 2 - 17), (78, 34)))
+            enter.setAccessibilityLabel_(f"Open tab for {name}, {detail}")
+            enter.setToolTip_(f"Open the existing tab for {name}")
+            enter.setEnabled_(not self.stopping)
+            self.open_rows[enter] = entry
+            if is_cloud:
+                self.rows[enter] = phone
+            else:
+                self.local_rows[enter] = phone
+            if can_end:
+                stop = power(card, self)
+                stop.setFrame_(((width - 45, row / 2 - 17), (32, 34)))
+                stop.setAccessibilityLabel_(f"End session on {name}, {phone.detail}")
+                self.rows[stop] = phone
+
+    def openTab_(self, sender):
+        entry = self.open_rows.get(sender)
+        if not entry or self.stopping or self.board.window.attachedSheet():
+            return
+        if entry not in self.open_sessions():
+            self.resize()
+            return
+        # Open is navigation only. Don't run the start/reconnect flows or
+        # change the input association, even if the receiver just stopped.
+        self.board.in_grid = False
+        self.board.show(entry[1])
+
     def local_(self, sender):
         phone = self.local_rows.get(sender)
         if (not self.stopping and phone and self.board.book.saved.get(phone.slot) is phone):
             self.board.listing.open_phone(phone, active_phones(self.board).get(phone))
 
     @objc.python_method
-    def display(self, message="", identity="", sign=False):
-        self.identity.setStringValue_(identity)
-        self.identity.setToolTip_(identity)
-        self.info.setStringValue_(message)
-        self.sign.setHidden_(not sign)
+    def display(self, message="", sign=False):
+        self.info.setStringValue_("Sign in to use cloud phones." if sign else message)
+        self.account_link.setHidden_(not sign)
+        self.search.setEnabled_(not self.stopping)
         self.new_local.setEnabled_(not self.stopping)
         self.info.setHidden_(bool(self.catalog))
         self.refresh.setEnabled_(not self.stopping)
         self.done.setEnabled_(not self.stopping)
-        self.settings.setEnabled_(not self.stopping)
         self.resize()
 
     @objc.python_method
@@ -229,32 +556,42 @@ class PhoneChooser(A.NSView):
         self.task(lambda _: api.catalog(), self.loaded)
 
     @objc.python_method
-    def loaded(self, result, error):
-        if error:
-            self.display(api.explain(error), sign=isinstance(error, api.SignInRequired)
-                         or getattr(error, "status", None) == 401)
+    def sync_login(self):
+        if self.isHidden() or self.job or self.stopping or api.uses_api_key() or self.window().attachedSheet():
             return
-        account, self.catalog, _ = result
-        self.display("No cloud phones available.", account)
+        try:
+            changed = self.login != api.login_stamp()
+        except api.Problem:
+            changed = True
+        if changed:
+            self.refresh_(None)
 
-    def signIn_(self, sender):
-        self.display("Opening sign-in…")
+    @objc.python_method
+    def loaded(self, result, error):
+        try:
+            self.login = api.login_stamp()
+        except api.Problem as problem:
+            self.display(str(problem))
+            return
+        if error:
+            signed_out = isinstance(error, api.SignInRequired) or getattr(error, "status", None) == 401
+            if signed_out:
+                self.disconnect_viewers()
+            self.display(api.explain(error), sign=signed_out)
+            return
+        self.catalog, _ = result
+        if self.catalog:
+            self.disconnect_viewers(except_uid=self.catalog[0].uid)
+        self.display("No cloud phones available.")
 
-        def login(cancel):
-            def present(url, code):
-                def show():
-                    if not cancel.is_set():
-                        self.display(f"Approve sign-in in your browser.\nYour code is {code}.")
-                        A.NSWorkspace.sharedWorkspace().openURL_(F.NSURL.URLWithString_(url))
-                main(show)
-            api.sign_in(cancel, present)
-
-        def complete(_, error):
-            if error:
-                self.display(api.explain(error), sign=True)
-            else:
-                self.refresh_(None)
-        self.task(login, complete)
+    @objc.python_method
+    def disconnect_viewers(self, except_uid=None):
+        # Drop WebKit grants on a shared account change. Never end remote
+        # sessions or move a tab to another account by matching a name.
+        for pane in self.board.panes:
+            if (isinstance(pane, CloudPane) and not pane.finished
+                    and pane.link.phone.uid != except_uid):
+                pane.ended("Account disconnected. Sign in again to reconnect. The session may still be running.")
 
     def done_(self, sender):
         if not self.stopping:
@@ -266,8 +603,12 @@ class PhoneChooser(A.NSView):
             self.job.set()
             self.job = None
         self.catalog = []
+        self.search.setStringValue_("")
+        self.login = None
         self.local_rows.clear()
         self.rows.clear()
+        self.open_rows.clear()
+        self.open_snapshot = []
         self.setHidden_(True)
 
     def choose_(self, sender):
@@ -367,7 +708,7 @@ class CloudPane(F.NSObject):
         self.status.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
         self.retry = session_button(self.view, "Reconnect", self, "reconnect:", True)
         self.stop = icon(self.view, self, "endSession:", "power", "End Cloud Session")
-        self.settings = icon(self.view, board, "settings:", "gearshape", "Cloud settings")
+        self.stop.setContentTintColor_(BRAND)
         self.refresh = session_button(self.view, "Reconnect", self, "reconnect:")
         self.refresh.setToolTip_("Reconnect the viewer to this running session")
         self.refresh.setAccessibilityLabel_("Reconnect cloud viewer")
@@ -377,6 +718,7 @@ class CloudPane(F.NSObject):
         self.actions = {}
         self.clear_buttons()
         self.viewer = None
+        self.viewer_ready = False
         self.timer = None
         self.disposed = self.busy = self.finished = self.changing = False
         self.deadline = self.next_check = 0
@@ -408,6 +750,7 @@ class CloudPane(F.NSObject):
         self.refresh.setHidden_(self.viewer is None)
         if hasattr(self, "tile"):
             self.tile.update(self, self.dashboard.current is self)
+            self.dashboard.chooser.sessions_changed()
 
     @objc.python_method
     def already_open(self, phone):
@@ -513,6 +856,7 @@ class CloudPane(F.NSObject):
 
     def webView_didFinishNavigation_(self, view, nav):
         if view == self.viewer:
+            self.viewer_ready = True
             self.notice("Viewer open")
             self.fetch_buttons(view)
             if self.dashboard.showing(self):
@@ -683,7 +1027,7 @@ class CloudPane(F.NSObject):
             if error:
                 self.ended(api.explain(error))
                 return
-            _, phones, minutes = result
+            phones, minutes = result
             matches = [p for p in phones if p.key == link.phone.key
                        and (not p.temporary or not p.sid or p.sid == link.sid)]
             if len(matches) != 1 or not matches[0].available:
@@ -748,10 +1092,9 @@ class CloudPane(F.NSObject):
         y = footer - 40 if self.actions else 6
         self.divider.setHidden_(not self.viewer)
         self.divider.setFrame_(((0, footer - 1), (w, 2)))
-        self.status.setFrame_(((16, y + 7), (w - (224 if self.viewer else 120), 18)))
-        self.refresh.setFrame_(((w - 200, y), (98, 32)))
-        self.stop.setFrame_(((w - 90, y), (32, 32)))
-        self.settings.setFrame_(((w - 44, y), (32, 32)))
+        self.status.setFrame_(((16, y + 7), (w - (178 if self.viewer else 72), 18)))
+        self.refresh.setFrame_(((w - 154, y), (98, 32)))
+        self.stop.setFrame_(((w - 44, y), (32, 32)))
         self.layout_buttons(w - 32)
         self.position_message()
         if self.viewer:
@@ -765,6 +1108,7 @@ class CloudPane(F.NSObject):
 
     @objc.python_method
     def unload(self):
+        self.viewer_ready = False
         self.clear_buttons()
         if self.viewer:
             self.viewer.setNavigationDelegate_(None)

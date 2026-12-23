@@ -180,7 +180,12 @@ class MacTests(unittest.TestCase):
         window = owner.window
         window.setContentSize_(window.contentMinSize())
         owner.layout()
-        gear = owner.settings_button
+        from dashboard import Dashboard
+        board = Dashboard.new()
+        board.build(owner)
+        gear = board.settings_button
+        self.assertIs(gear.superview(), board.root)
+        self.assertGreaterEqual(gear.frame().origin.y, board.root.bounds().size.height - 42)
         self.assertEqual(gear.title(), "")
         self.assertIsNotNone(gear.image())
         self.assertEqual(gear.accessibilityLabel(), "Settings")
@@ -196,7 +201,7 @@ class MacTests(unittest.TestCase):
         title = next(v for v in header if isinstance(v, a.NSTextField))
         self.assertEqual(title.stringValue(), "Settings\nBetter Mirroring by Phone Harness")
         self.assertAlmostEqual(a.NSMidY(title.frame()), a.NSMidY(logo.frame()), delta=2)
-        self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Cloud", "Setup"])
+        self.assertEqual([t.title() for t in panel.tabs], ["Preferences", "Account", "Cloud", "Setup"])
         self.assertFalse(panel.preferences.isHidden())
         self.assertTrue(panel.guide.isHidden())
         for theme in (1, 2):
@@ -210,18 +215,25 @@ class MacTests(unittest.TestCase):
                 self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), upcoming.frame()))
                 self.assertLessEqual(upcoming.fittingSize().width, upcoming.frame().size.width)
                 self.assertTrue(a.NSContainsRect(panel.preferences.bounds(), panel.note.frame()))
+                with patch("cloud_client.login_stamp", return_value=None):
+                    panel.account_tab.performClick_(None)
+                self.assertFalse(panel.account.isHidden())
+                for item in [*panel.tabs, panel.account.primary, panel.account.secondary]:
+                    self.assert_button_clickable(panel.contentView(), item)
+                self.assert_settings_header_visible(panel)
                 panel.cloud_tab.performClick_(None)
+                self.assertTrue(panel.account.isHidden())
                 self.assertFalse(panel.cloud.isHidden())
                 self.assertTrue(panel.preferences.isHidden())
                 self.assertTrue(panel.guide.isHidden())
                 for item in panel.cloud.subviews():
                     self.assertTrue(a.NSContainsRect(panel.cloud.bounds(), item.frame()))
                 self.assert_settings_header_visible(panel)
-                panel.tabs[2].performClick_(None)
+                panel.setup_tab.performClick_(None)
                 self.assertTrue(panel.cloud.isHidden())
                 self.assertTrue(panel.preferences.isHidden())
                 self.assertFalse(panel.guide.isHidden())
-                self.assertEqual(panel.tabs[2].accessibilityValue(), 1)
+                self.assertEqual(panel.setup_tab.accessibilityValue(), 1)
                 panel.page.scrollPoint_((0, panel.page.bounds().size.height))
                 bottom = panel.page.visibleRect()
                 self.assertGreater(bottom.origin.y, 0)
@@ -396,7 +408,8 @@ class MacTests(unittest.TestCase):
                 app.layout()
                 with self.subTest(live=live, size=size):
                     self.assert_button_clickable(root, power)
-                    self.assertFalse(a.NSIntersectsRect(power.frame(), app.settings_button.frame()))
+                    self.assertFalse(hasattr(app, "settings_button"))
+                    self.assertLessEqual(a.NSMaxX(power.frame()), size[0])
                     for choice in (app.existing, app.action):
                         self.assert_button_clickable(root, choice)
                         self.assertEqual(choice.isDescendantOf_(app.welcome.fields), not live)
@@ -454,7 +467,7 @@ class MacTests(unittest.TestCase):
             self.assertEqual(app.welcome.code.stringValue(), first.pin)
             self.assertEqual(app.status.stringValue(), "Waiting for iPhone")
             self.assertFalse(app.stop_button.isHidden())
-            self.assert_button_clickable(app.window.contentView(), app.settings_button)
+            self.assertFalse(hasattr(app, "settings_button"))
             self.assert_button_clickable(app.window.contentView(), app.stop_button)
             self.assert_button_clickable(app.window.contentView(), app.details_button)
             self.assert_button_clickable(app.window.contentView(), app.action)

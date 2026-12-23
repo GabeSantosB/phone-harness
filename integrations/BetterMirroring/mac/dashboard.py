@@ -5,11 +5,11 @@ import AppKit as A
 import Foundation as F
 import objc
 
-from preview_ui import (INK, LINE, MUTED, PAPER, POSITIVE, SOFT, SURFACE, ReceiverCard, button,
+from preview_ui import (CLOUD, EXPAND, INK, LINE, MUTED, PAPER, POSITIVE, SOFT, SURFACE, ReceiverCard, button,
                         button_shape, icon, label, session_button)
 from reload_state import parse_layout
 from devices import Devices, PhoneBook
-from cloud_ui import BUTTON_STYLE, CLOUD, CloudPane, PhoneChooser
+from cloud_ui import BUTTON_STYLE, CloudPane, PhoneChooser
 
 
 class BoardSurface(A.NSView):
@@ -176,7 +176,7 @@ class Tile:
         self.card = TileCard.new()
         board.tiles.addSubview_(self.card)
         self.expand = icon(self.card, board, "expand:", "arrow.up.left.and.arrow.down.right.circle.fill", "Expand")
-        self.expand.setContentTintColor_(A.NSColor.systemGreenColor())
+        self.expand.setContentTintColor_(EXPAND)
         self.expand.setSymbolConfiguration_(
             A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(17, A.NSFontWeightMedium))
         self.tools = icon(self.card, board, "controls:", "slider.horizontal.3", "Phone controls")
@@ -319,6 +319,9 @@ class Tile:
             return
         session = pane.session
         code = self.code
+        image = A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
+            "iphone" if session else "plus.rectangle", None)
+        self.tab.setImage_(image)
         self.tab.setTitle_(code)
         self.tab.setAccessibilityLabel_(f"Receiver {code}" if session else "Connection setup")
         self.tab.setToolTip_(None)
@@ -328,10 +331,13 @@ class Tile:
             if pane.controls:
                 self.tab.setTitle_(f"{code} · {pane.phone.label}")
                 if self.tab.fittingSize().width > self.tab.bounds().size.width:
+                    self.tab.setImage_(None)
+                    self.tab.setFont_(A.NSFont.systemFontOfSize_weight_(
+                        11, A.NSFontWeightSemibold if selected else A.NSFontWeightRegular))
+                if self.tab.fittingSize().width > self.tab.bounds().size.width:
                     self.tab.setTitle_(code)
+                    self.tab.setImage_(image)
         self.tab.setContentTintColor_(INK if selected else MUTED)
-        self.tab.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
-            "iphone" if session else "plus.rectangle", None))
         title = f"Close receiver {code}" if session else "Close setup tab"
         self.close.setAccessibilityLabel_(title)
         self.close.setToolTip_(title)
@@ -399,6 +405,9 @@ class GridControls(A.NSView):
     @objc.python_method
     def add_item(self, key, title, symbol, width):
         item = session_button(self, title, self, "invoke:")
+        if symbol == "power":
+            item.destructive = True
+            item.restyle(False)
         item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
         item.setToolTip_(f"{title} · {self.pane.tile.title}")
         item.setAccessibilityLabel_(item.toolTip())
@@ -509,6 +518,7 @@ class Dashboard(F.NSObject):
             "square.grid.2x2.fill", None))
         self.toggle.setAccessibilityRole_(A.NSAccessibilityCheckBoxRole)
         self.directory = icon(self.root, self, "devices:", "list.bullet", "Local devices")
+        self.settings_button = icon(self.root, self, "settings:", "gearshape", "Settings")
         self.tools = GridControls.new()
         self.tools.build(self)
         self.book = PhoneBook()
@@ -611,6 +621,7 @@ class Dashboard(F.NSObject):
         self.chooser.refresh_(None)
         self.layout()
         self.chooser.document.scrollPoint_((0, 0))
+        self.window.makeFirstResponder_(self.chooser.search)
 
     def addLocal_(self, sender):
         self.show(self.blank_tab())
@@ -776,14 +787,16 @@ class Dashboard(F.NSObject):
         listing = not self.listing.isHidden() or not self.chooser.isHidden()
         if (listing or not self.in_grid) and self.tools.pane:
             self.tools.bind(None)
-        for control in (self.strip, self.toggle, self.plus, self.directory):
+        for control in (self.strip, self.toggle, self.plus, self.directory, self.settings_button):
             control.setHidden_(listing or self.tools.pane is not None)
 
     def settings_(self, sender):
+        if self.window.attachedSheet():
+            return
         owner = self.first if isinstance(self.current, CloudPane) else self.current
         owner.settings_(sender)
-        if owner.setup and (isinstance(self.current, CloudPane) or not self.chooser.isHidden()):
-            owner.setup.changeTab_(owner.setup.cloud_tab)
+        if owner.setup and sender == self.chooser.account_link:
+            owner.setup.changeTab_(owner.setup.account_tab)
 
     @objc.python_method
     def layout(self):
@@ -795,18 +808,19 @@ class Dashboard(F.NSObject):
         self.sync_strip()
         self.tools.setFrame_(((0, h - bar), (w, bar)))
         self.tools.resize()
-        self.directory.setFrame_(((w - 118, h - 37), (32, 32)))
-        self.toggle.setFrame_(((w - 80, h - 37), (32, 32)))
+        spacing = 34 if w < 440 else 38
+        for i, item in enumerate((self.settings_button, self.plus, self.toggle, self.directory)):
+            item.setFrame_(((w - 40 - spacing * i, h - 37), (32, 32)))
         self.toggle.setContentTintColor_(POSITIVE if self.in_grid else INK)
         self.toggle.setState_(int(self.in_grid))
         self.toggle.setAccessibilityValue_(int(self.in_grid))
         self.toggle.setToolTip_("Turn off grid view" if self.in_grid else "Show all phones")
-        self.plus.setFrame_(((w - 42, h - 37), (32, 32)))
-        resized = self.strip.frame().size.width != w - 126
-        self.strip.setFrame_(((3, h - bar), (w - 126, bar)))
-        minimum = 128 if any(p.tile.header.cloud for p in self.panes) else 110
-        tab_width = max(minimum, min(160, int((w - 126) / n)))
-        self.tabs.setFrameSize_((max(n * tab_width, w - 126), bar))
+        room = self.directory.frame().origin.x - 8
+        resized = self.strip.frame().size.width != room
+        self.strip.setFrame_(((3, h - bar), (room, bar)))
+        minimum = 116 if any(p.tile.header.cloud for p in self.panes) else 110
+        tab_width = max(minimum, min(160, int(room / n)))
+        self.tabs.setFrameSize_((max(n * tab_width, room), bar))
         self.grid.setHidden_(not self.in_grid or listing)
         self.grid.setFrame_(body)
         width, height = self.grid.contentSize()

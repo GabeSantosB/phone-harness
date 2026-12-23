@@ -1,7 +1,9 @@
 """No real account, radio, browser sign-in or cloud sessions."""
 from dataclasses import replace
 from importlib.util import find_spec
+import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -37,22 +39,22 @@ class CloudTests(unittest.TestCase):
 
     def test_only_catalog_choices_including_empty_saved_profile(self):
         self.http.return_value = []
-        ios, saved, temporary = api.catalog()[1]
+        ios, saved, temporary = api.catalog()[0]
         self.assertEqual([p.id for p in (ios, saved, temporary)], ["studio", "saved", ""])
         self.assertEqual((saved.label, temporary.label), ("Android", "Android"))
         self.assertEqual((saved.detail, temporary.detail), ("Saved", "Temporary"))
         self.assertNotEqual(saved.key, temporary.key)
         self.me["available"][1]["state"] = "empty"
         self.me["available"][2].update(state="resetting", session=None)
-        rows = api.catalog()[1]
+        rows = api.catalog()[0]
         self.assertFalse(rows[0].available)
         self.assertTrue(rows[1].available)
         self.me["available"] = []
-        self.assertFalse(api.catalog()[1])
+        self.assertFalse(api.catalog()[0])
 
     def test_temporary_start_has_no_profile_and_cannot_control_or_end_saved_session(self):
         self.http.side_effect = [[], [], {"id": "abc"}]
-        link = api.Connection(api.catalog()[1][-1])
+        link = api.Connection(api.catalog()[0][-1])
         link.open(15)
         self.assertEqual(self.http.call_args.args, ("POST", "/sessions", {
             "platform": "android", "kind": "emulator", "timeout_seconds": 900}))
@@ -70,9 +72,9 @@ class CloudTests(unittest.TestCase):
     def test_temporary_sessions_reopen_by_id_and_do_not_duplicate_on_stale_start(self):
         running = info(platform="android", kind="emulator", device_id=None, profile=None)
         self.http.return_value = []
-        fresh = api.catalog()[1][-1]
+        fresh = api.catalog()[0][-1]
         self.http.return_value = [info(), dict(running, profile="saved"), running, dict(running, id="second")]
-        ios, saved, first, second = api.catalog()[1]
+        ios, saved, first, second = api.catalog()[0]
         self.assertEqual((first.sid, second.sid), ("abc", "second"))
         with self.assertRaises(api.Problem):
             api.Connection(fresh).open(15)
@@ -84,7 +86,7 @@ class CloudTests(unittest.TestCase):
 
     def test_session_lookup_failure_disables_temporary_start_only(self):
         self.http.side_effect = TimeoutError()
-        ios, saved, temporary = api.catalog()[1]
+        ios, saved, temporary = api.catalog()[0]
         self.assertTrue(ios.available and saved.available)
         self.assertFalse(temporary.available)
 
@@ -328,6 +330,50 @@ class CloudTests(unittest.TestCase):
             store.assert_not_called()
 
 
+class SharedLoginTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, PHONE_HARNESS_HOME=folder))
+        os.environ.pop("PHONE_HARNESS_API_KEY", None)
+        self.post = self.enterContext(patch.object(api.cloud, "_form_post", return_value=(200, {})))
+        self.enterContext(patch.object(api.cloud, "_oauth", return_value=("https://example.invalid", "test")))
+        self.enterContext(patch.object(api.cloud, "attached", return_value=None))
+        self.unlink = self.enterContext(patch.object(api.cloud.telemetry, "unlink_user"))
+
+    def test_browser_login_and_logout_share_cli_credentials_only(self):
+        self.post.side_effect = [
+            (200, dict(verification_uri="https://example.invalid/login", device_code="test", user_code="shown")),
+            (200, dict(access_token="access", refresh_token="refresh")), (200, {}), (200, {})]
+        cancel = Mock()
+        cancel.wait.return_value = cancel.is_set.return_value = False
+        api.cloud._save_state({"test": "keep selection"})
+        with patch.object(api.cloud, "_api", return_value=account()):
+            api.sign_in(cancel, Mock())
+        self.assertEqual(api.cloud._bearer(), "access")
+        stamp = api.login_stamp()
+        self.assertIsNotNone(stamp)
+        api.sign_out(stamp)
+        self.assertEqual([call.args[1]["token_type_hint"] for call in self.post.call_args_list[-2:]],
+                         ["refresh_token", "access_token"])
+        self.assertIsNone(api.login_stamp())
+        self.assertIsNone(api.cloud._bearer(required=False))
+        self.unlink.assert_called_once()
+        self.assertEqual(api.cloud._load_state()["test"], "keep selection")
+
+    def test_cli_account_change_and_api_key_override_protect_new_login(self):
+        api.cloud._store_tokens({"access_token": "first"})
+        before = api.login_stamp()
+        api.cloud._store_tokens({"access_token": "next"})
+        with self.assertRaisesRegex(api.Problem, "login changed"):
+            api.sign_out(before)
+        with patch.dict(os.environ, PHONE_HARNESS_API_KEY="override"):
+            with self.assertRaisesRegex(api.Problem, "API_KEY"):
+                api.sign_out(api.login_stamp())
+        self.assertEqual(api.cloud._bearer(), "next")
+        self.post.assert_not_called()
+        self.unlink.assert_not_called()
+
+
 @unittest.skipUnless(sys.platform == "darwin" and find_spec("WebKit") and find_spec("CoreBluetooth"),
                      "macOS cloud viewer needs WebKit and PyObjC")
 class CloudWindowTests(unittest.TestCase):
@@ -350,7 +396,7 @@ class CloudWindowTests(unittest.TestCase):
         self.phone = api.phones(self.me)[0]
         self.duration = self.enterContext(patch.object(api, "duration", return_value=15))
         self.catalog = self.enterContext(patch.object(api, "catalog", return_value=(
-            self.me["email"], api.phones(self.me), 15)))
+            api.phones(self.me), 15)))
         self.enterContext(patch.object(api, "account_token", return_value="private"))
         self.check = self.enterContext(patch.object(api.Connection, "check", return_value=api.Loading("Starting…")))
         self.http = self.enterContext(patch.object(api.cloud, "_api"))
@@ -436,9 +482,14 @@ class CloudWindowTests(unittest.TestCase):
         b = self.board
         self.catalog.side_effect = api.SignInRequired()
         b.add_(None)
-        self.pump(lambda: not b.chooser.sign.isHidden())
+        self.pump(lambda: not b.chooser.account_link.isHidden())
         self.assertFalse(b.chooser.scroll.isHidden())
         self.assertTrue(b.chooser.new_local.isEnabled())
+        with patch.object(api, "login_stamp", return_value=None):
+            panel = self.open_settings(b.chooser.account_link)
+        self.assertFalse(panel.account.isHidden())
+        self.assertEqual(panel.account.caption.stringValue(), "SIGN IN")
+        self.assertTrue(panel.cloud.isHidden())
         self.catalog.side_effect = None
         b.chooser.refresh_(None)
         self.pump(lambda: bool(b.chooser.rows))
@@ -462,7 +513,7 @@ class CloudWindowTests(unittest.TestCase):
 
     def set_catalog(self, sid, minutes=15):
         self.me.update(account(sid))
-        self.catalog.return_value = self.me["email"], api.phones(self.me), minutes
+        self.catalog.return_value = api.phones(self.me), minutes
         self.duration.return_value = minutes
         return api.phones(self.me)[0]
 
@@ -529,7 +580,7 @@ class CloudWindowTests(unittest.TestCase):
         for other in (replace(self.phone, uid="other"), replace(self.phone, platform="android"),
                       replace(self.phone, id="different")):
             self.assertIsNone(self.board.cloud_tab(other))
-        self.catalog.return_value = ("Another", [replace(self.phone, uid="other")], 15)
+        self.catalog.return_value = ([replace(self.phone, uid="other")], 15)
         with patch("cloud_ui.confirm") as prompt:
             pane.retry.performClick_(None)
             self.pump(lambda: not pane.changing)
@@ -634,7 +685,7 @@ class CloudWindowTests(unittest.TestCase):
         self.assertIsNone(b.cloud_tab(replace(tab.link.phone, sid="other")))
         self.assertIsNone(b.cloud_tab(api.phones(self.me)[1]))
         tab.ended()
-        self.catalog.return_value = ("test", [replace(tab.link.phone, sid="other")], 15)
+        self.catalog.return_value = ([replace(tab.link.phone, sid="other")], 15)
         tab.reconnect_(None)
         self.pump(lambda: not tab.changing)
         self.assertTrue(tab.finished)
@@ -677,6 +728,231 @@ class CloudWindowTests(unittest.TestCase):
         chooser.resize()
         self.assertGreater(chooser.document.frame().size.height, chooser.scroll.contentSize().height)
         self.assertEqual(len(chooser.local_rows), 9)
+
+    def test_add_filters_local_cloud_and_open_tabs_without_starting_or_sending(self):
+        from devices import Phone
+        from .test_mac_dashboard import DashboardTests
+        from .test_mac_preview import MacTests
+        from preview_ui import apply_appearance
+        b, chooser = self.board, self.board.chooser
+        DashboardTests.start(self, self.first, "A123", "green")
+        local = self.first.phone
+        local.slot, local.label = "desk", "Studio Desk"
+        b.book.saved = {"desk": local, "test": Phone("Studio Lab", viewed=True, slot="test")}
+        pane = self.open_test_viewer(self.phone)
+        b.toggle.performClick_(None)
+        b.plus.performClick_(None)
+        self.pump(lambda: chooser.job is None)
+        self.assertEqual(len(chooser.open_rows), 2)
+        self.assertIn("Connecting", next(b for b, r in chooser.open_rows.items() if r[1] is pane).accessibilityLabel())
+        self.http.return_value = {"ops": ["nav.home"]}
+        pane.webView_didFinishNavigation_(pane.viewer, None)
+        self.pump(lambda: bool(pane.actions))
+        self.http.reset_mock()
+        self.assertIsNotNone(chooser.logo.image())
+        self.assertEqual(chooser.brand.stringValue(), "Phone Harness")
+        self.assertEqual(chooser.suffix.stringValue(), "/ cloud")
+        self.assertIsNotNone(chooser.search.currentEditor())
+        for theme in (1, 2):
+            apply_appearance(theme)
+            self.window.setContentSize_((555, 720))
+            b.layout()
+            buttons = [*chooser.rows, *chooser.local_rows]
+            last_available = max(self.a.NSMaxY(btn.superview().frame()) for btn in buttons
+                                 if btn not in chooser.open_rows and btn.title())
+            for btn in chooser.open_rows:
+                self.assertGreater(btn.superview().frame().origin.y, last_available)
+                self.assertTrue(btn.superview().muted)
+                self.assertIn("Live in session", btn.accessibilityLabel())
+                MacTests().assert_button_clickable(b.root, btn)
+            MacTests().assert_button_clickable(b.root, chooser.refresh)
+            self.assertFalse(hasattr(chooser, "logout"))
+        chooser.search.currentEditor().insertText_replacementRange_("STudio", (0, 0))
+        self.pump(lambda: len(chooser.rows) == 2)
+        self.assertEqual(len(chooser.local_rows), 2)
+        self.assertEqual(len(chooser.open_rows), 2)
+        for term, counts in [("a123", (1, 0)), ("android saved", (0, 1)), ("unknown", (0, 0)),
+                             ("local", (2, 0)), ("cloud live", (0, 2))]:
+            chooser.search.setStringValue_(term)
+            chooser.filterPhones_(None)
+            self.assertEqual((len(chooser.local_rows), len(chooser.rows)), counts)
+        self.catalog.assert_called_once()
+        original = list(b.panes)
+        with patch.object(b, "open_cloud") as start:
+            next(iter(chooser.open_rows)).performClick_(None)
+            start.assert_not_called()
+        self.assertTrue(b.showing(pane))
+        self.assertEqual(b.panes, original)
+        self.assertEqual(chooser.search.stringValue(), "")
+        b.toggle.performClick_(None)
+        b.plus.performClick_(None)
+        with patch("preview.Session") as start:
+            next(btn for btn, row in chooser.open_rows.items() if row[1] is self.first).performClick_(None)
+            start.assert_not_called()
+        self.assertTrue(b.showing(self.first))
+        self.assertEqual(b.panes, original)
+        self.http.assert_not_called()
+
+    def test_add_keeps_cli_only_sessions_distinct_and_rejects_stale_open(self):
+        b, chooser = self.board, self.board.chooser
+        pane = self.open_test_viewer(self.phone)
+        other = replace(self.phone, sid="replacement")
+        self.catalog.return_value = ([other], 15)
+        b.show(self.first)
+        b.add_(None)
+        self.pump(lambda: chooser.job is None)
+        self.assertEqual(len(chooser.open_rows), 1)
+        stale = next(iter(chooser.open_rows))
+        cli = next(btn for btn, phone in chooser.rows.items() if phone is other and btn.title())
+        self.assertEqual(cli.title(), "Open")
+        self.assertFalse(cli.superview().muted)
+        pane.viewer_failed(pane.viewer)
+        self.assertIn("Reconnect needed", next(iter(chooser.open_rows)).accessibilityLabel())
+        pane.ended()
+        chooser.openTab_(stale)
+        self.assertFalse(chooser.open_rows)
+        self.assertFalse(chooser.isHidden())
+        self.assertIs(b.current, self.first)
+        self.http.assert_not_called()
+
+    def open_settings(self, sender=None):
+        owner = self.first
+        with patch.object(owner, "window") as window:
+            window.attachedSheet.return_value = None
+            window.contentView.return_value = self.board.root
+            (sender or self.board.settings_button).performClick_(None)
+            window.beginSheet_completionHandler_.assert_called_once()
+        return owner.setup
+
+    def test_account_browser_approval_keeps_private_data_out_of_view(self):
+        panel = self.open_settings()
+        page = panel.account
+        self.enterContext(patch.object(api, "uses_api_key", return_value=False))
+        stamp = self.enterContext(patch.object(api, "login_stamp", return_value=None))
+        workspace = self.enterContext(patch("cloud_ui.A.NSWorkspace")).sharedWorkspace.return_value
+        workspace.openURL_.return_value = True
+        panel.account_tab.performClick_(None)
+        page.secondary.performClick_(None)
+        self.assertEqual(workspace.openURL_.call_args.args[0].absoluteString(), api.cloud.SIGNUP)
+        self.assertEqual(page.caption.stringValue(), "SIGN IN")
+        waiting = threading.Event()
+        self.addCleanup(waiting.set)
+
+        def pending(cancel, present):
+            present("https://example.invalid/approve?private=hidden", "sample-code")
+            waiting.wait(3)
+            if not cancel.is_set():
+                stamp.return_value = (1, 2)
+
+        with patch.object(api, "sign_in", side_effect=pending):
+            page.primary.performClick_(None)
+            self.pump(lambda: page.code is not None)
+            self.assertNotIn("sample-code", page.message.stringValue())
+            self.assertNotIn("private", page.message.stringValue())
+            page.secondary.performClick_(None)
+            self.assertIn("sample-code", page.message.stringValue())
+            panel.cloud_tab.performClick_(None)
+            self.assertIsNone(page.code)
+            self.assertNotIn("sample-code", page.message.stringValue())
+            panel.account_tab.performClick_(None)
+            self.assertEqual(page.caption.stringValue(), "SIGN IN")
+            page.primary.performClick_(None)
+            self.pump(lambda: page.code is not None)
+            waiting.set()
+            self.pump(lambda: page.caption.stringValue() == "SIGNED IN")
+        self.assertIsNone(page.code)
+        for field in (page.caption, page.message, page.headline):
+            self.assertNotIn(self.me["email"], field.stringValue())
+            self.assertNotIn("private", field.stringValue())
+        self.http.assert_not_called()
+
+    def test_account_errors_never_render_raw_responses_or_keys(self):
+        panel = self.open_settings()
+        page = panel.account
+        with patch.object(api, "login_stamp", return_value=None), patch.object(api, "sign_in",
+                side_effect=api.Problem("private response")):
+            panel.account_tab.performClick_(None)
+            page.primary.performClick_(None)
+            self.pump(lambda: page.job is None)
+            self.assertNotIn("private", page.message.stringValue())
+        with patch.dict(os.environ, PHONE_HARNESS_API_KEY="private-key"):
+            page.refresh()
+            self.assertEqual(page.caption.stringValue(), "API KEY")
+            self.assertNotIn("private-key", page.message.stringValue())
+            self.assertTrue(page.primary.isHidden())
+
+    def test_sign_out_requires_confirmation_disconnects_only_cloud_and_keeps_session(self):
+        from .test_mac_dashboard import DashboardTests
+        b, chooser = self.board, self.board.chooser
+        local = DashboardTests.start(self, self.first, "A123", "green")
+        pane = self.open_test_viewer(self.phone)
+        panel = self.open_settings()
+        with patch.object(api, "login_stamp", return_value=(1, 2)) as stamp, patch.object(api, "sign_out") as logout:
+            panel.account_tab.performClick_(None)
+            account = panel.account
+            self.pump(lambda: not account.job)
+            self.assertEqual(account.caption.stringValue(), "SIGNED IN")
+            self.assertNotIn(self.me["email"], account.message.stringValue())
+            account.primary.performClick_(None)
+            logout.assert_not_called()
+            self.assertIn("CLI", account.message.stringValue())
+            self.assertIn("credits", account.message.stringValue())
+            account.primary.performClick_(None)
+            self.pump(lambda: not account.job)
+            logout.assert_not_called()
+            account.primary.performClick_(None)
+            stamp.return_value = None
+            account.secondary.performClick_(None)
+            self.pump(lambda: not account.signing_out)
+            logout.assert_called_once_with((1, 2))
+            self.assertEqual(account.caption.stringValue(), "SIGN IN")
+        self.assertTrue(pane.finished)
+        self.assertIsNone(pane.viewer)
+        self.assertIs(self.first.session, local)
+        self.assertTrue(local.screen.usable())
+        self.http.assert_not_called()
+
+    def test_open_menu_refreshes_changed_cli_account_without_reusing_viewer(self):
+        b, chooser = self.board, self.board.chooser
+        pane = self.open_test_viewer(self.phone)
+        with patch.object(api, "login_stamp", return_value=(1, 2)) as stamp:
+            b.add_(None)
+            self.pump(lambda: chooser.job is None)
+            self.first.windowDidBecomeKey_(None)
+            self.catalog.assert_called_once()
+            self.catalog.return_value = ([replace(self.phone, uid="different")], 15)
+            stamp.return_value = (3, 4)
+            self.first.windowDidBecomeKey_(None)
+            self.pump(lambda: chooser.job is None)
+        self.assertFalse(hasattr(chooser, "identity"))
+        self.assertEqual(chooser.login, (3, 4))
+        self.assertIsNone(pane.viewer)
+        self.assertFalse(chooser.open_rows)
+        self.assertEqual(len(chooser.rows), 2)
+        self.http.assert_not_called()
+
+    def test_add_does_not_identify_pending_saved_control_as_live(self):
+        from devices import Phone
+        from .test_mac_dashboard import DashboardTests
+        b, chooser = self.board, self.board.chooser
+        session = DashboardTests.start(self, self.first, "A123", "green")
+        phone = Phone("Desk", viewed=True, slot="test")
+        b.book.saved = {phone.slot: phone}
+        self.first.pending_phone = phone
+        b.add_(None)
+        self.pump(lambda: chooser.job is None)
+        self.assertIn("Verify phone", next(iter(chooser.open_rows)).accessibilityLabel())
+        self.first.last = None
+        chooser.sessions_changed()
+        self.assertIn("Waiting for iPhone", next(iter(chooser.open_rows)).accessibilityLabel())
+        old = next(iter(chooser.open_rows))
+        session.worker.is_alive.return_value = False
+        self.first.tick_(None)
+        with patch("preview.Session") as start:
+            chooser.openTab_(old)
+            start.assert_not_called()
+        self.assertFalse(chooser.open_rows)
+        self.assertEqual(next(iter(chooser.local_rows)).title(), "Reconnect")
 
     def open_test_viewer(self, phone):
         from cloud_ui import W
@@ -809,7 +1085,7 @@ class CloudWindowTests(unittest.TestCase):
         self.pump(lambda: bool(pane.actions))
         self.assertEqual(list(pane.actions), ["nav.home", "nav.back", "nav.recents", "screen.capture"])
         self.assertIn("Saved", pane.status.stringValue())
-        for item in [*pane.actions.values(), pane.refresh, pane.settings, pane.stop]:
+        for item in [*pane.actions.values(), pane.refresh, pane.stop, self.board.settings_button]:
             MacTests().assert_button_clickable(self.board.root, item)
         self.http.return_value = {"result": None}
         pane.actions["nav.back"].performClick_(None)
@@ -894,7 +1170,7 @@ class CloudWindowTests(unittest.TestCase):
         self.pump(lambda: web.title() == "T" and bool(pane.actions))
         self.assertEqual(set(pane.actions), set(self.http.return_value["ops"]) - {"input.keys"})
         from .test_mac_preview import MacTests
-        for button in [*pane.actions.values(), pane.refresh, pane.stop, pane.settings]:
+        for button in [*pane.actions.values(), pane.refresh, pane.stop]:
             MacTests().assert_button_clickable(self.board.root, button)
             self.assertFalse(self.a.NSIntersectsRect(button.frame(), web.frame()))
             self.assertTrue(button.accessibilityLabel())

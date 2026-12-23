@@ -47,16 +47,23 @@ def color(day, night):
         None, lambda appearance: dark_color if dark(appearance) else light_color)
 
 
+# Launch paper/ink and Phone Cloud's light and dark UI colors. Use the
+# website's higher-contrast muted text on tinted cards.
 PAPER = color("f6f7f1", "191c19")
 INK = color("20231e", "e5e9df")
-MUTED = color("62675e", "9da598")
+MUTED = color("64695f", "9da598")
 GRID = color("eaebe5", "242824")
 LINE = color("c7cbc0", "42483e")
 SOFT = color("eceee6", "252a24")
-SURFACE = color("ffffff", "222621")
+SURFACE = color("f0f2eb", "20241f")
 BODY = color("42473f", "c7cbc0")
 POSITIVE = color("42694f", "a5c5aa")
 POSITIVE_SOFT = color("e5ede4", "25342a")
+DANGER = color("924c43", "eaa49b")
+BRAND = rgb("ff4438")
+# Launch's screen illustrations supply the blue and green accents.
+CLOUD = color("2f66c9", "6f9df3")
+EXPAND = color("3a8460", "8fc493")
 
 
 def label(view, size, weight=A.NSFontWeightRegular, color=INK):
@@ -112,6 +119,8 @@ class SessionButton(A.NSButton):
     """Keep native button actions and keyboard focus with Phone Cloud's primary and outline styles."""
     tracking = None
     primary = False
+    brand = False
+    destructive = False
 
     def updateTrackingAreas(self):
         objc.super(SessionButton, self).updateTrackingAreas()
@@ -131,12 +140,15 @@ class SessionButton(A.NSButton):
     @objc.python_method
     def restyle(self, hover):
         self.hover = hover and self.isEnabled()
-        self.setContentTintColor_((POSITIVE if self.hover else PAPER) if self.primary else INK)
+        tint = (POSITIVE if self.hover else PAPER) if self.primary else INK
+        self.setContentTintColor_(rgb("20231e") if self.brand else DANGER if self.destructive else tint)
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
         # Resolve dynamic colors when drawing, including macOS appearance changes.
-        if self.primary:
+        if self.brand:
+            bg = border = rgb("ff665b") if self.hover else BRAND
+        elif self.primary:
             bg, border = (POSITIVE_SOFT, POSITIVE) if self.hover else (POSITIVE, POSITIVE)
         else:
             bg, border = (SOFT, INK) if self.hover else (PAPER, LINE)
@@ -198,10 +210,12 @@ class Paper(A.NSView):
 
 
 class ReceiverCard(A.NSView):
+    muted = False
+
     def drawRect_(self, rect):
         path = A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
             A.NSInsetRect(self.bounds(), .5, .5), 16, 16)
-        SURFACE.setFill()
+        (SOFT if self.muted else SURFACE).setFill()
         path.fill()
         LINE.setStroke()
         path.stroke()
@@ -402,12 +416,13 @@ class SetupPage(SheetBackground):
                   "Turn off Grid view to open its tab.", bold=("Grid view",))
         self.y += 14
         self.text("Phone Harness Cloud", True)
-        self.text("Click + and look under Phone Harness Cloud. Sign in if prompted. The CLI shares this login. "
+        self.text("Use Settings → Account to sign in or out. The CLI shares this login on this Mac. "
+                  "Click + to search local and cloud phones. Open a live tab under Already open. "
                   "Choose an iPhone or Android. Saved Android keeps your data. Temporary starts fresh.")
         self.text("Start a session or open a running one. Startup estimates appear when available. "
                   "Click the phone in its tab or grid tile to control it. The tab’s bottom bar shows "
                   "the buttons available for this phone. Reconnect refreshes a running viewer.")
-        self.text("Closing the tab disconnects the viewer. Usage continues until the session expires "
+        self.text("Closing a tab or signing out disconnects the viewer. Usage continues until the session expires "
                   "or you end it with the power button. Ending a temporary session discards its data.")
         self.text("Use Reconnect to reuse an ended tab. Choose Settings → Cloud to set the default "
                   "length of new cloud sessions.")
@@ -558,7 +573,8 @@ class SettingsSheet(A.NSPanel):
             button.restyle(False)
 
     @objc.python_method
-    def build(self, receiver):
+    def build(self, receiver, board=None):
+        from cloud_ui import CloudAccount
         self.setTitle_("Settings")
         self.setReleasedWhenClosed_(False)
         self.setBackgroundColor_(PAPER)
@@ -580,20 +596,22 @@ class SettingsSheet(A.NSPanel):
         # Account for the extra leading above the larger first line.
         title.setFrameOrigin_((72, round(center - title.frame().size.height / 2 - 1.5)))
         view.addSubview_(title)
-        done = session_button(view, "Done", self, "closeSettings:")
+        self.done = done = session_button(view, "Done", self, "closeSettings:")
         done.setFont_(A.NSFont.systemFontOfSize_weight_(13, A.NSFontWeightMedium))
         done.setFrame_(((width - margin - 66, center - 16), (66, 32)))
         done.setKeyEquivalent_("\r")
 
         self.tabs = []
-        titles = ("Preferences", "Cloud", "Setup")
-        for index, title in enumerate(titles):
+        left = margin
+        for index, (title, span) in enumerate((("Preferences", 104), ("Account", 84),
+                                               ("Cloud", 72), ("Setup", inner - 260))):
             tab = SettingsTab.buttonWithTitle_target_action_(title, self, "changeTab:")
             tab.setTag_(index)
             tab.setBordered_(False)
             tab.setAccessibilityRole_(A.NSAccessibilityRadioButtonRole)
             tab.setAccessibilitySubrole_(A.NSAccessibilityTabButtonSubrole)
-            tab.setFrame_(((margin + index * inner / len(titles), 76), (inner / len(titles), 42)))
+            tab.setFrame_(((left, 76), (span, 42)))
+            left += span
             view.addSubview_(tab)
             self.tabs.append(tab)
 
@@ -611,7 +629,10 @@ class SettingsSheet(A.NSPanel):
             0, 184, None, "All mirroring sessions are muted.")
         self.outputs[1].setEnabled_(False)
 
-        self.cloud_tab = self.tabs[1]
+        self.account_tab, self.cloud_tab, self.setup_tab = self.tabs[1:]
+        self.account = CloudAccount.alloc().initWithFrame_(self.preferences.frame())
+        self.account.build(board)
+        view.addSubview_(self.account)
         self.cloud = SheetBackground.alloc().initWithFrame_(self.preferences.frame())
         view.addSubview_(self.cloud)
         self.build_cloud(inner)
@@ -678,7 +699,7 @@ class SettingsSheet(A.NSPanel):
         self.follow.setEnabled_(not self.follow_cli)
         current = "Using CLI default" if self.follow_cli else "BetterMirroring only"
         help_text = f"{current} · New sessions only" if valid else "Enter a whole number of minutes, at least 1."
-        self.limit.setTextColor_(MUTED if valid else A.NSColor.systemRedColor())
+        self.limit.setTextColor_(MUTED if valid else DANGER)
         set_sheet_text(self.limit, help_text)
         return value
 
@@ -704,8 +725,13 @@ class SettingsSheet(A.NSPanel):
 
     def changeTab_(self, sender):
         self.preferences.setHidden_(sender.tag() != 0)
+        self.account.setHidden_(sender != self.account_tab)
+        if sender == self.account_tab:
+            self.account.refresh()
+        else:
+            self.account.cancel_pending()
         self.cloud.setHidden_(sender != self.cloud_tab)
-        self.guide.setHidden_(sender.tag() != 2)
+        self.guide.setHidden_(sender != self.setup_tab)
         for tab in self.tabs:
             tab.selected = tab == sender
             tab.setAccessibilityValue_(int(tab.selected))
@@ -721,6 +747,8 @@ class SettingsSheet(A.NSPanel):
         apply_appearance(index)
 
     def closeSettings_(self, sender):
+        if self.account.signing_out:
+            return
         if self.minutes_changed:
             minutes = self.update_minutes()
             if minutes is None:
@@ -732,7 +760,9 @@ class SettingsSheet(A.NSPanel):
                 defaults.removeObjectForKey_(cloud_client.MINUTES_KEY)
             else:
                 defaults.setObject_forKey_(str(minutes), cloud_client.MINUTES_KEY)
-        self.sheetParent().endSheet_(self)
+        self.cancelOperation_(sender)
 
     def cancelOperation_(self, sender):
-        self.sheetParent().endSheet_(self)
+        if not self.account.signing_out:
+            self.account.cancel_pending()
+            self.sheetParent().endSheet_(self)

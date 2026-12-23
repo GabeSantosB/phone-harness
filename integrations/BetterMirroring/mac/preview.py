@@ -17,7 +17,7 @@ from devices import Phone
 from reload_state import RELOAD_NOTIFICATION, requested, save_if_requested
 from session import APP_NAME, Controls, Session, SPECIAL_KEYS
 from control_picker import CONTROL_HINT, CONTROL_MENU
-from preview_ui import (INK, MUTED, PAIRING_PATH, PAIRING_TIP, PAPER, ZOOM_REQUIRED, PairingGuide, SettingsSheet, Welcome,
+from preview_ui import (BRAND, INK, MUTED, PAIRING_PATH, PAIRING_TIP, PAPER, ZOOM_REQUIRED, PairingGuide, SettingsSheet, Welcome,
                         appearance_index, apply_appearance, artwork, button, label, session_button)
 
 
@@ -264,7 +264,6 @@ class Preview(F.NSObject):
             item.setImagePosition_(A.NSImageLeft)
             item.setImageHugsTitle_(True)
         self.stop_button = button(view, "", self, "stopSession:")
-        self.settings_button = button(view, "", self, "settings:")
         self.details_button = button(view, "", self, "details:")
         self.save_button = session_button(view, "Save Phone", self, "savePhone:", primary=True)
         self.save_button.setToolTip_("Save this phone’s setup on this Mac.")
@@ -273,7 +272,6 @@ class Preview(F.NSObject):
         self.devices_button.setImagePosition_(A.NSImageLeft)
         self.devices_button.setImageHugsTitle_(True)
         for item, symbol, text in ((self.stop_button, "power", "Stop Session"),
-                                   (self.settings_button, "gearshape", "Settings"),
                                    (self.details_button, "info.circle", "Connection details")):
             item.setBordered_(False)
             item.setImage_(A.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None))
@@ -281,7 +279,7 @@ class Preview(F.NSObject):
             item.setContentTintColor_(INK)
             item.setAccessibilityLabel_(text)
             item.setToolTip_(text)
-        self.stop_button.setContentTintColor_(A.NSColor.systemRedColor())
+        self.stop_button.setContentTintColor_(BRAND)
         self.stop_button.setSymbolConfiguration_(
             A.NSImageSymbolConfiguration.configurationWithPointSize_weight_(16, A.NSFontWeightMedium))
         self.session = self.timer = self.setup = None
@@ -322,17 +320,15 @@ class Preview(F.NSObject):
         self.welcome.layout_card()
         self.divider.setFrame_(((0, footer - 1), (w, 2)))
         y = footer - 40
-        gear_x = w - 44
-        stop_x = gear_x - 46
-        self.settings_button.setFrame_(((gear_x, y), (32, 32)))
+        stop_x = w - 44
         self.stop_button.setFrame_(((stop_x, y), (32, 32)))
         self.devices_button.setHidden_(bool(self.session) or not self.dashboard)
-        self.devices_button.setFrame_(((gear_x - 101, y), (94, 32)))
+        self.devices_button.setFrame_(((w - 106, y), (94, 32)))
         save = bool(live and self.dashboard and self.session and not self.session.stopping
                     and not self.phone.slot and not self.pending_phone)
         self.save_button.setHidden_(not save)
         self.save_button.setFrame_(((stop_x - 105, y), (96, 32)))
-        status_end = stop_x - (136 if save else 36) if self.session else gear_x - 134
+        status_end = stop_x - (136 if save else 36) if self.session else w - 142
         # Use the existing status row for the destination check. Keep both
         # the start of a long name and the Bluetooth ID suffix visible.
         checking = self.enable_button is not None
@@ -532,10 +528,14 @@ class Preview(F.NSObject):
         self.setup = SettingsSheet.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (380, height)), A.NSWindowStyleMaskTitled, A.NSBackingStoreBuffered, False)
         selected = not self.dashboard or self.dashboard.showing(self)
-        self.setup.build(self.session.name if selected and self.session and self.session.pin else None)
+        self.setup.build(self.session.name if selected and self.session and self.session.pin else None,
+                         self.dashboard)
 
         def closed(result):
+            self.setup.account.cancel_pending()
             self.setup = None
+            if self.dashboard:
+                self.dashboard.chooser.sync_login()
             if self.controls and (not self.dashboard or self.dashboard.showing(self)):
                 self.window.makeFirstResponder_(self.canvas)
 
@@ -1193,6 +1193,7 @@ class Preview(F.NSObject):
         if self.dashboard:
             self.tile.update(self, self.dashboard.current is self)
             self.dashboard.listing.refresh()
+            self.dashboard.chooser.sessions_changed()
 
     @objc.python_method
     def clear_video(self):
@@ -1312,6 +1313,10 @@ class Preview(F.NSObject):
         if self.last_state != state:
             self.update_panel(live)
             self.last_state = state
+
+    def windowDidBecomeKey_(self, note):
+        if self.dashboard:
+            self.dashboard.chooser.sync_login()
 
     def windowDidResignKey_(self, note):
         if self.dashboard:

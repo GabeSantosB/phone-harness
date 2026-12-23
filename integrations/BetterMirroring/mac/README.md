@@ -87,17 +87,36 @@ Bluetooth setup and verification.
 We tested two physical iPhones together and confirmed clicks reached only
 the intended phone. Each needs its own Bluetooth connection and confirmation.
 
+## Find a phone
+
+Click **+** and search by name, platform, local receiver code or cloud ID.
+The muted rows under **Already open** show which tabs are live, waiting
+for a phone or need attention. Click **Open** to go straight to that tab
+without starting a new session. A cloud session running outside the app
+stays in the cloud list so you can join it.
+
 ## Cloud phones
 
-1. Click **+** and look under **Phone Harness Cloud**. BetterMirroring shares the
-   CLI login on this Mac. If asked, click **Sign In** and approve the browser code.
-2. Choose your cloud iPhone or **Android**. **Saved** Android keeps your data
+1. Open **Settings → Account** from the top-right gear or press **⌘,**.
+   BetterMirroring shares the CLI login on this Mac. Choose **Sign In with
+   Browser** and approve the request. If the browser asks for a code, click
+   **Show one-time code**. New users can choose **Create one** first.
+2. Click **+** and choose your iPhone or **Android** under **Phone Harness /
+   cloud**. **Saved** Android keeps your data
    between sessions. **Temporary** starts fresh and discards data when the
    session ends.
 3. Click **Open** to join a running session. **Start…** shows the session length
    before you confirm. Cloud sessions can use credits.
 4. Click the phone in its tab or grid tile to control it. Cloud phones use
    the hosted viewer without AirPlay or Bluetooth.
+
+**Settings → Account → Sign Out** signs out both BetterMirroring and the CLI on this Mac. Local
+iPhones stay connected. Cloud viewers disconnect, and sessions can keep
+using credits. End them first with the power button if you’re done. To switch
+accounts, sign out and then click **Sign In with Browser**. After changing the login in the
+CLI, return to the app or click the refresh button. If the app uses
+`PHONE_HARNESS_API_KEY`, that environment variable takes priority over
+browser sign-in.
 
 Cloud phones show the last six characters of the device or saved profile ID.
 Temporary Android phones use the session ID once started. Narrow tabs show
@@ -155,7 +174,7 @@ iPhone. Saved phones stay in **Devices**. Closing the window ends all local sess
 
 ## Appearance and audio
 
-Click the gear to open **Settings**. In **Preferences**, choose **System**,
+Click the top-right gear to open **Settings**. In **Preferences**, choose **System**,
 **Light** or **Dark**. System follows your Mac. **Mute** is the only available
 audio mode. The **Setup** tab has the illustrated guide.
 
